@@ -12,7 +12,7 @@ export { OperationsApiError } from '@hallelujahhomechurch/operations-client'
 type Schemas = components['schemas']
 type OperationsClient = ReturnType<typeof createOperationsClient>
 
-export type ReservableResource = Schemas['ReservableResource']
+export type ReservableResource = Schemas['ReservableResource'] & { approvalMode?: 'manual' | 'automatic' }
 export type ResourceReservation = Schemas['ResourceReservation']
 export type OperationsAccess = Schemas['AccessSnapshot'] & { memberDetailsEligible?: boolean }
 export type OperationsApiClient = {

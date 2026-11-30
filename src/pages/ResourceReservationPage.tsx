@@ -1,5 +1,5 @@
 import { Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '../auth/auth-context'
@@ -27,6 +27,7 @@ export function ResourceReservationPage() {
   const [busyIntervals, setBusyIntervals] = useState<Array<{ startsAt: string; endsAt: string }> | null>(null)
   const [error, setError] = useState('')
   const [unavailable, setUnavailable] = useState(false)
+  const submission = useRef<{ key: string; fingerprint: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
@@ -64,8 +65,11 @@ export function ResourceReservationPage() {
     if (!resource || !purpose.trim() || !startsAt || !endsAt) return
     setSubmitting(true); setError('')
     try {
-      await auth.operationsApi.createReservation({ resourceId: resource.id, purpose: purpose.trim(), startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() }, crypto.randomUUID())
-      navigate('/resources/reservations', { replace: true })
+      const input = { resourceId: resource.id, purpose: purpose.trim(), startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() }
+      const fingerprint = JSON.stringify(input)
+      if (submission.current?.fingerprint !== fingerprint) submission.current = { key: crypto.randomUUID(), fingerprint }
+      const reservation = await auth.operationsApi.createReservation(input, submission.current.key)
+      navigate('/resources/reservations', { replace: true, state: { submittedReservationId: reservation.id } })
     } catch (caught) {
       setError(caught instanceof OperationsApiError && caught.status === 403
         ? t.resources.noLongerEligible
@@ -82,6 +86,7 @@ export function ResourceReservationPage() {
     <div className="page-heading"><h1>{resource ? `${t.resources.requestTitle}: ${resource.name}` : t.resources.requestTitle}</h1></div>
     {error ? <p className="form-error" role="alert">{error}</p> : null}
     {resource ? <Card className="panel-card"><Card.Content><Form className="form-stack" onSubmit={submit}>
+      <p>{resource.approvalMode === 'automatic' ? t.resources.instantPolicy : t.resources.reviewPolicy}</p>
       <TextField isRequired name="purpose" value={purpose} onChange={setPurpose}><Label>{t.resources.purpose}</Label><Input /></TextField>
       <div className="form-grid">
         <TextField isRequired name="startsAt" value={startsAt} onChange={setStartsAt}><Label>{t.resources.start}</Label><Input type="datetime-local" /></TextField>
@@ -89,7 +94,7 @@ export function ResourceReservationPage() {
       </div>
       <Button type="button" variant="secondary" onPress={() => void loadAvailability()}>{t.resources.checkAvailability}</Button>
       {busyIntervals ? <section aria-live="polite"><h2>{t.resources.availability}</h2>{busyIntervals.length ? <ul>{busyIntervals.map((item) => <li key={`${item.startsAt}-${item.endsAt}`}><time dateTime={item.startsAt}>{new Date(item.startsAt).toLocaleString()}</time> — <time dateTime={item.endsAt}>{new Date(item.endsAt).toLocaleString()}</time></li>)}</ul> : <p className="muted-copy">{t.resources.noBusyIntervals}</p>}</section> : null}
-      <Button isPending={submitting} type="submit">{submitting ? t.resources.submitting : t.resources.submit}</Button>
+      <Button isPending={submitting} type="submit">{submitting ? t.resources.submitting : resource.approvalMode === 'automatic' ? t.resources.book : t.resources.submit}</Button>
     </Form></Card.Content></Card> : <Link to="/resources">{t.resources.retry}</Link>}
   </section>
 }
