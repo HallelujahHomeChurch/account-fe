@@ -26,6 +26,8 @@ export function ResourceReservationPage() {
   const [purpose, setPurpose] = useState('')
   const [busyIntervals, setBusyIntervals] = useState<Array<{ startsAt: string; endsAt: string }> | null>(null)
   const [error, setError] = useState('')
+  const [reviewNewPolicy, setReviewNewPolicy] = useState(false)
+  const [resourceLoadAttempt, setResourceLoadAttempt] = useState(0)
   const [unavailable, setUnavailable] = useState(false)
   const submission = useRef<{ key: string; fingerprint: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -36,11 +38,15 @@ export function ResourceReservationPage() {
     auth.operationsApi.listMyResources().then((resources) => {
       if (!active) return
       const next = resources.find((item) => item.key === resourceKey) ?? null
+      if (next && reviewNewPolicy && !next.approvalMode) {
+        setError(t.resources.loadFailed)
+        return
+      }
       setResource(next)
       if (!next) { setUnavailable(true); setError(t.resources.noLongerEligible) }
     }).catch(() => { if (active) setError(t.resources.loadFailed) })
     return () => { active = false }
-  }, [auth.operationsApi, resource, resourceKey, t.resources.loadFailed, t.resources.noLongerEligible, unavailable])
+  }, [auth.operationsApi, resource, resourceKey, resourceLoadAttempt, reviewNewPolicy, t.resources.loadFailed, t.resources.noLongerEligible, unavailable])
 
   const loadAvailability = useCallback(async () => {
     if (!resource || !startsAt || !endsAt) return
@@ -65,12 +71,23 @@ export function ResourceReservationPage() {
     if (!resource || !purpose.trim() || !startsAt || !endsAt) return
     setSubmitting(true); setError('')
     try {
-      const input = { resourceId: resource.id, purpose: purpose.trim(), startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() }
+      const input = {
+        resourceId: resource.id, purpose: purpose.trim(),
+        startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString(),
+        ...(resource.approvalMode ? { expectedApprovalMode: resource.approvalMode } : {}),
+      }
       const fingerprint = JSON.stringify(input)
       if (submission.current?.fingerprint !== fingerprint) submission.current = { key: crypto.randomUUID(), fingerprint }
       const reservation = await auth.operationsApi.createReservation(input, submission.current.key)
       navigate('/resources/reservations', { replace: true, state: { submittedReservationId: reservation.id } })
     } catch (caught) {
+      if (caught instanceof OperationsApiError && caught.status === 409 && caught.code === 'policy_changed') {
+        submission.current = null
+        setReviewNewPolicy(true)
+        setBusyIntervals(null)
+        setResource(null)
+        return
+      }
       setError(caught instanceof OperationsApiError && caught.status === 403
         ? t.resources.noLongerEligible
         : caught instanceof OperationsApiError && caught.status === 409
@@ -84,7 +101,7 @@ export function ResourceReservationPage() {
   return <section className="account-document">
     <p><Link to="/resources">{t.resources.title}</Link></p>
     <div className="page-heading"><h1>{resource ? `${t.resources.requestTitle}: ${resource.name}` : t.resources.requestTitle}</h1></div>
-    {error ? <p className="form-error" role="alert">{error}</p> : null}
+    {(error || reviewNewPolicy) && <p className="form-error" role="alert">{error || t.resources.policyChanged}</p>}
     {resource ? <Card className="panel-card"><Card.Content><Form className="form-stack" onSubmit={submit}>
       <p>{resource.approvalMode === 'automatic' ? t.resources.instantPolicy : t.resources.reviewPolicy}</p>
       <TextField isRequired name="purpose" value={purpose} onChange={setPurpose}><Label>{t.resources.purpose}</Label><Input /></TextField>
@@ -95,6 +112,9 @@ export function ResourceReservationPage() {
       <Button type="button" variant="secondary" onPress={() => void loadAvailability()}>{t.resources.checkAvailability}</Button>
       {busyIntervals ? <section aria-live="polite"><h2>{t.resources.availability}</h2>{busyIntervals.length ? <ul>{busyIntervals.map((item) => <li key={`${item.startsAt}-${item.endsAt}`}><time dateTime={item.startsAt}>{new Date(item.startsAt).toLocaleString()}</time> — <time dateTime={item.endsAt}>{new Date(item.endsAt).toLocaleString()}</time></li>)}</ul> : <p className="muted-copy">{t.resources.noBusyIntervals}</p>}</section> : null}
       <Button isPending={submitting} type="submit">{submitting ? t.resources.submitting : resource.approvalMode === 'automatic' ? t.resources.book : t.resources.submit}</Button>
-    </Form></Card.Content></Card> : <Link to="/resources">{t.resources.retry}</Link>}
+    </Form></Card.Content></Card> : unavailable ? <Link to="/resources">{t.resources.title}</Link> : <Button onPress={() => {
+      setError('')
+      setResourceLoadAttempt((attempt) => attempt + 1)
+    }}>{t.resources.retry}</Button>}
   </section>
 }

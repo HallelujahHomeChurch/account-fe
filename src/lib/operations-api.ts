@@ -13,12 +13,13 @@ type Schemas = components['schemas']
 type OperationsClient = ReturnType<typeof createOperationsClient>
 
 export type ReservableResource = Schemas['ReservableResource'] & { approvalMode?: 'manual' | 'automatic' }
+type ResourceReservationInput = Schemas['ResourceReservationInput'] & { expectedApprovalMode?: ReservableResource['approvalMode'] }
 export type ResourceReservation = Schemas['ResourceReservation']
 export type OperationsAccess = Schemas['AccessSnapshot'] & { memberDetailsEligible?: boolean }
 export type OperationsApiClient = {
   listMyResources: (signal?: AbortSignal) => Promise<ReservableResource[]>
   getAvailability: (resourceKey: string, from: string, to: string, signal?: AbortSignal) => Promise<Schemas['Availability']>
-  createReservation: (input: Schemas['ResourceReservationInput'], idempotencyKey: string) => Promise<ResourceReservation>
+  createReservation: (input: ResourceReservationInput, idempotencyKey: string) => Promise<ResourceReservation>
   listMyReservations: (signal?: AbortSignal) => Promise<ResourceReservation[]>
   cancelReservation: (reservationId: string, version: number) => Promise<ResourceReservation>
   getMyAccess: (signal?: AbortSignal) => Promise<OperationsAccess>
@@ -62,7 +63,7 @@ export class OperationsApi implements OperationsApiClient {
     }))
   }
 
-  createReservation(input: Schemas['ResourceReservationInput'], idempotencyKey: string) {
+  createReservation(input: ResourceReservationInput, idempotencyKey: string) {
     return unwrap<ResourceReservation>(this.client.raw.POST('/api/operations/me/resource-reservations', {
       params: { header: { 'Idempotency-Key': idempotencyKey } }, body: input,
     }))

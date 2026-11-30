@@ -37,6 +37,7 @@ it('submits one typed reservation request through the Operations client', async 
   await user.type(screen.getByLabelText('Purpose'), 'Small group')
   await user.click(screen.getByRole('button', { name: 'Submit request' }))
   await waitFor(() => expect(operationsApi.createReservation).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'resource-1', purpose: 'Small group' }), expect.any(String)))
+  expect(operationsApi.createReservation.mock.calls[0][0]).not.toHaveProperty('expectedApprovalMode')
   expect(screen.getByTestId('path')).toHaveTextContent('/resources/reservations')
 })
 
@@ -63,4 +64,37 @@ it('uses the original submission key when confirming the same booking after an i
   expect(await screen.findByRole('alert')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Submit request' }))
   expect(operationsApi.createReservation.mock.calls[1]).toEqual(operationsApi.createReservation.mock.calls[0])
+})
+
+it.each([
+  ['manual', 'automatic', 'Submit request', 'Book time slot'],
+  ['automatic', 'manual', 'Book time slot', 'Submit request'],
+])('requires confirmation after the policy changes from %s to %s', async (oldMode, newMode, firstButton, secondButton) => {
+  operationsApi.createReservation.mockRejectedValueOnce(new OperationsApiError(409, 'policy_changed'))
+  operationsApi.listMyResources.mockResolvedValue([{ ...resource, approvalMode: newMode }])
+  render(<MemoryRouter initialEntries={[{ pathname: '/resources/main-hall', state: { resource: { ...resource, approvalMode: oldMode } } }]}><LocaleProvider><Routes><Route path="/resources/:resourceKey" element={<ResourceReservationPage />} /><Route path="/resources/reservations" element={<LocationProbe />} /></Routes></LocaleProvider></MemoryRouter>)
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Purpose'), 'Practice')
+  await user.click(screen.getByRole('button', { name: firstButton }))
+  expect(operationsApi.createReservation.mock.calls[0][0]).toMatchObject({ expectedApprovalMode: oldMode })
+  expect(await screen.findByRole('alert')).toHaveTextContent('The booking policy has changed')
+  expect(operationsApi.createReservation).toHaveBeenCalledTimes(1)
+  await user.click(await screen.findByRole('button', { name: secondButton }))
+  expect(operationsApi.createReservation.mock.calls[1][0]).toMatchObject({ expectedApprovalMode: newMode, purpose: 'Practice' })
+  expect(operationsApi.createReservation.mock.calls[1][1]).not.toBe(operationsApi.createReservation.mock.calls[0][1])
+})
+
+it('retains the draft and requires a successful refresh before resubmitting a changed policy', async () => {
+  operationsApi.createReservation.mockRejectedValueOnce(new OperationsApiError(409, 'policy_changed'))
+  operationsApi.listMyResources.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([{ ...resource, approvalMode: 'manual' }])
+  render(<MemoryRouter initialEntries={[{ pathname: '/resources/main-hall', state: { resource: { ...resource, approvalMode: 'automatic' } } }]}><LocaleProvider><Routes><Route path="/resources/:resourceKey" element={<ResourceReservationPage />} /></Routes></LocaleProvider></MemoryRouter>)
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Purpose'), 'Rehearsal')
+  await user.click(screen.getByRole('button', { name: 'Book time slot' }))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.queryByRole('button', { name: 'Book time slot' })).not.toBeInTheDocument()
+  await user.click(retry)
+  expect(await screen.findByLabelText('Purpose')).toHaveValue('Rehearsal')
+  expect(screen.getByRole('button', { name: 'Submit request' })).toBeEnabled()
+  expect(operationsApi.createReservation).toHaveBeenCalledTimes(1)
 })
