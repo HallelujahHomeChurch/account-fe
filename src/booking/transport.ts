@@ -221,12 +221,17 @@ export class BookingClient {
   async history(
     proof?: string,
     signal?: AbortSignal,
+    cursor?: string,
   ): Promise<{
     reservations: Reservation[]
+    nextCursor?: string
     resources?: Pick<Resource, 'key' | 'name'>[]
   }> {
     if (this.identity.kind === 'liff')
-      return this.request(this.linePath('status'), { body: {}, signal })
+      return this.request(this.linePath('status'), {
+        body: cursor ? { cursor } : {},
+        signal,
+      })
     return {
       reservations: await this.request<Reservation[]>(this.reservationBase(), {
         proof,

@@ -290,12 +290,10 @@ it.each([true, false])(
       resources: [{ ...resource, approvalMode: 'automatic' }],
     })
     vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
-    const challenge = vi
-      .spyOn(client, 'emailChallenge')
-      .mockResolvedValue({
-        challengeId: 'test',
-        expiresAt: '2035-01-01T00:00:00Z',
-      })
+    const challenge = vi.spyOn(client, 'emailChallenge').mockResolvedValue({
+      challengeId: 'test',
+      expiresAt: '2035-01-01T00:00:00Z',
+    })
     const user = userEvent.setup()
     render(<Portal client={client} locale="en" initialResource="room" />)
     changeTime(await screen.findByLabelText(t.start), from)
@@ -323,3 +321,64 @@ it.each([true, false])(
     }
   },
 )
+
+it('pages through personal LINE bookings using the same private context and can return to page one', async () => {
+  const calls: RequestInit[] = []
+  const http = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async (url, options) => {
+      if (String(url).endsWith('/resources'))
+        return Response.json({ resources: [] })
+      if (!String(url).endsWith('/vehicle/liff/status'))
+        throw new Error('unexpected route')
+      calls.push(options || {})
+      const cursor = JSON.parse(String(options?.body)).cursor
+      return Response.json({
+        resources: [],
+        reservations: [
+          {
+            id: cursor ? 'two' : 'one',
+            resourceKey: cursor ? 'Second reservation' : 'First reservation',
+            version: 1,
+            status: 'cancelled',
+            startsAt: '2033-12-01T05:00:00Z',
+            endsAt: '2033-12-01T06:00:00Z',
+          },
+        ],
+        ...(cursor ? {} : { nextCursor: 'opaque-next-page' }),
+      })
+    })
+  const client = new BookingClient(
+    {
+      kind: 'liff',
+      profile: 'vehicle',
+      context: 'group-context',
+      token: () => 'fixture-token',
+    },
+    http,
+  )
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  expect(await screen.findByText('First reservation')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.previousPage }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: b.en.nextPage }))
+  expect(await screen.findByText('Second reservation')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.nextPage }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: b.en.previousPage }))
+  expect(await screen.findByText('First reservation')).toBeVisible()
+  expect(calls.map((x) => JSON.parse(String(x.body)))).toEqual([
+    {},
+    { cursor: 'opaque-next-page' },
+    {},
+  ])
+  expect(
+    calls.every(
+      (x) =>
+        new Headers(x.headers).get('X-HHC-Booking-Context') === 'group-context',
+    ),
+  ).toBe(true)
+})

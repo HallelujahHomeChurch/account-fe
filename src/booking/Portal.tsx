@@ -48,6 +48,9 @@ export function Portal({
   const [rows, setRows] = useState<Reservation[] | null>(null)
   const [names, setNames] = useState<Record<string, string>>({})
   const [historyError, setHistoryError] = useState('')
+  const [historyCursors, setHistoryCursors] = useState<string[]>([])
+  const cursor = historyCursors.at(-1)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [changing, change] = useState<Reservation>()
   const [cancelling, cancel] = useState<{
     row: Reservation
@@ -96,11 +99,17 @@ export function Portal({
     const ctl = new AbortController()
     setHistoryError('')
     setRows(null)
+    setNextCursor(null)
     client
-      .history(proof?.proof, ctl.signal)
+      .history(proof?.proof, ctl.signal, cursor)
       .then((r) => {
         if (!ctl.signal.aborted) {
           setRows(r.reservations || [])
+          setNextCursor(
+            typeof r.nextCursor === 'string' && r.nextCursor
+              ? r.nextCursor
+              : null,
+          )
           setNames(
             Object.fromEntries((r.resources || []).map((x) => [x.key, x.name])),
           )
@@ -118,11 +127,13 @@ export function Portal({
         }
       })
     return () => ctl.abort()
-  }, [page, guest, proof, client, revision, text.loadFailed])
+  }, [page, guest, proof, client, cursor, revision, text.loadFailed])
   const navigate = (p: typeof page, key = '') => {
     change(undefined)
     cancel(null)
     setPage(p)
+    setHistoryCursors([])
+    setNextCursor(null)
     select(key)
     setReceipt('')
     setHistoryError('')
@@ -420,6 +431,39 @@ export function Portal({
                   )}
               </article>
             ))}
+            {isLine && (cursor || nextCursor) && (
+              <nav
+                className="book-actions"
+                aria-label={text.reservationHistory}
+              >
+                {cursor && (
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      cancel(null)
+                      setNextCursor(null)
+                      setHistoryCursors((pages) => pages.slice(0, -1))
+                    }}
+                  >
+                    {t.previousPage}
+                  </button>
+                )}
+                {nextCursor && !historyCursors.includes(nextCursor) && (
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      cancel(null)
+                      setNextCursor(null)
+                      setHistoryCursors((pages) => [...pages, nextCursor])
+                    }}
+                  >
+                    {t.nextPage}
+                  </button>
+                )}
+              </nav>
+            )}
           </>
         )}
       </main>
