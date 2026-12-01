@@ -146,6 +146,8 @@ use their own Account authority and same-origin API routes.
 
 LINE launch URLs on the booking host target `/liff/vehicle` and `/liff/venue`. Set the
 public `BOOKING_VEHICLE_LIFF_ID` and `BOOKING_VENUE_LIFF_ID` repository variables
-independently for channels ready to launch. URL context is issued by the matching Bot.
+independently for production channels ready to launch. The test booking host and
+loopback use only their own `BOOKING_TEST_VEHICLE_LIFF_ID` and
+`BOOKING_TEST_VENUE_LIFF_ID`. An unset ID closes that individual entry. URL context is issued by the matching Bot.
 A LINE entry with invalid context or unavailable provider credentials offers recovery
 through its original group. The public browser app uses its own visitor/Account flow.

@@ -4,7 +4,7 @@ import {
   completeBookingSignIn,
   passiveAttempt,
 } from './auth'
-import { lineRoute } from './line-route'
+import { bookingLiffId, lineRoute } from './line-route'
 import { bookingDestination } from '../lib/booking-destination'
 
 afterEach(() => sessionStorage.clear())
@@ -88,4 +88,24 @@ it('checks transaction state before recovering a passive SSO login requiring int
     ),
   ).toBe('/reservations')
   expect(sessionStorage.getItem('hhc:oauth:booking-web')).toBeNull()
+})
+
+it('chooses LIFF IDs per host and profile and closes unconfigured entries', () => {
+  const config = {
+    VITE_BOOKING_VEHICLE_LIFF_ID: '100-prodVan',
+    VITE_BOOKING_VENUE_LIFF_ID: '100-prodRoom',
+    VITE_BOOKING_TEST_VEHICLE_LIFF_ID: '200-testVan',
+  }
+  expect(bookingLiffId('vehicle', 'booking.alive.org.tw', config)).toBe(
+    '100-prodVan',
+  )
+  expect(bookingLiffId('venue', 'booking.alive.org.tw', config)).toBe(
+    '100-prodRoom',
+  )
+  expect(bookingLiffId('vehicle', 'booking-test.alive.org.tw', config)).toBe(
+    '200-testVan',
+  )
+  expect(bookingLiffId('venue', 'booking-test.alive.org.tw', config)).toBe('')
+  expect(bookingLiffId('vehicle', 'other.example', config)).toBe('')
+  expect(bookingLiffId('invalid', 'booking.alive.org.tw', config)).toBe('')
 })

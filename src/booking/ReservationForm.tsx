@@ -138,10 +138,9 @@ export function ReservationForm({
       const address = availability.maskedEmail || recipient
       setRecipient(address)
       if (
-        resource.approvalMode === 'manual' &&
+        client.identity.kind !== 'guest' &&
         !address &&
-        !needsCode &&
-        client.identity.kind !== 'guest'
+        (resource.approvalMode === 'manual' || needsCode)
       ) {
         setCheckAddress(true)
         return

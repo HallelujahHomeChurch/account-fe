@@ -22,6 +22,7 @@ import { messages } from '../i18n/messages'
 import { getInitialLocale } from '../i18n/locales'
 import { bookingMessages } from './messages'
 import { Portal } from './Portal'
+import { bookingLiffId } from './line-route'
 import { BookingClient, type Identity } from './transport'
 
 interface LiffSDK {
@@ -65,13 +66,16 @@ export function LinePortal({
   useEffect(() => {
     let alive = true
     async function start() {
-      const id =
-        profile === 'vehicle'
-          ? import.meta.env.VITE_BOOKING_VEHICLE_LIFF_ID
-          : profile === 'venue'
-            ? import.meta.env.VITE_BOOKING_VENUE_LIFF_ID
-            : ''
-      if (!/^\d+-[a-zA-Z0-9]+$/.test(id || '')) throw Error('invalid_liff_id')
+      const id = bookingLiffId(profile, location.hostname, {
+        VITE_BOOKING_VEHICLE_LIFF_ID: import.meta.env
+          .VITE_BOOKING_VEHICLE_LIFF_ID,
+        VITE_BOOKING_VENUE_LIFF_ID: import.meta.env.VITE_BOOKING_VENUE_LIFF_ID,
+        VITE_BOOKING_TEST_VEHICLE_LIFF_ID: import.meta.env
+          .VITE_BOOKING_TEST_VEHICLE_LIFF_ID,
+        VITE_BOOKING_TEST_VENUE_LIFF_ID: import.meta.env
+          .VITE_BOOKING_TEST_VENUE_LIFF_ID,
+      })
+      if (!id) throw Error('invalid_liff_id')
       const liff = await loadSDK()
       await liff.init({ liffId: id })
       if (!alive) return
@@ -201,12 +205,16 @@ export function WebsitePortal() {
     load().catch(() => {})
     return () => ctl.abort()
   }, [subject, runtime, email])
+  const verifiedEmail =
+    subject && verified?.id === subject && verified.email === email
+      ? verified.email
+      : undefined
   const client = useMemo(() => {
     const identity: Identity = subject
-      ? { kind: 'member', subject, email: email || '', runtime }
+      ? { kind: 'member', subject, verifiedEmail, runtime }
       : { kind: 'guest' }
     return new BookingClient(identity)
-  }, [subject, email, runtime])
+  }, [subject, verifiedEmail, runtime])
   if (callback)
     return (
       <main>
@@ -241,11 +249,6 @@ export function WebsitePortal() {
       locale={locale}
       onSignIn={() => beginSignIn()}
       initialHistory={location.pathname === '/reservations'}
-      email={
-        subject && verified?.id === subject && email === verified.email
-          ? verified.email
-          : undefined
-      }
       initialResource={bookingResourceKey(location.pathname)}
     />
   )

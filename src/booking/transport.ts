@@ -32,7 +32,7 @@ export type Identity =
       kind: 'member'
       subject: string
       runtime: BrowserAccountAuthRuntime
-      email: string
+      verifiedEmail?: string
     }
   | {
       kind: 'liff'
@@ -243,6 +243,8 @@ export class BookingClient {
         body: { resourceKey, purpose, startsAt, endsAt, expectedApprovalMode },
       })
     }
+    if (this.identity.kind === 'member' && !this.identity.verifiedEmail)
+      throw new BookingError(403, 'verified_account_email_required')
     const reservation = draft
       ? {
           resourceId: draft.resourceId,
@@ -254,7 +256,8 @@ export class BookingClient {
       : undefined
     return this.request(this.challengeBase(), {
       body: {
-        email,
+        email:
+          this.identity.kind === 'member' ? this.identity.verifiedEmail : email,
         action: draft ? 'reserve' : 'manage',
         ...(reservation ? { reservation } : {}),
       },

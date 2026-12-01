@@ -5,7 +5,7 @@ import {
   type EmailDraft,
   type Proof,
 } from './transport'
-import type { BookingLabels } from './messages'
+import { mask, type BookingLabels } from './messages'
 
 interface Props {
   client: BookingClient
@@ -21,9 +21,11 @@ export function EmailCheck({
   onProof,
   errorText,
 }: Props) {
-  const [email, setEmail] = useState(
-    client.identity.kind === 'member' ? client.identity.email : '',
-  )
+  const [email, setEmail] = useState('')
+  const address =
+    client.identity.kind === 'member'
+      ? client.identity.verifiedEmail || ''
+      : email.trim()
   const [code, setCode] = useState('')
   const [challenge, setChallenge] = useState<Challenge | null>(null)
   const [pending, setPending] = useState(false)
@@ -37,9 +39,9 @@ export function EmailCheck({
       if (challenge)
         onProof(
           await client.verify(challenge.challengeId, code.trim(), draft),
-          email.trim(),
+          address,
         )
-      else setChallenge(await client.emailChallenge(email.trim(), draft))
+      else setChallenge(await client.emailChallenge(address, draft))
     } catch {
       setError(errorText)
     } finally {
@@ -49,7 +51,12 @@ export function EmailCheck({
   return (
     <form className="book-form book-verification" onSubmit={submit}>
       <h3>{t.verify}</h3>
-      {client.identity.kind !== 'liff' && (
+      {client.identity.kind === 'member' && address && (
+        <p>
+          {t.email} · {mask(address)}
+        </p>
+      )}
+      {client.identity.kind === 'guest' && (
         <label>
           {t.email}
           <input

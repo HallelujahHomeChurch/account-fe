@@ -1,4 +1,8 @@
 import {
+  createAccountSessionClient,
+  createBrowserAccountAuthRuntime,
+} from '@hallelujahhomechurch/account-client'
+import {
   createEvent,
   fireEvent,
   render,
@@ -268,3 +272,54 @@ it('lets the owner submit an overlapping date change and shows the retained and 
     expectedApprovalMode: 'manual',
   })
 })
+
+it.each([true, false])(
+  'uses only the signed-in account’s verified email for a nonmember (verified=%s)',
+  async (verified) => {
+    const runtime = createBrowserAccountAuthRuntime({
+      client: createAccountSessionClient({ baseUrl: '/api/account/v1' }),
+    })
+    const email = verified ? 'actor@example.test' : undefined
+    const client = new BookingClient({
+      kind: 'member',
+      subject: 'actor',
+      runtime,
+      verifiedEmail: email,
+    })
+    vi.spyOn(client, 'resources').mockResolvedValue({
+      resources: [{ ...resource, approvalMode: 'automatic' }],
+    })
+    vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+    const challenge = vi
+      .spyOn(client, 'emailChallenge')
+      .mockResolvedValue({
+        challengeId: 'test',
+        expiresAt: '2035-01-01T00:00:00Z',
+      })
+    const user = userEvent.setup()
+    render(<Portal client={client} locale="en" initialResource="room" />)
+    changeTime(await screen.findByLabelText(t.start), from)
+    changeTime(screen.getByLabelText(t.end), to)
+    await user.type(screen.getByLabelText(t.purpose), 'Choir')
+    await user.click(screen.getByRole('button', { name: b.en.review }))
+    expect(
+      screen.queryByRole('textbox', { name: 'Email' }),
+    ).not.toBeInTheDocument()
+    if (verified) {
+      expect(await screen.findByText('Email · a•••@example.test')).toBeVisible()
+      await user.click(screen.getByRole('button', { name: b.en.send }))
+      expect(challenge).toHaveBeenCalledWith(
+        email,
+        expect.objectContaining({ resourceKey: 'room' }),
+      )
+    } else {
+      expect(
+        await screen.findByRole('link', { name: b.en.verifyEmail }),
+      ).toHaveAttribute('href', 'https://account.alive.org.tw/profile')
+      expect(challenge).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole('button', { name: b.en.confirm }),
+      ).not.toBeInTheDocument()
+    }
+  },
+)

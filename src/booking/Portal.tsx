@@ -20,7 +20,6 @@ interface Props {
   initialResource?: string
   initialHistory?: boolean
   onSignIn?: () => Promise<void>
-  email?: string
 }
 export function Portal({
   client,
@@ -28,7 +27,6 @@ export function Portal({
   initialResource,
   initialHistory,
   onSignIn,
-  email,
 }: Props) {
   const t = bookingMessages[locale],
     text = messages[locale].resources
@@ -59,6 +57,10 @@ export function Portal({
   const [binding, setBinding] = useState(false)
   const [bindingUrl, setBindingUrl] = useState('')
   const guest = client.identity.kind === 'guest'
+  const email =
+    client.identity.kind === 'member'
+      ? client.identity.verifiedEmail
+      : undefined
   const isLine = client.identity.kind === 'liff'
   const renewed = useCallback(() => refresh((x) => x + 1), [])
   useEffect(() => {
@@ -310,7 +312,7 @@ export function Portal({
           ))}
         {page === 'detail' && res && (
           <ReservationForm
-            key={res.key + ':' + (changing?.id || '')}
+            key={res.key + ':' + (changing?.id || '') + ':' + (email || '')}
             client={client}
             resource={res}
             changing={changing}
