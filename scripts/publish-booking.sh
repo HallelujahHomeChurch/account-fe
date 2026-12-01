@@ -43,7 +43,7 @@ check_public() {
   local route="$1" kind="$2" expected="$3" mime
   mime="$(curl --fail --silent --show-error --retry 3 -H 'Cache-Control: no-cache' --write-out '%{content_type}' "https://booking.alive.org.tw$route" -o "$work/response")" || return 1
   case "$kind:${mime%%;*}" in
-    html:text/html|js:text/javascript|js:application/javascript|css:text/css) ;;
+    html:text/html|js:text/javascript|js:application/javascript|css:text/css|png:image/png) ;;
     *) echo "Unexpected MIME type for booking $route" >&2; return 1 ;;
   esac
   cmp -s "$expected" "$work/response"

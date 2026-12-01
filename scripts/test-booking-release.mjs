@@ -26,6 +26,7 @@ function fixture(t, previous) {
   file('dist/index.html', index)
   file('dist/assets/build.js', 'export default 42;')
   file('dist/assets/build.css', 'body { display: block }')
+  file('dist/assets/logo-BCy-QAbc.png', Buffer.from([137, 80, 78, 71]))
   file('remote/index.html', 'account')
   if (previous) file('remote/booking/index.html', 'previous')
   const binary = (name, body) => {
@@ -62,7 +63,7 @@ function fixture(t, previous) {
     if(failure === kind+'-missing') process.exit(22)
     fs.copyFileSync(process.env.FIXTURE+'/booking'+target,args[args.indexOf('-o')+1])
     if(failure === kind+'-bytes') fs.writeFileSync(args[args.indexOf('-o')+1],'wrong')
-    process.stdout.write(failure === kind+'-mime' ? 'application/octet-stream' : {html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css'}[kind])
+    process.stdout.write(failure === kind+'-mime' ? 'application/octet-stream' : {html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png'}[kind])
   `,
   )
   const run = (failure = '') =>
@@ -95,6 +96,9 @@ for (const failure of [
   'css-missing',
   'css-bytes',
   'css-mime',
+  'png-missing',
+  'png-bytes',
+  'png-mime',
 ]) {
   test('rolls back after public entry fails ' + failure, (t) => {
     const previous = !failure.endsWith('missing')
@@ -139,7 +143,7 @@ test('rejects missing or external entries before publication', (t) => {
   }
 })
 
-test('publishes and checks the compiled Vite entry scripts and stylesheets', (t) => {
+test('publishes and checks compiled Vite entry scripts, stylesheets, and brand images', (t) => {
   const { dir, run, read } = fixture(t, true)
   const build = spawnSync(
     'corepack',
@@ -157,6 +161,8 @@ test('publishes and checks the compiled Vite entry scripts and stylesheets', (t)
     { encoding: 'utf8' },
   )
   assert.equal(build.status, 0, build.stderr)
+  assert.equal(run('png-missing').status, 1)
+  assert.equal(read('remote/booking/index.html'), 'previous')
   assert.equal(run('css-mime').status, 1)
   assert.equal(read('remote/booking/index.html'), 'previous')
   assert.equal(run('js-bytes').status, 1)
