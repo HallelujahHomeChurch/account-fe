@@ -57,6 +57,7 @@ export function Portal({
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [binding, setBinding] = useState(false)
+  const [bindingUrl, setBindingUrl] = useState('')
   const guest = client.identity.kind === 'guest'
   const isLine = client.identity.kind === 'liff'
   const renewed = useCallback(() => refresh((x) => x + 1), [])
@@ -71,7 +72,10 @@ export function Portal({
     client
       .resources(ctl.signal)
       .then((r) => {
-        if (!ctl.signal.aborted) setData(r)
+        if (!ctl.signal.aborted) {
+          setData(r)
+          setBindingUrl('')
+        }
       })
       .catch((err) => {
         if (!ctl.signal.aborted) {
@@ -252,7 +256,15 @@ export function Portal({
             {needsLegal && !isLine && (
               <a href={legalReviewUrl(location.pathname)}>{t.seeLegal}</a>
             )}
-            {isLine && (
+            {isLine && bindingUrl && (
+              <p>
+                <a href={bindingUrl} target="_blank" rel="noopener noreferrer">
+                  {t.link}
+                </a>{' '}
+                · {t.returnAfterBinding}
+              </p>
+            )}
+            {isLine && !bindingUrl && (
               <button
                 className="secondary"
                 disabled={binding}
@@ -260,7 +272,7 @@ export function Portal({
                   setBinding(true)
                   client
                     .bindingUrl()
-                    .then((url) => location.assign(url))
+                    .then(setBindingUrl)
                     .catch(() => setListError(t.lineFailed))
                     .finally(() => setBinding(false))
                 }}

@@ -28,6 +28,7 @@ export const bookingMessages = {
     quota: '已達這項資源的未來預約上限。',
     link: '綁定教會帳號',
     lineFailed: '無法驗證這個 LINE 預約入口，請回原群組由本人重新開啟。',
+    returnAfterBinding: '請在新視窗完成綁定，回到此頁按「重試」。',
     seeLegal: '檢閱並確認使用條款',
     unknown: '預約規則尚未載入，請重新整理。',
     expired: '驗證已失效，請重新驗證。',
@@ -61,6 +62,7 @@ export const bookingMessages = {
     quota: '已达到这项资源的未来预约上限。',
     link: '绑定教会账号',
     lineFailed: '无法验证此 LINE 预约入口，请回原群组由本人重新打开。',
+    returnAfterBinding: '请在新窗口完成绑定，回到此页按“重试”。',
     seeLegal: '查阅并确认使用条款',
     unknown: '预约规则尚未加载，请刷新。',
     expired: '验证已失效，请重新验证。',
@@ -94,6 +96,8 @@ export const bookingMessages = {
     quota: 'You have reached the limit for this resource.',
     link: 'Link church account',
     lineFailed: 'Open a new booking link from your original LINE group.',
+    returnAfterBinding:
+      'Complete linking in the new window, then return here and retry.',
     seeLegal: 'Review and accept the terms',
     unknown: 'Booking policy is unavailable. Refresh before booking.',
     expired: 'Verification expired. Verify again.',
@@ -127,6 +131,8 @@ export const bookingMessages = {
     quota: 'この施設の予約上限に達しました。',
     link: '教会アカウントを連携',
     lineFailed: '元のLINEグループで新しい予約リンクを開いてください。',
+    returnAfterBinding:
+      '新しい画面で連携が完了したら、この画面に戻って再試行してください。',
     seeLegal: '利用規約を確認',
     unknown: '予約条件を再読み込みしてください。',
     expired: '認証期限が切れました。もう一度認証してください。',
@@ -160,6 +166,8 @@ export const bookingMessages = {
     quota: '이 자원의 향후 예약 한도에 도달했습니다.',
     link: '교회 계정 연결',
     lineFailed: '원래 LINE 그룹에서 새 예약 링크를 여세요.',
+    returnAfterBinding:
+      '새 창에서 계정을 연결한 후 이 화면으로 돌아와 다시 시도하세요.',
     seeLegal: '이용약관 확인',
     unknown: '예약 조건을 새로 고침하세요.',
     expired: '인증이 만료되었습니다. 다시 인증하세요.',

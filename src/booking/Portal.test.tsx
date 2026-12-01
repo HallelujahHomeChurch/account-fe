@@ -8,12 +8,12 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Portal } from './Portal'
-import { BookingClient } from './transport'
+import { BookingClient, type Resource } from './transport'
 import { messages } from '../i18n/messages'
 import { bookingMessages as b } from './messages'
 
 const t = messages.en.resources
-const resource = {
+const resource: Resource = {
   id: 'room-id',
   key: 'room',
   name: 'Taipei hall',
@@ -128,4 +128,37 @@ it('requires a second explicit action to cancel a future reservation', async () 
   )
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
   expect(await screen.findByText(t.cancelled)).toBeVisible()
+})
+
+it('starts a binding transaction only on request, preserves the LINE page, and checks access again after return', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'vehicle',
+    context: 'from-group',
+    token: () => 'line-token',
+  })
+  vi.spyOn(client, 'resources')
+    .mockRejectedValueOnce(new Error('not bound'))
+    .mockResolvedValue({ resources: [resource] })
+  const start = vi
+    .spyOn(client, 'bindingUrl')
+    .mockResolvedValue('https://account.alive.org.tw/line/bind#token=fixture')
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" />)
+  const prepare = await screen.findByRole('button', { name: b.en.link })
+  expect(start).not.toHaveBeenCalled()
+  await user.click(prepare)
+  const link = await screen.findByRole('link', { name: b.en.link })
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute(
+    'href',
+    'https://account.alive.org.tw/line/bind#token=fixture',
+  )
+  await user.click(screen.getByRole('button', { name: t.retry }))
+  expect(
+    await screen.findByRole('button', { name: /Taipei hall/ }),
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('link', { name: b.en.link }),
+  ).not.toBeInTheDocument()
 })
