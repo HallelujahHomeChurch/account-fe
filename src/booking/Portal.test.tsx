@@ -1,0 +1,131 @@
+import {
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { Portal } from './Portal'
+import { BookingClient } from './transport'
+import { messages } from '../i18n/messages'
+import { bookingMessages as b } from './messages'
+
+const t = messages.en.resources
+const resource = {
+  id: 'room-id',
+  key: 'room',
+  name: 'Taipei hall',
+  approvalMode: 'manual',
+  requiresEmailVerification: true,
+}
+const from = '2033-09-20T09:00',
+  to = '2033-09-20T10:00'
+function changeTime(input: HTMLElement, value: string) {
+  fireEvent(input, createEvent.change(input, { target: { value } }))
+}
+afterEach(() => window.history.replaceState(null, '', '/'))
+it('previews a guest request, verifies its email and keeps one write key on an ambiguous retry', async () => {
+  const http = vi.fn<typeof fetch>().mockImplementation(async (url, opts) => {
+    const p = String(url)
+    if (p.endsWith('/resources')) return Response.json([resource])
+    if (p.includes('/availability?'))
+      return Response.json({ busyIntervals: [] })
+    if (p.endsWith('/email-challenges'))
+      return Response.json({
+        challengeId: 'challenge',
+        expiresAt: '2035-01-01T00:00:00Z',
+      })
+    if (p.endsWith('/verify'))
+      return Response.json({
+        proof: 'proof',
+        expiresAt: '2035-01-01T00:00:00Z',
+      })
+    if (p.endsWith('/reservations') && opts?.method === 'POST') {
+      const n = http.mock.calls.filter(
+        ([u, o]) => String(u).endsWith('/reservations') && o?.method === 'POST',
+      ).length
+      return n === 1
+        ? Response.json({ error: 'unavailable' }, { status: 503 })
+        : Response.json({
+            id: 'r',
+            resourceId: 'room-id',
+            status: 'requested',
+            version: 1,
+          })
+    }
+    throw Error('unexpected request ' + p)
+  })
+  const user = userEvent.setup()
+  render(
+    <Portal client={new BookingClient({ kind: 'guest' }, http)} locale="en" />,
+  )
+  await user.click(await screen.findByRole('button', { name: /Taipei hall/ }))
+  changeTime(screen.getByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  await user.type(screen.getByLabelText(t.purpose), 'Choir')
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  const submit = await screen.findByRole('button', { name: b.en.confirm })
+  expect(submit).toBeDisabled()
+  await user.type(screen.getByLabelText(b.en.email), 'member@example.test')
+  await user.click(screen.getByRole('button', { name: b.en.send }))
+  await user.type(await screen.findByLabelText(b.en.code), '123456')
+  await user.click(screen.getByRole('button', { name: b.en.check }))
+  expect(await screen.findByText('m•••@example.test')).toBeVisible()
+  await user.click(submit)
+  expect(await screen.findByRole('alert')).toHaveTextContent(t.requestFailed)
+  await user.click(submit)
+  expect(await screen.findByText(t.awaitingReview)).toBeVisible()
+  const calls = http.mock.calls.filter(
+    ([u, o]) => String(u).endsWith('/reservations') && o?.method === 'POST',
+  )
+  expect(calls).toHaveLength(2)
+  expect(new Headers(calls[0][1]?.headers).get('Idempotency-Key')).toBe(
+    new Headers(calls[1][1]?.headers).get('Idempotency-Key'),
+  )
+  expect(new Headers(calls[0][1]?.headers).get('X-HHC-Booking-Proof')).toBe(
+    'proof',
+  )
+})
+it('requires a second explicit action to cancel a future reservation', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'vehicle',
+    context: 'opaque',
+    token: () => 'line-token',
+  })
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, approvalMode: 'automatic' }],
+  })
+  vi.spyOn(client, 'history').mockResolvedValue({
+    reservations: [
+      {
+        id: 'r',
+        resourceKey: resource.key,
+        version: 2,
+        status: 'approved',
+        startsAt: '2035-02-02T01:00:00Z',
+        endsAt: '2035-02-02T02:00:00Z',
+      },
+    ],
+  })
+  const submit = vi.spyOn(client, 'change').mockResolvedValue({
+    id: 'r',
+    resourceKey: 'room',
+    version: 3,
+    status: 'cancelled',
+    startsAt: '2035-02-02T01:00:00Z',
+    endsAt: '2035-02-02T02:00:00Z',
+  })
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  await user.click(await screen.findByRole('button', { name: t.cancel }))
+  expect(submit).not.toHaveBeenCalled()
+  expect(screen.getByText(resource.name)).toBeVisible()
+  await user.click(
+    screen.getByRole('button', { name: b.en.confirm + ' · ' + t.cancel }),
+  )
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText(t.cancelled)).toBeVisible()
+})

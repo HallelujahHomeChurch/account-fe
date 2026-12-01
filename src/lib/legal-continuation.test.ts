@@ -1,12 +1,18 @@
 import { expect, it } from 'vitest'
 import { legalContinuation } from './legal-continuation'
 it('accepts only bounded resource routes or fixed public-site destinations', () => {
+  expect(legalContinuation('https://booking.alive.org.tw/resources/room')).toBe('https://booking.alive.org.tw/resources/room')
+  expect(legalContinuation('https://booking.alive.org.tw/')).toBe('https://booking.alive.org.tw/')
+  expect(legalContinuation('/booking/liff/venue')).toBeNull()
   expect(legalContinuation('/resources/room')).toBe('/resources/room')
   expect(legalContinuation('https://www.alive.org.tw/en/member-videos')).toBe(
     'https://www.alive.org.tw/en/member-videos',
   )
   for (const value of [
     '//evil.test',
+    'https://booking-test.alive.org.tw/',
+    'https://booking.alive.org.tw/liff/vehicle',
+    'https://booking.alive.org.tw/resources/room?private=value',
     'https://evil.test/en/member-videos',
     '/security',
     'https://user@www.alive.org.tw/en/member-videos',

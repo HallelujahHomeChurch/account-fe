@@ -1,5 +1,7 @@
 import { bulletinEditions } from '@hallelujahhomechurch/preferences'
 
+import { bookingOrigin, validBookingPath } from './booking-destination'
+
 const validIssueNumber = (value: string) => /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2_147_483_647
 
 export function legalContinuation(value: string | null): string | null {
@@ -7,6 +9,7 @@ export function legalContinuation(value: string | null): string | null {
   if (/^\/resources(?:\/[A-Za-z0-9_-]{1,128})?$/.test(value)) return value
   try {
     const url = new URL(value)
+    if (url.origin === bookingOrigin() && value === url.origin + url.pathname && validBookingPath(url.pathname)) return url.href
     if (
       url.origin !== 'https://www.alive.org.tw' ||
       url.username ||

@@ -59,6 +59,7 @@ jobs:
             fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
             --skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace
       - run: corepack pnpm test:run
+      - run: corepack pnpm build:booking
       - run: corepack pnpm lint
       - run: |
           SENTRY_BUILD_SOURCEMAPS=true corepack pnpm build

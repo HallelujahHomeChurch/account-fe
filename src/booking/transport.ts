@@ -1,0 +1,359 @@
+import { accountOrigin } from '../lib/booking-destination'
+import type { BrowserAccountAuthRuntime } from '@hallelujahhomechurch/account-client'
+
+export type Mode = 'manual' | 'automatic'
+export type Times = { startsAt: string; endsAt: string }
+export interface Resource {
+  id?: string
+  key: string
+  name: string
+  timezone?: string
+  kind?: 'vehicle' | 'venue'
+  approvalMode?: Mode
+  audience?: 'members' | 'designated' | 'everyone'
+  requiresEmailVerification?: boolean
+}
+export interface Reservation extends Times {
+  id: string
+  resourceId?: string
+  resourceKey?: string
+  version: number
+  status: 'requested' | 'approved' | 'rejected' | 'cancelled'
+  pendingReschedule?: Times
+}
+export interface Draft extends Times {
+  purpose: string
+  expectedApprovalMode: Mode
+}
+export type EmailDraft = Draft & { resourceId?: string; resourceKey: string }
+export type Identity =
+  | { kind: 'guest' }
+  | {
+      kind: 'member'
+      subject: string
+      runtime: BrowserAccountAuthRuntime
+      email: string
+    }
+  | {
+      kind: 'liff'
+      profile: 'vehicle' | 'venue'
+      context: string
+      token: () => string | null
+    }
+
+export class BookingError extends Error {
+  readonly status: number
+  readonly code: string
+  constructor(status: number, code: string) {
+    super(code)
+    this.status = status
+    this.code = code
+  }
+}
+export interface Challenge {
+  challengeId: string
+  expiresAt: string
+}
+export interface Proof {
+  proof: string
+  expiresAt: string
+}
+type RequestOptions = {
+  body?: object
+  proof?: string
+  key?: string
+  version?: number
+  signal?: AbortSignal
+}
+const api = '/api/operations'
+const publicApi = api + '/booking'
+
+/** Each instance belongs to a single session. A LINE session never falls back to an Account or visitor endpoint. */
+export class BookingClient {
+  readonly identity: Identity
+  private readonly fetcher: typeof fetch
+  constructor(identity: Identity, fetcher = globalThis.fetch.bind(globalThis)) {
+    this.identity = identity
+    this.fetcher = fetcher
+  }
+  private async request<T>(
+    url: string,
+    options: RequestOptions = {},
+  ): Promise<T> {
+    const who = this.identity
+    const headers = new Headers({ Accept: 'application/json' })
+    if (options.body !== undefined)
+      headers.set('Content-Type', 'application/json')
+    if (who.kind === 'liff') {
+      const token = who.token()
+      if (!token) throw new BookingError(401, 'line_login_required')
+      headers.set('Authorization', 'Bearer ' + token)
+      headers.set('X-HHC-Booking-Context', who.context)
+    }
+    if (who.kind === 'member') {
+      const current = who.runtime.getSnapshot()
+      if (
+        current.status !== 'authenticated' ||
+        current.session.user.id !== who.subject
+      )
+        throw new BookingError(401, 'session_changed')
+      const token = await who.runtime.getAccessToken()
+      const live = who.runtime.getSnapshot()
+      if (
+        !token ||
+        live.status !== 'authenticated' ||
+        live.session.user.id !== who.subject
+      )
+        throw new BookingError(401, 'session_changed')
+      headers.set('Authorization', 'Bearer ' + token)
+    }
+    if (options.proof) headers.set('X-HHC-Booking-Proof', options.proof)
+    if (options.key) headers.set('Idempotency-Key', options.key)
+    if (options.version !== undefined)
+      headers.set('If-Match', '"' + options.version + '"')
+    const send = () =>
+      this.fetcher(url, {
+        method: options.body !== undefined ? 'POST' : 'GET',
+        headers,
+        cache: 'no-store',
+        credentials: who.kind === 'member' ? 'same-origin' : 'omit',
+        referrerPolicy: 'no-referrer',
+        redirect: 'error',
+        signal: options.signal,
+        body:
+          options.body === undefined ? undefined : JSON.stringify(options.body),
+      })
+    let response = await send()
+    if (response.status === 401 && who.kind === 'member') {
+      const rejected = headers.get('Authorization')?.slice(7)
+      if (rejected) {
+        const fresh = await who.runtime.refreshAfterUnauthorized(rejected)
+        const live = who.runtime.getSnapshot()
+        if (
+          fresh &&
+          live.status === 'authenticated' &&
+          live.session.user.id === who.subject
+        ) {
+          headers.set('Authorization', 'Bearer ' + fresh)
+          response = await send()
+        }
+      }
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}))
+      throw new BookingError(
+        response.status,
+        String(body.error_code || body.error || 'request_failed'),
+      )
+    }
+    return response.json() as Promise<T>
+  }
+  private linePath(action: string) {
+    if (this.identity.kind !== 'liff') throw new Error('LINE context required')
+    return '/api/line/booking/' + this.identity.profile + '/liff/' + action
+  }
+  private resourceBase() {
+    return this.identity.kind === 'member'
+      ? api + '/me/resources'
+      : publicApi + '/resources'
+  }
+  private reservationBase() {
+    return this.identity.kind === 'member'
+      ? api + '/me/resource-reservations'
+      : publicApi + '/reservations'
+  }
+  async resources(
+    signal?: AbortSignal,
+  ): Promise<{ resources: Resource[]; maskedEmail?: string }> {
+    const data =
+      this.identity.kind === 'liff'
+        ? await this.request<{ resources: Resource[]; maskedEmail?: string }>(
+            this.linePath('resources'),
+            { body: {}, signal },
+          )
+        : {
+            resources: await this.request<Resource[]>(this.resourceBase(), {
+              signal,
+            }),
+          }
+    if (
+      !Array.isArray(data.resources) ||
+      !data.resources.every(
+        (r) => r && typeof r.key === 'string' && typeof r.name === 'string',
+      )
+    )
+      throw new BookingError(502, 'invalid_resources')
+    return data
+  }
+  async availability(
+    resource: Resource,
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+  ): Promise<{ busyIntervals: Times[]; maskedEmail?: string }> {
+    type Availability = { busyIntervals: Times[]; maskedEmail?: string }
+    const result =
+      this.identity.kind === 'liff'
+        ? await this.request<Availability>(this.linePath('availability'), {
+            body: { resourceKey: resource.key, from, to },
+            signal,
+          })
+        : await this.request<Availability>(
+            this.resourceBase() +
+              '/' +
+              encodeURIComponent(resource.key) +
+              '/availability?' +
+              new URLSearchParams({ from, to }),
+            { signal },
+          )
+    if (
+      !Array.isArray(result.busyIntervals) ||
+      !result.busyIntervals.every(
+        (s) =>
+          s &&
+          Number.isFinite(Date.parse(s.startsAt)) &&
+          Date.parse(s.endsAt) > Date.parse(s.startsAt),
+      )
+    )
+      throw new BookingError(502, 'invalid_availability')
+    return result
+  }
+  async history(
+    proof?: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    reservations: Reservation[]
+    resources?: Pick<Resource, 'key' | 'name'>[]
+  }> {
+    if (this.identity.kind === 'liff')
+      return this.request(this.linePath('status'), { body: {}, signal })
+    return {
+      reservations: await this.request<Reservation[]>(this.reservationBase(), {
+        proof,
+        signal,
+      }),
+    }
+  }
+  emailChallenge(email: string, draft?: EmailDraft): Promise<Challenge> {
+    if (this.identity.kind === 'liff') {
+      if (!draft) throw new BookingError(400, 'invalid_draft')
+      const { resourceKey, purpose, startsAt, endsAt, expectedApprovalMode } =
+        draft
+      return this.request(this.linePath('email-challenges'), {
+        body: { resourceKey, purpose, startsAt, endsAt, expectedApprovalMode },
+      })
+    }
+    const reservation = draft
+      ? {
+          resourceId: draft.resourceId,
+          purpose: draft.purpose,
+          startsAt: draft.startsAt,
+          endsAt: draft.endsAt,
+          expectedApprovalMode: draft.expectedApprovalMode,
+        }
+      : undefined
+    return this.request(this.challengeBase(), {
+      body: {
+        email,
+        action: draft ? 'reserve' : 'manage',
+        ...(reservation ? { reservation } : {}),
+      },
+    })
+  }
+  verify(
+    challengeId: string,
+    code: string,
+    draft?: EmailDraft,
+  ): Promise<Proof> {
+    if (this.identity.kind === 'liff') {
+      if (!draft) throw new BookingError(400, 'invalid_draft')
+      const { resourceKey, purpose, startsAt, endsAt, expectedApprovalMode } =
+        draft
+      return this.request(this.linePath('verify-email-challenge'), {
+        body: {
+          resourceKey,
+          purpose,
+          startsAt,
+          endsAt,
+          expectedApprovalMode,
+          challengeId,
+          code,
+        },
+      })
+    }
+    return this.request(
+      this.challengeBase() + '/' + encodeURIComponent(challengeId) + '/verify',
+      { body: { code } },
+    )
+  }
+  private challengeBase() {
+    return this.identity.kind === 'member'
+      ? api + '/me/booking-email-challenges'
+      : publicApi + '/email-challenges'
+  }
+  reserve(
+    resource: Resource,
+    draft: Draft,
+    key: string,
+    proof?: string,
+  ): Promise<Reservation> {
+    return this.identity.kind === 'liff'
+      ? this.request(this.linePath('requests'), {
+          body: {
+            resourceKey: resource.key,
+            ...draft,
+            ...(proof ? { guestProof: proof } : {}),
+          },
+          key,
+        })
+      : this.request(this.reservationBase(), {
+          body: { resourceId: resource.id, ...draft },
+          key,
+          proof,
+        })
+  }
+  change(
+    row: Reservation,
+    key: string,
+    proof?: string,
+    newTime?: Times & { expectedApprovalMode: Mode },
+  ): Promise<Reservation> {
+    const action = newTime ? 'reschedule' : 'cancel'
+    return this.identity.kind === 'liff'
+      ? this.request(this.linePath(action), {
+          body: {
+            resourceKey: row.resourceKey,
+            reservationId: row.id,
+            version: row.version,
+            ...newTime,
+          },
+          key,
+          proof,
+        })
+      : this.request(
+          this.reservationBase() +
+            '/' +
+            encodeURIComponent(row.id) +
+            '/' +
+            action,
+          { body: newTime || {}, key, version: row.version, proof },
+        )
+  }
+  async bindingUrl() {
+    const { bindingUrl } = await this.request<{ bindingUrl: string }>(
+      this.linePath('bind'),
+      { body: {} },
+    )
+    const target = new URL(bindingUrl)
+    if (
+      target.origin !== accountOrigin() ||
+      target.pathname !== '/line/bind' ||
+      target.username ||
+      target.password ||
+      target.search ||
+      !/^#token=[A-Za-z0-9._~-]+$/.test(target.hash)
+    )
+      throw new BookingError(502, 'binding_unavailable')
+    return target.href
+  }
+}

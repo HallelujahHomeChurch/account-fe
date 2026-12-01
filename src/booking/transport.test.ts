@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from 'vitest'
+import { BookingClient, type Draft, type Reservation } from './transport'
+import { bookingDestination } from '../lib/booking-destination'
+
+const draft: Draft = {
+  purpose: 'Choir',
+  startsAt: '2033-12-01T05:00:00Z',
+  endsAt: '2033-12-01T06:00:00Z',
+  expectedApprovalMode: 'manual',
+}
+const resource = { id: 'resource-1', key: 'dance-room', name: 'Dance room' }
+const row: Reservation = {
+  ...draft,
+  id: 'reservation-1',
+  resourceKey: resource.key,
+  version: 3,
+  status: 'approved',
+}
+const fetcher = () =>
+  vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true }))
+describe('booking browser transport', () => {
+  it('only uses an issued LINE context and profile for reading, writing, verification and changes', async () => {
+    const http = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () =>
+        Response.json({ ok: true, resources: [] }),
+      )
+    const client = new BookingClient(
+      {
+        kind: 'liff',
+        context: 'issued',
+        profile: 'venue',
+        token: () => 'line-token',
+      },
+      http,
+    )
+    await client.resources()
+    await client.emailChallenge('untrusted@example.test', {
+      ...draft,
+      resourceKey: resource.key,
+    })
+    await client.verify('challenge', '123456', {
+      ...draft,
+      resourceKey: resource.key,
+    })
+    await client.reserve(resource, draft, 'client-key', 'draft-proof')
+    await client.change(row, 'cancel-key')
+    await client.change(row, 'reschedule-key', undefined, {
+      startsAt: draft.startsAt,
+      endsAt: draft.endsAt,
+      expectedApprovalMode: 'manual',
+    })
+    expect(
+      http.mock.calls.map(([url]) => String(url).split('/').at(-1)),
+    ).toEqual([
+      'resources',
+      'email-challenges',
+      'verify-email-challenge',
+      'requests',
+      'cancel',
+      'reschedule',
+    ])
+    for (const [url, opts] of http.mock.calls) {
+      expect(url).toMatch(/^\/api\/line\/booking\/venue\/liff\//)
+      const headers = new Headers(opts?.headers)
+      expect(headers.get('Authorization')).toBe('Bearer line-token')
+      expect(headers.get('X-HHC-Booking-Context')).toBe('issued')
+      expect(opts?.credentials).toBe('omit')
+      expect(opts?.body).not.toContain('untrusted@example')
+    }
+    expect(JSON.parse(String(http.mock.calls[3][1]?.body))).toEqual({
+      ...draft,
+      resourceKey: resource.key,
+      guestProof: 'draft-proof',
+    })
+    expect(JSON.parse(String(http.mock.calls[4][1]?.body))).toMatchObject({
+      version: 3,
+      reservationId: row.id,
+    })
+    expect(
+      new Headers(http.mock.calls[3][1]?.headers).get('Idempotency-Key'),
+    ).toBe('client-key')
+  })
+  it('reports an invalid availability response without showing free time', async () => {
+    const client = new BookingClient({ kind: 'guest' }, fetcher())
+    await expect(
+      client.availability(resource, draft.startsAt, draft.endsAt),
+    ).rejects.toMatchObject({ code: 'invalid_availability' })
+  })
+
+  it('never downgrades an expired LINE session to the guest or member portal', async () => {
+    const http = fetcher()
+    await expect(
+      new BookingClient(
+        {
+          kind: 'liff',
+          profile: 'vehicle',
+          context: 'issued',
+          token: () => null,
+        },
+        http,
+      ).history(),
+    ).rejects.toMatchObject({ status: 401 })
+    expect(http).not.toHaveBeenCalled()
+  })
+  it('binds the visitor proof to one API call and omits ambient Account cookies', async () => {
+    const http = fetcher()
+    await new BookingClient({ kind: 'guest' }, http).reserve(
+      resource,
+      draft,
+      'one-attempt',
+      'email-proof',
+    )
+    const [url, opts] = http.mock.calls[0]
+    expect(url).toBe('/api/operations/booking/reservations')
+    expect(opts?.credentials).toBe('omit')
+    expect(new Headers(opts?.headers).get('X-HHC-Booking-Proof')).toBe(
+      'email-proof',
+    )
+    expect(JSON.parse(String(opts?.body))).toEqual({
+      ...draft,
+      resourceId: 'resource-1',
+    })
+  })
+  it('retains only known deep links in an independent app', () => {
+    expect(bookingDestination('/resources')).toBe(
+      'https://booking.alive.org.tw/',
+    )
+    expect(bookingDestination('/resources/reservations')).toBe(
+      'https://booking.alive.org.tw/reservations',
+    )
+    expect(bookingDestination('/resources/main-hall')).toBe(
+      'https://booking.alive.org.tw/resources/main-hall',
+    )
+    expect(bookingDestination('/resources/../security')).toBe(null)
+    expect(bookingDestination('/booking/liff/venue')).toBe(null)
+  })
+})

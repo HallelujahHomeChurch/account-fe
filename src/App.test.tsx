@@ -153,12 +153,7 @@ describe('App layout', () => {
     expect(within(alert).getByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', '/resources')
     expect(alert).not.toHaveTextContent('HTTP 500')
     await userEvent.click(within(alert).getByRole('link'))
-    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
-    expect(screen.getAllByRole('alert')).toHaveLength(1)
-    operationsApi.listMyResources.mockResolvedValue([{ id: 'resource-1', key: 'hall', name: 'Hall', timezone: 'Asia/Taipei' }])
-    await userEvent.click(screen.getAllByRole('link').find(link => link.getAttribute('href') === '/profile')!)
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
-    expect(await screen.findByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', '/resources')
+    expect(await screen.findByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', 'https://booking.alive.org.tw/')
   })
 
   it('consumes a social sign-in continuation after the authenticated profile return', async () => {

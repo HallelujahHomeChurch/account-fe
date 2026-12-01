@@ -1,0 +1,414 @@
+import { useCallback, useEffect, useState } from 'react'
+import { messages } from '../i18n/messages'
+import type { Locale } from '../i18n/locales'
+import { bookingResourceKey, legalReviewUrl } from '../lib/booking-destination'
+import { bookingMessages, mask } from './messages'
+import { EmailCheck } from './EmailCheck'
+import { ReservationForm } from './ReservationForm'
+import {
+  BookingClient,
+  BookingError,
+  type Proof,
+  type Reservation,
+  type Resource,
+} from './transport'
+import { describe } from './time'
+
+interface Props {
+  client: BookingClient
+  locale: Locale
+  initialResource?: string
+  initialHistory?: boolean
+  onSignIn?: () => Promise<void>
+  email?: string
+}
+export function Portal({
+  client,
+  locale,
+  initialResource,
+  initialHistory,
+  onSignIn,
+  email,
+}: Props) {
+  const t = bookingMessages[locale],
+    text = messages[locale].resources
+  const [page, setPage] = useState<'resources' | 'detail' | 'history'>(
+    initialHistory ? 'history' : initialResource ? 'detail' : 'resources',
+  )
+  const [selected, select] = useState(initialResource || '')
+  const [data, setData] = useState<{
+    resources: Resource[]
+    maskedEmail?: string
+  } | null>(null)
+  const [loginFailed, setLoginFailed] = useState(false)
+  const [listError, setListError] = useState('')
+  const [needsLegal, setNeedsLegal] = useState(false)
+  const [revision, refresh] = useState(0)
+  const [receipt, setReceipt] = useState('')
+  const [proof, setProof] = useState<Proof | null>(null)
+  const [guestEmail, setGuestEmail] = useState('')
+  const [rows, setRows] = useState<Reservation[] | null>(null)
+  const [names, setNames] = useState<Record<string, string>>({})
+  const [historyError, setHistoryError] = useState('')
+  const [changing, change] = useState<Reservation>()
+  const [cancelling, cancel] = useState<{
+    row: Reservation
+    key: string
+  } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [binding, setBinding] = useState(false)
+  const guest = client.identity.kind === 'guest'
+  const isLine = client.identity.kind === 'liff'
+  const renewed = useCallback(() => refresh((x) => x + 1), [])
+  useEffect(() => {
+    document.documentElement.lang = locale
+    document.title = t.name + ' · HHC'
+  }, [locale, t.name])
+  useEffect(() => {
+    const ctl = new AbortController()
+    setListError('')
+    setNeedsLegal(false)
+    client
+      .resources(ctl.signal)
+      .then((r) => {
+        if (!ctl.signal.aborted) setData(r)
+      })
+      .catch((err) => {
+        if (!ctl.signal.aborted) {
+          setData(null)
+          setListError(text.loadFailed)
+          setNeedsLegal(
+            err instanceof BookingError &&
+              err.code === 'policy_acceptance_required',
+          )
+        }
+      })
+    return () => ctl.abort()
+  }, [client, revision, text.loadFailed])
+  useEffect(() => {
+    if (page !== 'history' || (guest && !proof)) return
+    const ctl = new AbortController()
+    setHistoryError('')
+    setRows(null)
+    client
+      .history(proof?.proof, ctl.signal)
+      .then((r) => {
+        if (!ctl.signal.aborted) {
+          setRows(r.reservations || [])
+          setNames(
+            Object.fromEntries((r.resources || []).map((x) => [x.key, x.name])),
+          )
+        }
+      })
+      .catch((err) => {
+        if (!ctl.signal.aborted) {
+          if (
+            guest &&
+            err instanceof BookingError &&
+            [401, 403].includes(err.status)
+          )
+            setProof(null)
+          setHistoryError(text.loadFailed)
+        }
+      })
+    return () => ctl.abort()
+  }, [page, guest, proof, client, revision, text.loadFailed])
+  const navigate = (p: typeof page, key = '') => {
+    change(undefined)
+    cancel(null)
+    setPage(p)
+    select(key)
+    setReceipt('')
+    setHistoryError('')
+    if (!isLine) {
+      const path =
+        '/' +
+        (p === 'history'
+          ? 'reservations'
+          : p === 'detail'
+            ? 'resources/' + encodeURIComponent(key)
+            : '')
+      window.history.pushState(null, '', path)
+    }
+  }
+  useEffect(() => {
+    const back = () => {
+      if (!isLine) {
+        const key = bookingResourceKey(location.pathname)
+        change(undefined)
+        cancel(null)
+        setReceipt('')
+        select(key || '')
+        setPage(
+          location.pathname === '/reservations'
+            ? 'history'
+            : key
+              ? 'detail'
+              : 'resources',
+        )
+      }
+    }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [isLine])
+  const success = (r: Reservation) => {
+    navigate('history')
+    setReceipt(
+      r.status === 'approved' && !r.pendingReschedule
+        ? text.confirmed
+        : r.status === 'requested' || r.pendingReschedule
+          ? text.awaitingReview
+          : t.saved,
+    )
+    renewed()
+  }
+  async function cancelNow() {
+    if (!cancelling || busy) return
+    setBusy(true)
+    setHistoryError('')
+    try {
+      await client.change(cancelling.row, cancelling.key, proof?.proof)
+      cancel(null)
+      setReceipt(text.cancelled)
+      renewed()
+    } catch (err) {
+      if (err instanceof BookingError && [403, 409, 412].includes(err.status)) {
+        cancel(null)
+        renewed()
+      }
+      setHistoryError(text.cancelFailed)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const res = data?.resources.find((r) => r.key === selected)
+  const resourceOf = (r: Reservation) =>
+    data?.resources.find(
+      (s) =>
+        s.key === r.resourceKey || (!!r.resourceId && s.id === r.resourceId),
+    )
+  const nameOf = (r: Reservation) =>
+    resourceOf(r)?.name ||
+    names[r.resourceKey || ''] ||
+    r.resourceKey ||
+    r.resourceId
+  return (
+    <>
+      <header className="book-header">
+        <div className="book-bar">
+          <button
+            className="book-brand"
+            type="button"
+            onClick={() => navigate('resources')}
+          >
+            {t.name}
+          </button>
+          <nav aria-label={t.name}>
+            <button
+              aria-current={page === 'resources' ? 'page' : undefined}
+              onClick={() => navigate('resources')}
+            >
+              {text.chooseResource}
+            </button>
+            <button
+              aria-current={page === 'history' ? 'page' : undefined}
+              onClick={() => navigate('history')}
+            >
+              {text.myReservations}
+            </button>
+            {guest && onSignIn && (
+              <button
+                onClick={() => {
+                  setLoginFailed(false)
+                  void onSignIn().catch(() => setLoginFailed(true))
+                }}
+              >
+                {messages[locale].nav.signIn}
+              </button>
+            )}
+          </nav>
+        </div>
+      </header>
+      <main className="book-main">
+        <h1>
+          {page === 'resources'
+            ? text.chooseResource
+            : page === 'history'
+              ? text.reservationHistory
+              : t.name}
+        </h1>
+        {loginFailed && (
+          <p role="alert">{messages[locale].login.oauthCancelled}</p>
+        )}
+        {receipt && (
+          <p role="status" className="book-success">
+            {receipt}
+          </p>
+        )}
+        {listError && (
+          <div role="alert">
+            <p>{listError}</p>
+            <button onClick={renewed}>{text.retry}</button>
+            {needsLegal && !isLine && (
+              <a href={legalReviewUrl(location.pathname)}>{t.seeLegal}</a>
+            )}
+            {isLine && (
+              <button
+                className="secondary"
+                disabled={binding}
+                onClick={() => {
+                  setBinding(true)
+                  client
+                    .bindingUrl()
+                    .then((url) => location.assign(url))
+                    .catch(() => setListError(t.lineFailed))
+                    .finally(() => setBinding(false))
+                }}
+              >
+                {t.link}
+              </button>
+            )}
+          </div>
+        )}
+        {page === 'resources' &&
+          (!data && !listError ? (
+            <p role="status">{text.loading}</p>
+          ) : (
+            data && (
+              <div className="book-grid">
+                {data.resources.length === 0 && <p>{text.noResources}</p>}
+                {data.resources.map((r) => (
+                  <button
+                    key={r.key}
+                    className="book-resource"
+                    onClick={() => navigate('detail', r.key)}
+                  >
+                    <strong>{r.name}</strong>
+                    <span>
+                      {r.approvalMode === 'automatic'
+                        ? text.instantPolicy
+                        : r.approvalMode === 'manual'
+                          ? text.reviewPolicy
+                          : t.unknown}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          ))}
+        {page === 'detail' && res && (
+          <ReservationForm
+            key={res.key + ':' + (changing?.id || '')}
+            client={client}
+            resource={res}
+            changing={changing}
+            manageProof={proof?.proof}
+            locale={locale}
+            t={t}
+            text={text}
+            maskedEmail={
+              data?.maskedEmail ||
+              (email ? mask(email) : guestEmail || undefined)
+            }
+            refreshed={renewed}
+            success={success}
+            close={() => navigate(changing ? 'history' : 'resources')}
+          />
+        )}
+        {page === 'detail' && data && !res && (
+          <p role="status">{text.noLongerEligible}</p>
+        )}
+        {page === 'history' && (
+          <>
+            {guest && !proof && (
+              <EmailCheck
+                client={client}
+                labels={t}
+                errorText={text.loadFailed}
+                onProof={(p, verifiedEmail) => {
+                  setGuestEmail(mask(verifiedEmail))
+                  setProof(p)
+                  setHistoryError('')
+                }}
+              />
+            )}
+            {historyError && (
+              <p role="alert">
+                {historyError} <button onClick={renewed}>{text.retry}</button>
+              </p>
+            )}
+            {(!guest || proof) && !rows && !historyError && (
+              <p role="status">{text.loading}</p>
+            )}
+            {rows?.length === 0 && <p>{text.noReservations}</p>}
+            {rows?.map((r) => (
+              <article key={r.id} className="book-row">
+                <div>
+                  <h2>{nameOf(r)}</h2>
+                  <p>
+                    {describe(r.startsAt, r.endsAt, locale)} · {t.timezone}
+                  </p>
+                  <p>{text.statuses[r.status]}</p>
+                  {r.pendingReschedule && (
+                    <p>
+                      {t.changePending} ·{' '}
+                      {describe(
+                        r.pendingReschedule.startsAt,
+                        r.pendingReschedule.endsAt,
+                        locale,
+                      )}
+                    </p>
+                  )}
+                </div>
+                {['requested', 'approved'].includes(r.status) &&
+                  Date.parse(r.startsAt) > Date.now() && (
+                    <div className="book-actions">
+                      {cancelling?.row.id === r.id ? (
+                        <>
+                          <button
+                            disabled={busy}
+                            onClick={() => void cancelNow()}
+                          >
+                            {t.confirm} · {text.cancel}
+                          </button>
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() => cancel(null)}
+                          >
+                            {t.close}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            className="secondary"
+                            onClick={() =>
+                              cancel({ row: r, key: crypto.randomUUID() })
+                            }
+                          >
+                            {text.cancel}
+                          </button>
+                          {r.status === 'approved' && resourceOf(r) && (
+                            <button
+                              className="secondary"
+                              onClick={() => {
+                                navigate('detail', resourceOf(r)!.key)
+                                change(r)
+                              }}
+                            >
+                              {t.reschedule}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+              </article>
+            ))}
+          </>
+        )}
+      </main>
+    </>
+  )
+}
