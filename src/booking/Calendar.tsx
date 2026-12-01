@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
-import type { BookingClient, Resource, Times } from './transport'
-import { dayShift, describe, iso, monthDays, taipeiDate } from './time'
+import { useEffect, useRef, useState } from 'react'
+import type { useMonthAvailability } from './useMonthAvailability'
+import { dayShift, iso, monthDays, taipeiDate } from './time'
+import { clockRange, dayPlan, suggestedWindow } from './day-plan'
 import type { BookingLabels } from './messages'
 
 export function Calendar({
-  client,
-  resource,
+  availability,
   locale,
   t,
   loadFailed,
@@ -13,45 +13,46 @@ export function Calendar({
   visibleMonth,
   setMonth,
   select,
+  preferredStart,
+  duration,
+  onPickWindow,
+  changing,
+  loading,
 }: {
-  client: BookingClient
-  resource: Resource
+  availability: ReturnType<typeof useMonthAvailability>
   locale: string
   t: BookingLabels
   loadFailed: string
   day: string
   visibleMonth: string
   setMonth: (month: string) => void
+  preferredStart: number
+  duration: number
+  onPickWindow: (start: number, end: number) => void
+  changing: boolean
+  loading: string
   select: (day: string) => void
 }) {
-  const [retry, setRetry] = useState(0)
-  const [result, setResult] = useState<{
-    month: string
-    slots: Times[] | null
-    error?: boolean
-  } | null>(null)
-  const days = monthDays(visibleMonth)
+  const { current, retry } = availability
+  const [expiredDay, setExpiredDay] = useState('')
+  const monthDetails = useRef<HTMLDetailsElement>(null)
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const ctl = new AbortController()
-    const dates = monthDays(visibleMonth)
-    client
-      .availability(
-        resource,
-        iso(dates[0] + 'T00:00'),
-        iso(dayShift(dates[dates.length - 1], 1) + 'T00:00'),
-        ctl.signal,
-      )
-      .then((r) => {
-        if (!ctl.signal.aborted)
-          setResult({ month: visibleMonth, slots: r.busyIntervals || [] })
-      })
-      .catch(() => {
-        if (!ctl.signal.aborted)
-          setResult({ month: visibleMonth, slots: null, error: true })
-      })
-    return () => ctl.abort()
-  }, [client, resource, visibleMonth, retry])
-  const current = result?.month === visibleMonth ? result : null
+    let timer: number
+    const update = () => {
+      window.clearTimeout(timer)
+      const at = Date.now()
+      setNow(at)
+      timer = window.setTimeout(update, 60000 - (at % 60000))
+    }
+    update()
+    window.addEventListener('focus', update)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', update)
+    }
+  }, [])
+  const days = monthDays(visibleMonth)
   const onDate = (date: string) =>
     current?.slots?.filter(
       (s) =>
@@ -60,27 +61,49 @@ export function Calendar({
         Date.parse(s.endsAt) > Date.parse(iso(date + 'T00:00')),
     ) || []
   const weekday = new Date(days[0] + 'T00:00Z').getUTCDay()
+  const segments =
+    current?.slots && day && day.slice(0, 7) === visibleMonth
+      ? dayPlan(day, current.slots, now)
+      : null
   return (
-    <section className="book-calendar" aria-label={t.calendar}>
-      <h2>{t.calendar}</h2>
+    <section className="book-calendar" aria-label={t.daily}>
+      <div className="book-day-heading">
+        <h2>{t.daily}</h2>
+        <span>{t.timezone}</span>
+      </div>
       <label>
-        {t.month}
+        {t.date}
         <input
-          type="month"
-          value={visibleMonth}
-          min={taipeiDate().slice(0, 7)}
+          type="date"
+          value={day}
+          min={taipeiDate()}
           onChange={(e) => {
-            if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)) {
-              setMonth(e.target.value)
-            }
+            const date = e.target.value
+            if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date >= taipeiDate())
+              select(date)
           }}
         />
       </label>
-      {current?.error ? (
-        <button className="secondary" onClick={() => setRetry((x) => x + 1)}>
-          {loadFailed} ↻
-        </button>
-      ) : (
+      <details
+        ref={monthDetails}
+        onToggle={(e) => {
+          if (!e.currentTarget.open && day) setMonth(day.slice(0, 7))
+        }}
+      >
+        <summary>{t.browseMonth}</summary>
+        <label>
+          {t.month}
+          <input
+            type="month"
+            value={visibleMonth}
+            min={taipeiDate().slice(0, 7)}
+            onChange={(e) => {
+              if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)) {
+                setMonth(e.target.value)
+              }
+            }}
+          />
+        </label>
         <div className="book-days" aria-busy={!current}>
           {Array.from({ length: 7 }, (_, i) => (
             <span key={i} aria-hidden="true">
@@ -98,9 +121,19 @@ export function Calendar({
                 type="button"
                 disabled={!current?.slots || date < taipeiDate()}
                 style={i === 0 ? { gridColumnStart: weekday + 1 } : undefined}
-                aria-label={date + ' ' + (busy ? t.occupied : t.free)}
+                aria-label={
+                  current?.slots
+                    ? date + ' ' + (busy ? t.occupied : t.free)
+                    : date
+                }
                 aria-pressed={date === day}
-                onClick={() => select(date)}
+                onClick={() => {
+                  select(date)
+                  if (monthDetails.current) {
+                    monthDetails.current.open = false
+                    monthDetails.current.querySelector('summary')?.focus()
+                  }
+                }}
               >
                 {Number(date.slice(-2))}
                 {busy && <i aria-hidden="true" />}
@@ -108,27 +141,59 @@ export function Calendar({
             )
           })}
         </div>
-      )}
-      {current?.slots && day && !day.startsWith(visibleMonth) && (
-        <p className="book-day-summary" role="status">
-          {t.browsing} {day}
-        </p>
-      )}
-      {current?.slots && day.startsWith(visibleMonth) && (
-        <div className="book-day-summary" aria-live="polite">
-          <strong>{day}</strong>
-          {onDate(day).length ? (
-            <ul>
-              {onDate(day).map((s) => (
-                <li key={s.startsAt + s.endsAt}>
-                  {describe(s.startsAt, s.endsAt, locale)}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span>{t.free}</span>
+      </details>
+      {current?.error ? (
+        <>
+          <p role="alert">{t.timesUnavailable}</p>
+          <button type="button" className="secondary" onClick={retry}>
+            {loadFailed} ↻
+          </button>
+        </>
+      ) : !current ? (
+        <p role="status">{loading}</p>
+      ) : !segments ? (
+        <p role="status">{day ? t.browsing + ' ' + day : t.startRequired}</p>
+      ) : (
+        <>
+          {expiredDay === day && <p role="status">{t.elapsed}</p>}
+          {changing && <p>{t.heldTime}</p>}
+          {!segments.some((part) => !part.busy) && (
+            <p role="status">{t.noFree}</p>
           )}
-        </div>
+          <ul className="book-time-list" aria-label={t.daily}>
+            {segments.map((part) => {
+              const range = clockRange(day, part.start, part.end)
+              const suggestion = suggestedWindow(part, preferredStart, duration)
+              return (
+                <li key={part.start} data-busy={part.busy}>
+                  <span>
+                    <strong>{range}</strong>
+                    <small>{part.busy ? t.busy : t.available}</small>
+                  </span>
+                  {!part.busy && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        const instant = Date.now()
+                        if (suggestion.start <= instant) {
+                          setExpiredDay(day)
+                          setNow(instant)
+                          return
+                        }
+                        setExpiredDay('')
+                        onPickWindow(suggestion.start, suggestion.end)
+                      }}
+                    >
+                      {t.useSlot}{' '}
+                      {clockRange(day, suggestion.start, suggestion.end)}
+                    </button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
     </section>
   )

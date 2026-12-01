@@ -83,7 +83,9 @@ it.each([false, true])(
     changeTime(screen.getByLabelText(t.end), to)
     await user.type(screen.getByLabelText(t.purpose), 'Choir')
     await user.click(screen.getByRole('button', { name: b.en.review }))
-    const submit = await screen.findByRole('button', { name: b.en.confirm })
+    const submit = await screen.findByRole('button', {
+      name: b.en.requestApproval,
+    })
     expect(submit).toBeDisabled()
     await user.type(screen.getByLabelText(b.en.email), 'member@example.test')
     await user.click(screen.getByRole('button', { name: b.en.send }))
@@ -244,14 +246,14 @@ it('gets fresh consent when a LINE vehicle changes from automatic to manual duri
   await user.type(screen.getByLabelText(t.purpose), 'Service')
   await user.click(screen.getByRole('button', { name: b.en.review }))
   expect(screen.queryByText(b.en.recipient)).not.toBeInTheDocument()
-  await user.click(await screen.findByRole('button', { name: b.en.confirm }))
+  await user.click(await screen.findByRole('button', { name: b.en.bookNow }))
   expect(await screen.findByText(t.policyChanged)).toBeVisible()
   expect(
-    screen.queryByRole('button', { name: b.en.confirm }),
+    screen.queryByRole('button', { name: b.en.bookNow }),
   ).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: b.en.review }))
   expect(await screen.findByText('t•••@test.example')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: b.en.confirm }))
+  await user.click(screen.getByRole('button', { name: b.en.requestApproval }))
   expect(await screen.findByText(t.awaitingReview)).toBeVisible()
   expect(
     reserve.mock.calls.map((call) => call[1].expectedApprovalMode),
@@ -295,7 +297,7 @@ it('lets the owner submit an overlapping date change and shows the retained and 
   expect(screen.getByText(b.en.keep)).toBeVisible()
   await user.click(screen.getByRole('button', { name: b.en.review }))
   expect(
-    screen.queryByRole('button', { name: b.en.confirm }),
+    screen.queryByRole('button', { name: b.en.requestMove }),
   ).not.toBeInTheDocument()
   expect(screen.getByLabelText(t.start)).toHaveFocus()
   expect(screen.getByLabelText(t.start)).toHaveAccessibleDescription(
@@ -306,7 +308,9 @@ it('lets the owner submit an overlapping date change and shows the retained and 
   changeTime(screen.getByLabelText(t.end), '2033-09-20T10:30')
   await user.click(screen.getByRole('button', { name: b.en.review }))
   expect(move).not.toHaveBeenCalled()
-  await user.click(await screen.findByRole('button', { name: b.en.confirm }))
+  await user.click(
+    await screen.findByRole('button', { name: b.en.requestMove }),
+  )
   expect(await screen.findByText(new RegExp(b.en.changePending))).toBeVisible()
   expect(screen.getByText(t.statuses.approved)).toBeVisible()
   expect(
@@ -361,7 +365,7 @@ it.each([true, false])(
       ).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
       expect(challenge).not.toHaveBeenCalled()
       expect(
-        screen.queryByRole('button', { name: b.en.confirm }),
+        screen.queryByRole('button', { name: b.en.bookNow }),
       ).not.toBeInTheDocument()
     }
   },
@@ -516,7 +520,9 @@ it.each([
     changeTime(screen.getByLabelText(t.end), to)
     await user.type(screen.getByLabelText(t.purpose), 'Service')
     await user.click(screen.getByRole('button', { name: b.en.review }))
-    await user.click(await screen.findByRole('button', { name: b.en.confirm }))
+    await user.click(
+      await screen.findByRole('button', { name: b.en.requestApproval }),
+    )
     expect(await screen.findByRole('alert')).toHaveTextContent(detail)
     if (code === 'verified_review_contact_required')
       expect(
@@ -538,6 +544,7 @@ it('keeps month browsing, an overnight draft, and the selection on return consis
   const user = userEvent.setup()
   changeTime(screen.getByLabelText(t.start), '2033-09-20T23:00')
   changeTime(screen.getByLabelText(t.end), '2033-09-21T01:00')
+  await user.click(screen.getByText(b.en.browseMonth))
   expect(screen.getByLabelText(b.en.month)).toHaveValue('2033-09')
   changeTime(screen.getByLabelText(b.en.month), '2033-10')
   const date = await screen.findByRole('button', { name: /^2033-10-03 / })
@@ -548,6 +555,7 @@ it('keeps month browsing, an overnight draft, and the selection on return consis
   await user.type(screen.getByLabelText(t.purpose), 'Choir')
   await user.click(screen.getByRole('button', { name: b.en.review }))
   await user.click(await screen.findByRole('button', { name: b.en.back }))
+  await user.click(screen.getByText(b.en.browseMonth))
   expect(
     await screen.findByRole('button', { name: /^2033-10-03 / }),
   ).toHaveAttribute('aria-pressed', 'true')
@@ -574,4 +582,95 @@ it('identifies the church homepage and makes the selected resource the primary h
   expect(
     screen.getByRole('link', { name: /Hallelujah Home Church/ }),
   ).toHaveAttribute('href', 'https://www-test.alive.org.tw/en')
+})
+
+it('fills a free interval after a meeting without submitting, then previews the exact manual request', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  vi.spyOn(client, 'availability').mockResolvedValue({
+    busyIntervals: [
+      { startsAt: '2033-09-20T01:00:00Z', endsAt: '2033-09-20T04:00:00Z' },
+    ],
+  })
+  const reserve = vi.spyOn(client, 'reserve')
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  await screen.findByLabelText(t.start)
+  changeTime(screen.getByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  expect(await screen.findByText(b.en.busySlot)).toBeVisible()
+  expect(screen.getByLabelText(t.start)).toHaveAccessibleDescription(
+    b.en.busySlot,
+  )
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Use 12:00–13:00' }),
+  )
+  expect(screen.queryByText(b.en.busySlot)).not.toBeInTheDocument()
+  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T12:00')
+  expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-20T13:00')
+  expect(screen.getByLabelText(t.start)).toHaveFocus()
+  await userEvent.type(screen.getByLabelText(t.purpose), 'Choir')
+  await userEvent.click(screen.getByRole('button', { name: b.en.review }))
+  expect(
+    await screen.findByRole('button', { name: b.en.requestApproval }),
+  ).toBeDisabled()
+  expect(reserve).not.toHaveBeenCalled()
+})
+
+it('shows no suggested time on failed reads or on a fully occupied day', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const availability = vi
+    .spyOn(client, 'availability')
+    .mockRejectedValue(new Error('offline'))
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  await screen.findByRole('button', { name: new RegExp(t.retry) })
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Unable to load available times',
+  )
+  changeTime(screen.getByLabelText(b.en.date), '2033-09-20')
+  expect(
+    await screen.findByRole('button', { name: new RegExp(t.retry) }),
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: /^Use / }),
+  ).not.toBeInTheDocument()
+  availability.mockResolvedValue({
+    busyIntervals: [
+      { startsAt: '2033-09-19T16:00:00Z', endsAt: '2033-09-20T16:00:00Z' },
+    ],
+  })
+  await userEvent.click(
+    screen.getByRole('button', { name: new RegExp(t.retry) }),
+  )
+  expect(await screen.findByText(b.en.noFree)).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: /^Use / }),
+  ).not.toBeInTheDocument()
+})
+
+it('explains a slot that elapsed before activation without changing the draft', async () => {
+  const now = vi
+    .spyOn(Date, 'now')
+    .mockReturnValue(Date.parse('2033-09-20T02:00:50Z'))
+  try {
+    await openBookingDetail()
+    const start = screen.getByLabelText(t.start)
+    changeTime(start, '2033-09-20T10:01')
+    changeTime(screen.getByLabelText(t.end), '2033-09-20T11:01')
+    const pick = await screen.findByRole('button', { name: 'Use 10:01–11:01' })
+    now.mockReturnValue(Date.parse('2033-09-20T02:01:01Z'))
+    fireEvent.click(pick)
+    expect(await screen.findByText(b.en.elapsed)).toHaveAttribute(
+      'role',
+      'status',
+    )
+    expect(start).toHaveValue('2033-09-20T10:01')
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Use 10:02–11:02' }),
+    )
+    expect(start).toHaveValue('2033-09-20T10:02')
+    expect(screen.queryByText(b.en.elapsed)).not.toBeInTheDocument()
+  } finally {
+    now.mockRestore()
+  }
 })

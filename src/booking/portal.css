@@ -202,12 +202,6 @@ input {
   border-radius: 50%;
   background: currentColor;
 }
-.book-day-summary {
-  display: grid;
-  gap: 0.25rem;
-  border-top: 1px solid var(--book-line);
-  padding-top: 1rem;
-}
 .book-row {
   display: flex;
   align-items: center;
@@ -258,4 +252,53 @@ input {
 }
 input[aria-invalid='true'] {
   border: 2px solid var(--hhc-danger);
+}
+
+.book-calendar summary {
+  display: list-item;
+  cursor: pointer;
+  color: var(--book-accent);
+  font-weight: 600;
+  padding-block: 0.65rem;
+  min-height: 44px;
+}
+.book-time-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.book-time-list li {
+  border-top: 1px solid var(--book-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.65rem 0;
+}
+.book-time-list li > span {
+  display: grid;
+  gap: 0.1rem;
+  font-variant-numeric: tabular-nums;
+}
+.book-time-list small {
+  color: var(--hhc-text-muted);
+}
+.book-time-list [data-busy='true'] {
+  color: var(--hhc-text-muted);
+}
+.book-time-list button {
+  font-size: 0.92rem;
+}
+
+.book-day-heading {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.book-day-heading span {
+  font-size: 0.85rem;
+  color: var(--hhc-text-muted);
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Messages } from '../i18n/messages'
 import { accountOrigin, legalReviewUrl } from '../lib/booking-destination'
 import { bookingFeedback, matchesError } from './feedback'
+import { useMonthAvailability } from './useMonthAvailability'
 import { Calendar } from './Calendar'
 import { EmailCheck } from './EmailCheck'
 import { mask, type BookingLabels } from './messages'
@@ -52,6 +53,7 @@ export function ReservationForm({
   const [attempted, setAttempted] = useState(false)
   const [focusRequest, focusField] = useState<{ field: Field } | null>(null)
   const [slotError, setSlotError] = useState('')
+  const [availabilityRevision, refreshAvailability] = useState(0)
   useEffect(() => {
     if (focusRequest) {
       const input = form.current?.elements.namedItem(focusRequest.field)
@@ -71,6 +73,13 @@ export function ReservationForm({
   const [error, setError] = useState('')
   const [legal, setLegal] = useState(false)
   const [checkAddress, setCheckAddress] = useState(false)
+  const availability = useMonthAvailability(
+    client,
+    resource,
+    visibleMonth,
+    availabilityRevision,
+    !review,
+  )
   const needsCode =
     !changing &&
     (client.identity.kind === 'guest' ||
@@ -89,6 +98,7 @@ export function ReservationForm({
       matchesError(cause, 409, 'reservation_start_elapsed')
     ) {
       forgetReview()
+      refreshAvailability((x) => x + 1)
       setSlotError(bookingFeedback(cause, t, text, text.conflict))
       focusField({ field: 'start' })
       return
@@ -115,6 +125,13 @@ export function ReservationForm({
   }
   const startMs = Date.parse(start + ':00+08:00')
   const endMs = Date.parse(end + ':00+08:00')
+  const knownOverlap =
+    !changing &&
+    endMs > startMs &&
+    availability.current?.slots?.some(
+      (slot) =>
+        Date.parse(slot.startsAt) < endMs && Date.parse(slot.endsAt) > startMs,
+    )
   // Compare the Taipei civil minutes displayed by the two datetime-local controls.
   const originalWindow =
     changing && start === initial.start && end === initial.end
@@ -156,7 +173,9 @@ export function ReservationForm({
   }
   function fieldError(field: Field) {
     return (
-      (attempted && validate()[field]) || (field === 'start' && slotError) || ''
+      (attempted && validate()[field]) ||
+      (field === 'start' && (slotError || (knownOverlap && t.busySlot))) ||
+      ''
     )
   }
   function errorHint(field: Field) {
@@ -205,6 +224,7 @@ export function ReservationForm({
             Date.parse(s.endsAt) > Date.parse(from),
         )
       ) {
+        refreshAvailability((x) => x + 1)
         setSlotError(t.busySlot)
         focusField({ field: 'start' })
         return
@@ -303,8 +323,7 @@ export function ReservationForm({
       {!review ? (
         <fieldset disabled={pending} className="book-columns">
           <Calendar
-            client={client}
-            resource={resource}
+            availability={availability}
             locale={locale}
             t={t}
             loadFailed={text.retry}
@@ -312,12 +331,21 @@ export function ReservationForm({
             visibleMonth={visibleMonth}
             setMonth={setMonth}
             select={selectDay}
+            changing={!!changing}
+            loading={text.loading}
+            preferredStart={startMs}
+            duration={endMs - startMs}
+            onPickWindow={(from, to) => {
+              updateStart(taipeiInput(from))
+              setEnd(taipeiInput(to))
+              focusField({ field: 'start' })
+            }}
           />
           <form ref={form} noValidate onSubmit={preview} className="book-form">
             <h2>{changing ? t.reschedule : text.requestTitle}</h2>
             <p>{t.timezone}</p>
             <label htmlFor="booking-start">
-              {text.start}
+              {resource.kind === 'vehicle' ? t.pickup : text.start}
               <input
                 {...fieldProps('start')}
                 type="datetime-local"
@@ -327,7 +355,7 @@ export function ReservationForm({
             </label>
             {errorHint('start')}
             <label htmlFor="booking-end">
-              {text.end}
+              {resource.kind === 'vehicle' ? t.dropoff : text.end}
               <input
                 {...fieldProps('end')}
                 type="datetime-local"
@@ -412,7 +440,13 @@ export function ReservationForm({
               }
               onClick={() => void submit()}
             >
-              {t.confirm}
+              {changing
+                ? review.draft.expectedApprovalMode === 'automatic'
+                  ? t.moveNow
+                  : t.requestMove
+                : review.draft.expectedApprovalMode === 'automatic'
+                  ? t.bookNow
+                  : t.requestApproval}
             </button>
             <button
               className="secondary"
