@@ -30,68 +30,101 @@ function changeTime(input: HTMLElement, value: string) {
   fireEvent(input, createEvent.change(input, { target: { value } }))
 }
 afterEach(() => window.history.replaceState(null, '', '/'))
-it('previews a guest request, verifies its email and keeps one write key on an ambiguous retry', async () => {
-  const http = vi.fn<typeof fetch>().mockImplementation(async (url, opts) => {
-    const p = String(url)
-    if (p.endsWith('/resources')) return Response.json([resource])
-    if (p.includes('/availability?'))
-      return Response.json({ busyIntervals: [] })
-    if (p.endsWith('/email-challenges'))
-      return Response.json({
-        challengeId: 'challenge',
-        expiresAt: '2035-01-01T00:00:00Z',
-      })
-    if (p.endsWith('/verify'))
-      return Response.json({
-        proof: 'proof',
-        expiresAt: '2035-01-01T00:00:00Z',
-      })
-    if (p.endsWith('/reservations') && opts?.method === 'POST') {
-      const n = http.mock.calls.filter(
-        ([u, o]) => String(u).endsWith('/reservations') && o?.method === 'POST',
-      ).length
-      return n === 1
-        ? Response.json({ error: 'unavailable' }, { status: 503 })
-        : Response.json({
-            id: 'r',
-            resourceId: 'room-id',
-            status: 'requested',
-            version: 1,
-          })
+it.each([false, true])(
+  'retries an ambiguous guest write with its original proof and key after its local expiry, renewing only after a definitive server rejection (renew=%s)',
+  async (renew) => {
+    const deadline = Date.now() + 900_000
+    let verifies = 0
+    const http = vi.fn<typeof fetch>().mockImplementation(async (url, opts) => {
+      const p = String(url)
+      if (p.endsWith('/resources')) return Response.json([resource])
+      if (p.includes('/availability?'))
+        return Response.json({ busyIntervals: [] })
+      if (p.endsWith('/email-challenges'))
+        return Response.json({
+          challengeId: 'challenge',
+          expiresAt: '2035-01-01T00:00:00Z',
+        })
+      if (p.endsWith('/verify'))
+        return Response.json({
+          proof: 'proof' + ++verifies,
+          expiresAt: new Date(deadline).toISOString(),
+        })
+      if (p.endsWith('/reservations') && opts?.method === 'POST') {
+        const n = http.mock.calls.filter(
+          ([u, o]) =>
+            String(u).endsWith('/reservations') && o?.method === 'POST',
+        ).length
+        return n === 1
+          ? Response.json({ error: 'unavailable' }, { status: 503 })
+          : n === 2 && renew
+            ? Response.json(
+                { error: 'booking_email_verification_required' },
+                { status: 428 },
+              )
+            : Response.json({
+                id: 'r',
+                resourceId: 'room-id',
+                status: 'requested',
+                version: 1,
+              })
+      }
+      throw Error('unexpected request ' + p)
+    })
+    const user = userEvent.setup()
+    render(
+      <Portal
+        client={new BookingClient({ kind: 'guest' }, http)}
+        locale="en"
+      />,
+    )
+    await user.click(await screen.findByRole('button', { name: /Taipei hall/ }))
+    changeTime(screen.getByLabelText(t.start), from)
+    changeTime(screen.getByLabelText(t.end), to)
+    await user.type(screen.getByLabelText(t.purpose), 'Choir')
+    await user.click(screen.getByRole('button', { name: b.en.review }))
+    const submit = await screen.findByRole('button', { name: b.en.confirm })
+    expect(submit).toBeDisabled()
+    await user.type(screen.getByLabelText(b.en.email), 'member@example.test')
+    await user.click(screen.getByRole('button', { name: b.en.send }))
+    await user.type(await screen.findByLabelText(b.en.code), '123456')
+    await user.click(screen.getByRole('button', { name: b.en.check }))
+    expect(await screen.findByText('m•••@example.test')).toBeVisible()
+    await user.click(submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.requestFailed)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(deadline + 1)
+    try {
+      await user.click(submit)
+      if (renew) {
+        expect(await screen.findByRole('alert')).toHaveTextContent(b.en.expired)
+        await user.type(
+          screen.getByLabelText(b.en.email),
+          'member@example.test',
+        )
+        await user.click(screen.getByRole('button', { name: b.en.send }))
+        await user.type(await screen.findByLabelText(b.en.code), '234567')
+        await user.click(screen.getByRole('button', { name: b.en.check }))
+        await user.click(submit)
+      }
+    } finally {
+      clock.mockRestore()
     }
-    throw Error('unexpected request ' + p)
-  })
-  const user = userEvent.setup()
-  render(
-    <Portal client={new BookingClient({ kind: 'guest' }, http)} locale="en" />,
-  )
-  await user.click(await screen.findByRole('button', { name: /Taipei hall/ }))
-  changeTime(screen.getByLabelText(t.start), from)
-  changeTime(screen.getByLabelText(t.end), to)
-  await user.type(screen.getByLabelText(t.purpose), 'Choir')
-  await user.click(screen.getByRole('button', { name: b.en.review }))
-  const submit = await screen.findByRole('button', { name: b.en.confirm })
-  expect(submit).toBeDisabled()
-  await user.type(screen.getByLabelText(b.en.email), 'member@example.test')
-  await user.click(screen.getByRole('button', { name: b.en.send }))
-  await user.type(await screen.findByLabelText(b.en.code), '123456')
-  await user.click(screen.getByRole('button', { name: b.en.check }))
-  expect(await screen.findByText('m•••@example.test')).toBeVisible()
-  await user.click(submit)
-  expect(await screen.findByRole('alert')).toHaveTextContent(t.requestFailed)
-  await user.click(submit)
-  expect(await screen.findByText(t.awaitingReview)).toBeVisible()
-  const calls = http.mock.calls.filter(
-    ([u, o]) => String(u).endsWith('/reservations') && o?.method === 'POST',
-  )
-  expect(calls).toHaveLength(2)
-  expect(new Headers(calls[0][1]?.headers).get('Idempotency-Key')).toBe(
-    new Headers(calls[1][1]?.headers).get('Idempotency-Key'),
-  )
-  expect(new Headers(calls[0][1]?.headers).get('X-HHC-Booking-Proof')).toBe(
-    'proof',
-  )
-})
+    expect(await screen.findByText(t.awaitingReview)).toBeVisible()
+    const calls = http.mock.calls.filter(
+      ([u, o]) => String(u).endsWith('/reservations') && o?.method === 'POST',
+    )
+    expect(calls).toHaveLength(renew ? 3 : 2)
+    expect(
+      new Set(
+        calls.map(([, o]) => new Headers(o?.headers).get('Idempotency-Key')),
+      ).size,
+    ).toBe(1)
+    expect(new Set(calls.map(([, o]) => o?.body)).size).toBe(1)
+    expect(
+      calls.map(([, o]) => new Headers(o?.headers).get('X-HHC-Booking-Proof')),
+    ).toEqual(renew ? ['proof1', 'proof1', 'proof2'] : ['proof1', 'proof1'])
+  },
+)
 it('requires a second explicit action to cancel a future reservation', async () => {
   const client = new BookingClient({
     kind: 'liff',
@@ -267,6 +300,9 @@ it('lets the owner submit an overlapping date change and shows the retained and 
   await user.click(await screen.findByRole('button', { name: b.en.confirm }))
   expect(await screen.findByText(new RegExp(b.en.changePending))).toBeVisible()
   expect(screen.getByText(t.statuses.approved)).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.reschedule }),
+  ).not.toBeInTheDocument()
   expect(move).toHaveBeenCalledWith(current, expect.any(String), undefined, {
     ...proposal,
     expectedApprovalMode: 'manual',
@@ -313,7 +349,7 @@ it.each([true, false])(
     } else {
       expect(
         await screen.findByRole('link', { name: b.en.verifyEmail }),
-      ).toHaveAttribute('href', 'https://account.alive.org.tw/profile')
+      ).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
       expect(challenge).not.toHaveBeenCalled()
       expect(
         screen.queryByRole('button', { name: b.en.confirm }),
@@ -382,3 +418,100 @@ it('pages through personal LINE bookings using the same private context and can 
     ),
   ).toBe(true)
 })
+
+it('renews a guest management proof in place, hides old records and resumes the same cancel intent', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  const row = {
+    id: 'r',
+    resourceId: resource.id,
+    version: 2,
+    status: 'approved' as const,
+    startsAt: '2033-11-01T00:00:00Z',
+    endsAt: '2033-11-01T01:00:00Z',
+  }
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const history = vi
+    .spyOn(client, 'history')
+    .mockResolvedValue({ reservations: [row] })
+  vi.spyOn(client, 'emailChallenge').mockResolvedValue({
+    challengeId: 'id',
+    expiresAt: '2035-01-01T00:00:00Z',
+  })
+  vi.spyOn(client, 'verify')
+    .mockResolvedValueOnce({ proof: 'old', expiresAt: '2035-01-01T00:00:00Z' })
+    .mockResolvedValueOnce({ proof: 'new', expiresAt: '2035-01-01T00:00:00Z' })
+  const cancel = vi
+    .spyOn(client, 'change')
+    .mockRejectedValueOnce(
+      new BookingError(428, 'booking_email_verification_required'),
+    )
+    .mockResolvedValue({ ...row, status: 'cancelled' })
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  async function verify() {
+    await user.type(
+      await screen.findByLabelText(b.en.email),
+      'guest@example.test',
+    )
+    await user.click(screen.getByRole('button', { name: b.en.send }))
+    await user.type(await screen.findByLabelText(b.en.code), '123456')
+    await user.click(screen.getByRole('button', { name: b.en.check }))
+  }
+  await verify()
+  await user.click(await screen.findByRole('button', { name: t.cancel }))
+  const confirm = b.en.confirm + ' · ' + t.cancel
+  await user.click(await screen.findByRole('button', { name: confirm }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(b.en.expired)
+  expect(screen.queryByText(resource.name)).not.toBeInTheDocument()
+  await verify()
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(history.mock.calls.map(([proof]) => proof)).toEqual(['old', 'new'])
+  await user.click(await screen.findByRole('button', { name: confirm }))
+  expect(await screen.findByText(t.cancelled)).toBeVisible()
+  expect(cancel.mock.calls.map(([, key, proof]) => [key, proof])).toEqual([
+    [cancel.mock.calls[0][1], 'old'],
+    [cancel.mock.calls[0][1], 'new'],
+  ])
+})
+
+it.each([
+  [409, 'nonmember_limit_reached', b.en.quota],
+  [409, 'resource_time_conflict', b.en.busySlot],
+  [409, 'reservation_start_elapsed', b.en.elapsed],
+  [412, 'version_mismatch', t.stale],
+  [428, 'verified_review_contact_required', b.en.verifyEmail],
+  [428, 'policy_acceptance_required', b.en.seeLegal],
+  [429, 'booking_verification_limited', b.en.rateLimited],
+  [409, 'private_backend_detail', t.requestFailed],
+  [500, 'resource_time_conflict', t.requestFailed],
+] as const)(
+  'gives a LINE user an appropriate next action for %s/%s',
+  async (status, code, detail) => {
+    const client = new BookingClient({
+      kind: 'liff',
+      profile: 'venue',
+      context: 'context',
+      token: () => 'token',
+    })
+    vi.spyOn(client, 'resources').mockResolvedValue({
+      resources: [{ ...resource, requiresEmailVerification: false }],
+      maskedEmail: 'm•••@test.example',
+    })
+    vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+    vi.spyOn(client, 'reserve').mockRejectedValue(
+      new BookingError(status, code),
+    )
+    const user = userEvent.setup()
+    render(<Portal client={client} locale="en" initialResource="room" />)
+    changeTime(await screen.findByLabelText(t.start), from)
+    changeTime(screen.getByLabelText(t.end), to)
+    await user.type(screen.getByLabelText(t.purpose), 'Service')
+    await user.click(screen.getByRole('button', { name: b.en.review }))
+    await user.click(await screen.findByRole('button', { name: b.en.confirm }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+    if (code === 'verified_review_contact_required')
+      expect(
+        screen.getByRole('link', { name: b.en.verifyEmail }),
+      ).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
+  },
+)

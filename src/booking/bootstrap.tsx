@@ -116,13 +116,14 @@ export function LinePortal({
   )
 }
 export function WebsitePortal() {
+  const oauth = useMemo(() => bookingOAuthConfig(), [])
   const runtime = useMemo(
     () =>
       createBrowserAccountAuthRuntime({
         client: createAccountSessionClient({ baseUrl: '/api/account/v1' }),
-        oauth: bookingOAuthConfig(),
+        oauth,
       }),
-    [],
+    [oauth],
   )
   const state = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
   const callback = location.pathname === '/oauth/callback'
@@ -158,7 +159,7 @@ export function WebsitePortal() {
     [runtime],
   )
   useEffect(() => {
-    if (callback) return
+    if (callback || !oauth) return
     if (state.status === 'authenticated')
       sessionStorage.removeItem(passiveAttempt)
     if (
@@ -169,7 +170,7 @@ export function WebsitePortal() {
       sessionStorage.setItem(passiveAttempt, '1')
       void beginSignIn('none').catch(() => {})
     }
-  }, [beginSignIn, callback, state.status])
+  }, [beginSignIn, callback, oauth, state.status])
   const subject =
     state.status === 'authenticated' ? state.session.user.id : undefined
   const email =
@@ -183,8 +184,8 @@ export function WebsitePortal() {
   }, [runtime])
   useEffect(() => {
     if (!subject) return
-    const ctl = new AbortController()
-    async function load() {
+    let current: AbortController | undefined
+    async function load(ctl: AbortController) {
       const token = await runtime.getAccessToken()
       if (!token || ctl.signal.aborted) return
       const r = await fetch('/api/account/v1/me', {
@@ -193,17 +194,32 @@ export function WebsitePortal() {
         cache: 'no-store',
         redirect: 'error',
       })
-      if (!r.ok) return
+      if (!r.ok) {
+        if (!ctl.signal.aborted) setVerified(null)
+        return
+      }
       const user = await r.json()
-      if (
-        !ctl.signal.aborted &&
-        user.id === subject &&
-        user.is_email_verified === true
-      )
-        setVerified({ id: subject!, email: user.email })
+      if (!ctl.signal.aborted)
+        setVerified(
+          user.id === subject && user.is_email_verified === true
+            ? { id: subject!, email: user.email }
+            : null,
+        )
     }
-    load().catch(() => {})
-    return () => ctl.abort()
+    const recheck = () => {
+      current?.abort()
+      const ctl = new AbortController()
+      current = ctl
+      void load(ctl).catch(() => {
+        if (!ctl.signal.aborted) setVerified(null)
+      })
+    }
+    recheck()
+    window.addEventListener('focus', recheck)
+    return () => {
+      current?.abort()
+      window.removeEventListener('focus', recheck)
+    }
   }, [subject, runtime, email])
   const verifiedEmail =
     subject && verified?.id === subject && verified.email === email
@@ -247,7 +263,7 @@ export function WebsitePortal() {
       key={subject || 'guest'}
       client={client}
       locale={locale}
-      onSignIn={() => beginSignIn()}
+      onSignIn={oauth ? () => beginSignIn() : undefined}
       initialHistory={location.pathname === '/reservations'}
       initialResource={bookingResourceKey(location.pathname)}
     />

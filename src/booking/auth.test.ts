@@ -109,3 +109,30 @@ it('chooses LIFF IDs per host and profile and closes unconfigured entries', () =
   expect(bookingLiffId('vehicle', 'other.example', config)).toBe('')
   expect(bookingLiffId('invalid', 'booking.alive.org.tw', config)).toBe('')
 })
+
+it.each([
+  'http://booking.alive.org.tw',
+  'https://booking.alive.org.tw:444',
+  'https://booking.alive.org.tw.invalid',
+  'https://account.alive.org.tw',
+  'http://localhost:5173',
+])('disables OAuth on unregistered origin %s', async (origin) => {
+  expect(bookingOAuthConfig(new URL(origin))).toBeUndefined()
+  const completeSignIn = vi.fn()
+  await expect(
+    completeBookingSignIn(
+      { completeSignIn },
+      origin + '/oauth/callback?code=x',
+      sessionStorage,
+    ),
+  ).rejects.toThrow('invalid_booking_callback')
+  expect(completeSignIn).not.toHaveBeenCalled()
+})
+it('uses the test tier for development handoff and disables unknown hosts', () => {
+  expect(bookingDestination('/resources', '127.0.0.1')).toBe(
+    'https://booking-test.alive.org.tw/',
+  )
+  expect(
+    bookingDestination('/resources', 'account.alive.org.tw.invalid'),
+  ).toBeNull()
+})

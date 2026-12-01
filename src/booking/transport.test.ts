@@ -124,13 +124,13 @@ describe('booking browser transport', () => {
   })
   it('retains only known deep links in an independent app', () => {
     expect(bookingDestination('/resources')).toBe(
-      'https://booking.alive.org.tw/',
+      'https://booking-test.alive.org.tw/',
     )
     expect(bookingDestination('/resources/reservations')).toBe(
-      'https://booking.alive.org.tw/reservations',
+      'https://booking-test.alive.org.tw/reservations',
     )
     expect(bookingDestination('/resources/main-hall')).toBe(
-      'https://booking.alive.org.tw/resources/main-hall',
+      'https://booking-test.alive.org.tw/resources/main-hall',
     )
     expect(bookingDestination('/resources/../security')).toBe(null)
     expect(bookingDestination('/booking/liff/venue')).toBe(null)

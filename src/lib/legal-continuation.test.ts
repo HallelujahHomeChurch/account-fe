@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { legalContinuation } from './legal-continuation'
 it('accepts only bounded resource routes or fixed public-site destinations', () => {
-  expect(legalContinuation('https://booking.alive.org.tw/resources/room')).toBe('https://booking.alive.org.tw/resources/room')
-  expect(legalContinuation('https://booking.alive.org.tw/')).toBe('https://booking.alive.org.tw/')
+  expect(legalContinuation('https://booking.alive.org.tw/resources/room', 'account.alive.org.tw')).toBe('https://booking.alive.org.tw/resources/room')
+  expect(legalContinuation('https://booking.alive.org.tw/', 'account.alive.org.tw')).toBe('https://booking.alive.org.tw/')
   expect(legalContinuation('/booking/liff/venue')).toBeNull()
   expect(legalContinuation('/resources/room')).toBe('/resources/room')
   expect(legalContinuation('https://www.alive.org.tw/en/member-videos')).toBe(
@@ -19,7 +19,7 @@ it('accepts only bounded resource routes or fixed public-site destinations', () 
     'https://www.alive.org.tw/en/member-videos?token=private',
     '/resources/../security',
   ])
-    expect(legalContinuation(value)).toBeNull()
+    expect(legalContinuation(value, 'account.alive.org.tw')).toBeNull()
 })
 
 it('preserves exact bulletin selectors and reader paths without accepting identity or redirect parameters', () => {

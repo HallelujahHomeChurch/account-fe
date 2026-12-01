@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Messages } from '../i18n/messages'
 import { accountOrigin, legalReviewUrl } from '../lib/booking-destination'
+import { bookingFeedback, matchesError } from './feedback'
 import { Calendar } from './Calendar'
 import { EmailCheck } from './EmailCheck'
 import { mask, type BookingLabels } from './messages'
@@ -23,6 +24,7 @@ interface Props {
   maskedEmail?: string
   changing?: Reservation
   manageProof?: string
+  setManageProof: (proof: Proof | null) => void
   refreshed: () => void
   success: (r: Reservation) => void
   close: () => void
@@ -36,6 +38,7 @@ export function ReservationForm({
   maskedEmail,
   changing,
   manageProof,
+  setManageProof,
   refreshed,
   success,
   close,
@@ -66,35 +69,25 @@ export function ReservationForm({
     setError('')
   }
   const fail = (cause: unknown) => {
-    const code = cause instanceof BookingError ? cause.code : ''
-    if (code === 'policy_acceptance_required') setLegal(true)
-    if (code === 'booking_email_verification_required') {
-      setProof(null)
-      setError(t.expired)
-      return
+    if (matchesError(cause, 428, 'booking_email_verification_required')) {
+      if (changing && client.identity.kind === 'guest') setManageProof(null)
+      else setProof(null)
     }
-    if (code === 'policy_changed') {
+    if (matchesError(cause, 428, 'verified_review_contact_required')) {
       forgetReview()
-      refreshed()
-      setError(text.policyChanged)
-      return
+      setRecipient('')
+      setCheckAddress(true)
     }
+    if (matchesError(cause, 428, 'policy_acceptance_required')) setLegal(true)
     if (
       cause instanceof BookingError &&
       [403, 404, 409, 412, 422].includes(cause.status)
     ) {
       forgetReview()
-      if (cause.status === 412) refreshed()
+      if (matchesError(cause, 409, 'policy_changed') || cause.status === 412)
+        refreshed()
     }
-    setError(
-      code.includes('quota') || code.includes('limit_reached')
-        ? t.quota
-        : cause instanceof BookingError && cause.status === 409
-          ? text.conflict
-          : cause instanceof BookingError && cause.status === 403
-            ? text.noLongerEligible
-            : text.requestFailed,
-    )
+    setError(bookingFeedback(cause, t, text, text.requestFailed))
   }
   async function preview(e: FormEvent) {
     e.preventDefault()
@@ -162,11 +155,11 @@ export function ReservationForm({
   }
   async function submit() {
     if (!review || pending) return
-    if (needsCode && (!proof || Date.parse(proof.expiresAt) <= Date.now())) {
-      setProof(null)
-      setError(t.expired)
+    if (
+      (needsCode && !proof) ||
+      (changing && client.identity.kind === 'guest' && !manageProof)
+    )
       return
-    }
     setPending(true)
     setError('')
     try {
@@ -204,11 +197,23 @@ export function ReservationForm({
           {error}
         </p>
       )}
-      {legal && client.identity.kind !== 'liff' && (
-        <a href={legalReviewUrl('/resources/' + resource.key)}>{t.seeLegal}</a>
+      {legal && accountOrigin() && (
+        <a
+          target="_blank"
+          rel="noopener noreferrer"
+          href={legalReviewUrl('/resources/' + resource.key)}
+        >
+          {t.seeLegal}
+        </a>
       )}
-      {checkAddress && (
-        <a href={accountOrigin() + '/profile'}>{t.verifyEmail}</a>
+      {checkAddress && accountOrigin() && (
+        <a
+          target="_blank"
+          rel="noopener noreferrer"
+          href={accountOrigin() + '/profile'}
+        >
+          {t.verifyEmail}
+        </a>
       )}
       {!review ? (
         <div className="book-columns">
@@ -273,10 +278,23 @@ export function ReservationForm({
               {t.recipient} <b>{recipient}</b>
             </p>
           )}
+          {changing && client.identity.kind === 'guest' && !manageProof && (
+            <EmailCheck
+              client={client}
+              labels={t}
+              text={text}
+              errorText={text.requestFailed}
+              onProof={(p) => {
+                setManageProof(p)
+                setError('')
+              }}
+            />
+          )}
           {needsCode && !proof && (
             <EmailCheck
               client={client}
               labels={t}
+              text={text}
               errorText={text.requestFailed}
               draft={{
                 ...review.draft,
@@ -294,7 +312,11 @@ export function ReservationForm({
           <div className="book-actions">
             <button
               type="button"
-              disabled={pending || (needsCode && !proof)}
+              disabled={
+                pending ||
+                (needsCode && !proof) ||
+                (!!changing && client.identity.kind === 'guest' && !manageProof)
+              }
               onClick={() => void submit()}
             >
               {t.confirm}

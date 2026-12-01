@@ -133,15 +133,19 @@ an isolated gateway for API integration. Account's existing `/resources`,
 The booking release publishes only the `booking/` prefix of Account's existing site
 container. Install the gateway's booking route, Operations contracts, and email delivery
 configuration before releasing the portal and its navigation. The artifact contains
-immutable assets and a SHA-addressed copy of its index. A failed public index smoke test
-restores the previous index. An earlier release can be restored by publishing its saved
+immutable assets and a create-only SHA-addressed index. A retry reuses existing blobs
+only when their bytes match; changed build inputs require a new commit. Publication
+checks the public index and each referenced entry script and stylesheet against the artifact,
+including their media types. Failed checks restore the previous index, or remove the
+pointer for a failed first publication. An earlier release can be restored by publishing its saved
 index through a reviewed main-branch rollback. Account and booking have distinct release
 workflows and public indexes. Booking-only product changes trigger only the booking release;
 shared dependencies also rebuild Account.
 
 Account SSO uses the public PKCE client `booking-web`. Register the exact callback
 `https://booking.alive.org.tw/oauth/callback` in production and the equivalent
-`https://booking-test.alive.org.tw/oauth/callback` in the test tier. Both tiers
+`https://booking-test.alive.org.tw/oauth/callback` in the test tier. OAuth is disabled on unregistered origins. Local Account and website
+handoffs target the test tier. Both tiers
 use their own Account authority and same-origin API routes.
 
 LINE launch URLs on the booking host target `/liff/vehicle` and `/liff/venue`. Set the

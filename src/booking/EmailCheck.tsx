@@ -1,3 +1,6 @@
+import { bookingFeedback, matchesError } from './feedback'
+import { accountOrigin } from '../lib/booking-destination'
+import type { Messages } from '../i18n/messages'
 import { useState, type FormEvent } from 'react'
 import {
   BookingClient,
@@ -10,6 +13,7 @@ import { mask, type BookingLabels } from './messages'
 interface Props {
   client: BookingClient
   labels: BookingLabels
+  text: Messages['resources']
   errorText: string
   draft?: EmailDraft
   onProof: (proof: Proof, email: string) => void
@@ -20,6 +24,7 @@ export function EmailCheck({
   draft,
   onProof,
   errorText,
+  text,
 }: Props) {
   const [email, setEmail] = useState('')
   const address =
@@ -30,6 +35,7 @@ export function EmailCheck({
   const [challenge, setChallenge] = useState<Challenge | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [needsContact, setNeedsContact] = useState(false)
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (pending) return
@@ -42,8 +48,11 @@ export function EmailCheck({
           address,
         )
       else setChallenge(await client.emailChallenge(address, draft))
-    } catch {
-      setError(errorText)
+    } catch (cause) {
+      setNeedsContact(
+        matchesError(cause, 428, 'verified_review_contact_required'),
+      )
+      setError(bookingFeedback(cause, t, text, errorText))
     } finally {
       setPending(false)
     }
@@ -87,6 +96,15 @@ export function EmailCheck({
         </>
       )}
       {error && <p role="alert">{error}</p>}
+      {needsContact && accountOrigin() && (
+        <a
+          href={accountOrigin() + '/profile'}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t.verifyEmail}
+        </a>
+      )}
       <div className="book-actions">
         <button type="submit" disabled={pending}>
           {challenge ? t.check : t.send}

@@ -8,6 +8,7 @@ on:
       - 'src/booking/**'
       - 'vite.booking.config.ts'
       - 'scripts/publish-booking.sh'
+      - 'scripts/booking-entry-assets.py'
       - 'scripts/test-booking-release.mjs'
       - '.github/workflows/booking-release.yml'
   workflow_dispatch:

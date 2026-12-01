@@ -12,6 +12,7 @@ on:
       - 'patches/**'
       - 'vite.booking.config.ts'
       - 'scripts/publish-booking.sh'
+      - 'scripts/booking-entry-assets.py'
       - '.github/workflows/booking-release.yml'
   workflow_dispatch:
     inputs:

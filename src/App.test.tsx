@@ -153,7 +153,7 @@ describe('App layout', () => {
     expect(within(alert).getByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', '/resources')
     expect(alert).not.toHaveTextContent('HTTP 500')
     await userEvent.click(within(alert).getByRole('link'))
-    expect(await screen.findByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', 'https://booking.alive.org.tw/')
+    expect(await screen.findByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', 'https://booking-test.alive.org.tw/')
   })
 
   it('consumes a social sign-in continuation after the authenticated profile return', async () => {
