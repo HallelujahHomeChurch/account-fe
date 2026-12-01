@@ -12,6 +12,8 @@
     "dev": "vite",
     "dev:mock": "VITE_ACCOUNT_API_MOCK=true vite --host 127.0.0.1 --port 5174",
     "build": "tsc -b && vite build",
+    "build:booking": "tsc -b && vite build --config vite.booking.config.ts",
+    "dev:booking": "vite --config vite.booking.config.ts",
     "lint": "oxlint",
     "test": "vitest",
     "test:run": "vitest run",
@@ -29,7 +31,7 @@
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-easy-crop": "^6.2.2",
-    "react-router-dom": "^7.18.1"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
     "@sentry/cli": "2.58.6",

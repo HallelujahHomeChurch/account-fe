@@ -1,0 +1,80 @@
+name: Booking portal release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'booking/**'
+      - 'src/booking/**'
+      - 'src/i18n/**'
+      - 'src/lib/booking-destination.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'patches/**'
+      - 'vite.booking.config.ts'
+      - 'scripts/publish-booking.sh'
+      - 'scripts/booking-entry-assets.py'
+      - '.github/workflows/booking-release.yml'
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        required: true
+        description: Type deploy-booking-production
+        type: string
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: booking-fe-production
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirmation == 'deploy-booking-production')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.4'
+          registry-url: https://npm.pkg.github.com
+          package-manager-cache: false
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan dependencies
+        run: |
+          docker run --rm -v "$PWD:/workspace:ro" ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace
+      - run: corepack pnpm test:run
+      - run: corepack pnpm lint
+      - run: corepack pnpm build:booking
+        env:
+          VITE_BOOKING_VEHICLE_LIFF_ID: ${{ vars.BOOKING_VEHICLE_LIFF_ID }}
+          VITE_BOOKING_VENUE_LIFF_ID: ${{ vars.BOOKING_VENUE_LIFF_ID }}
+          VITE_BOOKING_TEST_VEHICLE_LIFF_ID: ${{ vars.BOOKING_TEST_VEHICLE_LIFF_ID }}
+          VITE_BOOKING_TEST_VENUE_LIFF_ID: ${{ vars.BOOKING_TEST_VENUE_LIFF_ID }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: booking-${{ github.sha }}
+          path: dist-booking/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: booking-${{ github.sha }}
+          path: dist-booking/
+      - uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: ./scripts/publish-booking.sh dist-booking
+        env:
+          STORAGE_ACCOUNT: hhcaccountfeprod
+          STORAGE_CONTAINER: site

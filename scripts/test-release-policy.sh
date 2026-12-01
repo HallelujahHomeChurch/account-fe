@@ -42,3 +42,5 @@ grep -Fq '= if (provisionPermissions)' infra/main.bicep
 grep -Fq 'az storage container-rm show' "$workflow"
 grep -Fq '[[ "$access" == Blob ]]' "$workflow"
 ! grep -Eq 'az deployment group (what-if|create)' "$workflow"
+
+node --test scripts/test-booking-release.mjs

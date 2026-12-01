@@ -3,6 +3,14 @@ name: Production Release
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'booking/**'
+      - 'src/booking/**'
+      - 'vite.booking.config.ts'
+      - 'scripts/publish-booking.sh'
+      - 'scripts/booking-entry-assets.py'
+      - 'scripts/test-booking-release.mjs'
+      - '.github/workflows/booking-release.yml'
   workflow_dispatch:
     inputs:
       confirmation:

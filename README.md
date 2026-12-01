@@ -121,3 +121,37 @@ upgrade is required for this locally owned preference DTO.
 A saved opt-in can be withdrawn while Engagement still reports not subscribed.
 The explicit Unsubscribe action retains current subscription status and requires
 status readback after an uncertain response before another write.
+
+## Resource booking portal
+
+The independently built Vite app at `https://booking.alive.org.tw/` serves visitors and church members. Run
+`corepack pnpm dev:booking` for local development and `corepack pnpm build:booking` for
+the production artifact in `dist-booking/`. Set `VITE_BOOKING_GATEWAY_PROXY_TARGET` to
+an isolated gateway for API integration. Account's existing `/resources`,
+`/resources/reservations` and `/resources/<key>` links lead to the new application.
+
+The booking release publishes only the `booking/` prefix of Account's existing site
+container. Install the gateway's booking route, Operations contracts, and email delivery
+configuration before releasing the portal and its navigation. The artifact contains
+immutable assets and a create-only SHA-addressed index. A retry reuses existing blobs
+only when their bytes match; changed build inputs require a new commit. Publication
+checks the public index and each referenced entry script and stylesheet against the artifact,
+including their media types. Failed checks restore the previous index, or remove the
+pointer for a failed first publication. An earlier release can be restored by publishing its saved
+index through a reviewed main-branch rollback. Account and booking have distinct release
+workflows and public indexes. Booking-only product changes trigger only the booking release;
+shared dependencies also rebuild Account.
+
+Account SSO uses the public PKCE client `booking-web`. Register the exact callback
+`https://booking.alive.org.tw/oauth/callback` in production and the equivalent
+`https://booking-test.alive.org.tw/oauth/callback` in the test tier. OAuth is disabled on unregistered origins. Local Account and website
+handoffs target the test tier. Both tiers
+use their own Account authority and same-origin API routes.
+
+LINE launch URLs on the booking host target `/liff/vehicle` and `/liff/venue`. Set the
+public `BOOKING_VEHICLE_LIFF_ID` and `BOOKING_VENUE_LIFF_ID` repository variables
+independently for production channels ready to launch. The test booking host and
+loopback use only their own `BOOKING_TEST_VEHICLE_LIFF_ID` and
+`BOOKING_TEST_VENUE_LIFF_ID`. An unset ID closes that individual entry. URL context is issued by the matching Bot.
+A LINE entry with invalid context or unavailable provider credentials offers recovery
+through its original group. The public browser app uses its own visitor/Account flow.

@@ -36,9 +36,7 @@ import { SecurityPage } from './pages/SecurityPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { NativeAuthCompletePage } from './pages/NativeAuthCompletePage'
 import { PolicyAcceptancePage } from './pages/PolicyAcceptancePage'
-import { MyResourceReservationsPage } from './pages/MyResourceReservationsPage'
-import { ResourceListPage } from './pages/ResourceListPage'
-import { ResourceReservationPage } from './pages/ResourceReservationPage'
+import { bookingDestination } from './lib/booking-destination'
 import { useAuthCapabilitiesState } from './auth/use-auth-capabilities'
 
 function LayoutContent() {
@@ -249,9 +247,6 @@ function LayoutContent() {
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />
               <Route element={<Navigate replace to="/profile#email-notifications" />} path="/notifications" />
               <Route element={<CorrectionRoute key={auth.profile?.id} />} path="/data-requests" />
-              <Route element={<ResourceListPage />} path="/resources" />
-              <Route element={<MyResourceReservationsPage />} path="/resources/reservations" />
-              <Route element={<ResourceReservationPage />} path="/resources/:resourceKey" />
               <Route element={<Navigate replace to="/profile" />} path="*" />
             </Routes>}
 
@@ -286,8 +281,15 @@ export function PostLoginContinuation() {
   return <Skeleton className="account-page-skeleton" label={t.profile.loading} />
 }
 
+function BookingHandoff({destination,label}: {destination:string;label:string}) {
+  useEffect(() => { window.location.replace(destination) }, [destination])
+  return <main><a href={destination}>{label}</a></main>
+}
 export default function Layout() {
   const { messages: t } = useLocale()
+  const location=useLocation()
+  const destination=bookingDestination(location.pathname)
+  if (destination) return <BookingHandoff destination={destination} label={t.nav.resourceReservations} />
   return (
     <ToastProvider dismissLabel={t.site.dismissNotification} regionLabel={t.site.notifications}>
       <AnalyticsBoundary><LayoutContent /></AnalyticsBoundary>

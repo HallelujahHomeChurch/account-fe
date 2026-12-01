@@ -1,0 +1,823 @@
+import {
+  createAccountSessionClient,
+  createBrowserAccountAuthRuntime,
+} from '@hallelujahhomechurch/account-client'
+import {
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { Portal } from './Portal'
+import { BookingClient, BookingError, type Resource } from './transport'
+import { messages } from '../i18n/messages'
+import { bookingMessages as b } from './messages'
+
+const t = messages.en.resources
+const resource: Resource = {
+  id: 'room-id',
+  key: 'room',
+  name: 'Taipei hall',
+  approvalMode: 'manual',
+  requiresEmailVerification: true,
+}
+const from = '2033-09-20T09:00',
+  to = '2033-09-20T10:00'
+function changeTime(input: HTMLElement, value: string) {
+  fireEvent(input, createEvent.change(input, { target: { value } }))
+}
+afterEach(() => window.history.replaceState(null, '', '/'))
+it.each([false, true])(
+  'retries an ambiguous guest write with its original proof and key after its local expiry, renewing only after a definitive server rejection (renew=%s)',
+  async (renew) => {
+    const deadline = Date.now() + 900_000
+    let verifies = 0
+    const http = vi.fn<typeof fetch>().mockImplementation(async (url, opts) => {
+      const p = String(url)
+      if (p.endsWith('/resources')) return Response.json([resource])
+      if (p.includes('/availability?'))
+        return Response.json({ busyIntervals: [] })
+      if (p.endsWith('/email-challenges'))
+        return Response.json({
+          challengeId: 'challenge',
+          expiresAt: '2035-01-01T00:00:00Z',
+        })
+      if (p.endsWith('/verify'))
+        return Response.json({
+          proof: 'proof' + ++verifies,
+          expiresAt: new Date(deadline).toISOString(),
+        })
+      if (p.endsWith('/reservations') && opts?.method === 'POST') {
+        const n = http.mock.calls.filter(
+          ([u, o]) =>
+            String(u).endsWith('/reservations') && o?.method === 'POST',
+        ).length
+        return n === 1
+          ? Response.json({ error: 'unavailable' }, { status: 503 })
+          : n === 2 && renew
+            ? Response.json(
+                { error: 'booking_email_verification_required' },
+                { status: 428 },
+              )
+            : Response.json({
+                id: 'r',
+                resourceId: 'room-id',
+                status: 'requested',
+                version: 1,
+              })
+      }
+      throw Error('unexpected request ' + p)
+    })
+    const user = userEvent.setup()
+    render(
+      <Portal
+        client={new BookingClient({ kind: 'guest' }, http)}
+        locale="en"
+      />,
+    )
+    await user.click(await screen.findByRole('button', { name: /Taipei hall/ }))
+    changeTime(screen.getByLabelText(t.start), from)
+    changeTime(screen.getByLabelText(t.end), to)
+    await user.type(screen.getByLabelText(t.purpose), 'Choir')
+    await user.click(screen.getByRole('button', { name: b.en.review }))
+    const submit = await screen.findByRole('button', {
+      name: b.en.requestApproval,
+    })
+    expect(submit).toBeDisabled()
+    await user.type(screen.getByLabelText(b.en.email), 'member@example.test')
+    await user.click(screen.getByRole('button', { name: b.en.send }))
+    await user.type(await screen.findByLabelText(b.en.code), '123456')
+    await user.click(screen.getByRole('button', { name: b.en.check }))
+    expect(await screen.findByText('m•••@example.test')).toBeVisible()
+    await user.click(submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.requestFailed)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(deadline + 1)
+    try {
+      await user.click(submit)
+      if (renew) {
+        expect(await screen.findByRole('alert')).toHaveTextContent(b.en.expired)
+        await user.type(
+          screen.getByLabelText(b.en.email),
+          'member@example.test',
+        )
+        await user.click(screen.getByRole('button', { name: b.en.send }))
+        await user.type(await screen.findByLabelText(b.en.code), '234567')
+        await user.click(screen.getByRole('button', { name: b.en.check }))
+        await user.click(submit)
+      }
+    } finally {
+      clock.mockRestore()
+    }
+    expect(await screen.findByText(t.awaitingReview)).toBeVisible()
+    const calls = http.mock.calls.filter(
+      ([u, o]) => String(u).endsWith('/reservations') && o?.method === 'POST',
+    )
+    expect(calls).toHaveLength(renew ? 3 : 2)
+    expect(
+      new Set(
+        calls.map(([, o]) => new Headers(o?.headers).get('Idempotency-Key')),
+      ).size,
+    ).toBe(1)
+    expect(new Set(calls.map(([, o]) => o?.body)).size).toBe(1)
+    expect(
+      calls.map(([, o]) => new Headers(o?.headers).get('X-HHC-Booking-Proof')),
+    ).toEqual(renew ? ['proof1', 'proof1', 'proof2'] : ['proof1', 'proof1'])
+  },
+)
+it('requires a second explicit action to cancel a future reservation', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'vehicle',
+    context: 'opaque',
+    token: () => 'line-token',
+  })
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, approvalMode: 'automatic' }],
+  })
+  vi.spyOn(client, 'history').mockResolvedValue({
+    reservations: [
+      {
+        id: 'r',
+        resourceKey: resource.key,
+        version: 2,
+        status: 'approved',
+        startsAt: '2035-02-02T01:00:00Z',
+        endsAt: '2035-02-02T02:00:00Z',
+      },
+    ],
+  })
+  const submit = vi.spyOn(client, 'change').mockResolvedValue({
+    id: 'r',
+    resourceKey: 'room',
+    version: 3,
+    status: 'cancelled',
+    startsAt: '2035-02-02T01:00:00Z',
+    endsAt: '2035-02-02T02:00:00Z',
+  })
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  await user.click(await screen.findByRole('button', { name: t.cancel }))
+  expect(submit).not.toHaveBeenCalled()
+  expect(screen.getByText(resource.name)).toBeVisible()
+  await user.click(
+    screen.getByRole('button', { name: b.en.confirm + ' · ' + t.cancel }),
+  )
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText(t.cancelled)).toBeVisible()
+})
+
+it('starts a binding transaction only on request, preserves the LINE page, and checks access again after return', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'vehicle',
+    context: 'from-group',
+    token: () => 'line-token',
+  })
+  vi.spyOn(client, 'resources')
+    .mockRejectedValueOnce(new Error('not bound'))
+    .mockResolvedValue({ resources: [resource] })
+  const start = vi
+    .spyOn(client, 'bindingUrl')
+    .mockResolvedValue('https://account.alive.org.tw/line/bind#token=fixture')
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" />)
+  const prepare = await screen.findByRole('button', { name: b.en.link })
+  expect(start).not.toHaveBeenCalled()
+  await user.click(prepare)
+  const link = await screen.findByRole('link', { name: b.en.link })
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute(
+    'href',
+    'https://account.alive.org.tw/line/bind#token=fixture',
+  )
+  await user.click(screen.getByRole('button', { name: t.retry }))
+  expect(
+    await screen.findByRole('button', { name: /Taipei hall/ }),
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('link', { name: b.en.link }),
+  ).not.toBeInTheDocument()
+})
+
+it('gets fresh consent when a LINE vehicle changes from automatic to manual during confirmation', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'vehicle',
+    context: 'group-context',
+    token: () => 'token',
+  })
+  const vehicle: Resource = {
+    ...resource,
+    key: 'van',
+    name: 'Gospel van',
+    requiresEmailVerification: false,
+    approvalMode: 'automatic',
+  }
+  const manual: Resource = { ...vehicle, approvalMode: 'manual' }
+  vi.spyOn(client, 'resources')
+    .mockResolvedValueOnce({ resources: [vehicle] })
+    .mockResolvedValue({
+      resources: [manual],
+      maskedEmail: 't•••@test.example',
+    })
+  vi.spyOn(client, 'availability').mockResolvedValue({
+    busyIntervals: [],
+    maskedEmail: 't•••@test.example',
+  })
+  const reserve = vi
+    .spyOn(client, 'reserve')
+    .mockRejectedValueOnce(new BookingError(409, 'policy_changed'))
+    .mockResolvedValue({
+      id: 'r',
+      resourceKey: 'van',
+      version: 1,
+      status: 'requested',
+      startsAt: '2033-09-20T01:00:00Z',
+      endsAt: '2033-09-20T02:00:00Z',
+    })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [] })
+  render(<Portal client={client} locale="en" initialResource="van" />)
+  const user = userEvent.setup()
+  changeTime(await screen.findByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  await user.type(screen.getByLabelText(t.purpose), 'Service')
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(screen.queryByText(b.en.recipient)).not.toBeInTheDocument()
+  await user.click(await screen.findByRole('button', { name: b.en.bookNow }))
+  expect(await screen.findByText(t.policyChanged)).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.bookNow }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(await screen.findByText('t•••@test.example')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: b.en.requestApproval }))
+  expect(await screen.findByText(t.awaitingReview)).toBeVisible()
+  expect(
+    reserve.mock.calls.map((call) => call[1].expectedApprovalMode),
+  ).toEqual(['automatic', 'manual'])
+})
+
+it('lets the owner submit an overlapping date change and shows the retained and proposed slots until review', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'venue',
+    context: 'group-context',
+    token: () => 'token',
+  })
+  const current = {
+    id: 'r',
+    resourceKey: 'room',
+    version: 3,
+    status: 'approved' as const,
+    startsAt: '2033-09-20T01:00:00Z',
+    endsAt: '2033-09-20T02:00:00Z',
+  }
+  const proposal = {
+    startsAt: '2033-09-20T01:30:00.000Z',
+    endsAt: '2033-09-20T02:30:00.000Z',
+  }
+  const pending = { ...current, version: 4, pendingReschedule: proposal }
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, requiresEmailVerification: false }],
+    maskedEmail: 'm•••@test.example',
+  })
+  vi.spyOn(client, 'availability').mockResolvedValue({
+    busyIntervals: [current],
+  })
+  vi.spyOn(client, 'history')
+    .mockResolvedValueOnce({ reservations: [current] })
+    .mockResolvedValue({ reservations: [pending] })
+  const move = vi.spyOn(client, 'change').mockResolvedValue(pending)
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  await user.click(await screen.findByRole('button', { name: b.en.reschedule }))
+  expect(screen.getByText(b.en.keep)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(
+    screen.queryByRole('button', { name: b.en.requestMove }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByLabelText(t.start)).toHaveFocus()
+  expect(screen.getByLabelText(t.start)).toHaveAccessibleDescription(
+    /different start or end/i,
+  )
+  expect(move).not.toHaveBeenCalled()
+  changeTime(screen.getByLabelText(t.start), '2033-09-20T09:30')
+  changeTime(screen.getByLabelText(t.end), '2033-09-20T10:30')
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(move).not.toHaveBeenCalled()
+  await user.click(
+    await screen.findByRole('button', { name: b.en.requestMove }),
+  )
+  expect(await screen.findByText(new RegExp(b.en.changePending))).toBeVisible()
+  expect(screen.getByText(t.statuses.approved)).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.reschedule }),
+  ).not.toBeInTheDocument()
+  expect(move).toHaveBeenCalledWith(current, expect.any(String), undefined, {
+    ...proposal,
+    expectedApprovalMode: 'manual',
+  })
+})
+
+it.each([true, false])(
+  'uses only the signed-in account’s verified email for a nonmember (verified=%s)',
+  async (verified) => {
+    const runtime = createBrowserAccountAuthRuntime({
+      client: createAccountSessionClient({ baseUrl: '/api/account/v1' }),
+    })
+    const email = verified ? 'actor@example.test' : undefined
+    const client = new BookingClient({
+      kind: 'member',
+      subject: 'actor',
+      runtime,
+      verifiedEmail: email,
+    })
+    vi.spyOn(client, 'resources').mockResolvedValue({
+      resources: [{ ...resource, approvalMode: 'automatic' }],
+    })
+    vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+    const challenge = vi.spyOn(client, 'emailChallenge').mockResolvedValue({
+      challengeId: 'test',
+      expiresAt: '2035-01-01T00:00:00Z',
+    })
+    const user = userEvent.setup()
+    render(<Portal client={client} locale="en" initialResource="room" />)
+    changeTime(await screen.findByLabelText(t.start), from)
+    changeTime(screen.getByLabelText(t.end), to)
+    await user.type(screen.getByLabelText(t.purpose), 'Choir')
+    await user.click(screen.getByRole('button', { name: b.en.review }))
+    expect(
+      screen.queryByRole('textbox', { name: 'Email' }),
+    ).not.toBeInTheDocument()
+    if (verified) {
+      expect(await screen.findByText('Email · a•••@example.test')).toBeVisible()
+      await user.click(screen.getByRole('button', { name: b.en.send }))
+      expect(challenge).toHaveBeenCalledWith(
+        email,
+        expect.objectContaining({ resourceKey: 'room' }),
+      )
+    } else {
+      expect(
+        await screen.findByRole('link', { name: b.en.verifyEmail }),
+      ).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
+      expect(challenge).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole('button', { name: b.en.bookNow }),
+      ).not.toBeInTheDocument()
+    }
+  },
+)
+
+it('pages through personal LINE bookings using the same private context and can return to page one', async () => {
+  const calls: RequestInit[] = []
+  const http = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async (url, options) => {
+      if (String(url).endsWith('/resources'))
+        return Response.json({ resources: [] })
+      if (!String(url).endsWith('/vehicle/liff/status'))
+        throw new Error('unexpected route')
+      calls.push(options || {})
+      const cursor = JSON.parse(String(options?.body)).cursor
+      return Response.json({
+        resources: [],
+        reservations: [
+          {
+            id: cursor ? 'two' : 'one',
+            resourceKey: cursor ? 'Second reservation' : 'First reservation',
+            version: 1,
+            status: 'cancelled',
+            startsAt: '2033-12-01T05:00:00Z',
+            endsAt: '2033-12-01T06:00:00Z',
+          },
+        ],
+        ...(cursor ? {} : { nextCursor: 'opaque-next-page' }),
+      })
+    })
+  const client = new BookingClient(
+    {
+      kind: 'liff',
+      profile: 'vehicle',
+      context: 'group-context',
+      token: () => 'fixture-token',
+    },
+    http,
+  )
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  expect(await screen.findByText('First reservation')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.previousPage }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: b.en.nextPage }))
+  expect(await screen.findByText('Second reservation')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.nextPage }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: b.en.previousPage }))
+  expect(await screen.findByText('First reservation')).toBeVisible()
+  expect(calls.map((x) => JSON.parse(String(x.body)))).toEqual([
+    {},
+    { cursor: 'opaque-next-page' },
+    {},
+  ])
+  expect(
+    calls.every(
+      (x) =>
+        new Headers(x.headers).get('X-HHC-Booking-Context') === 'group-context',
+    ),
+  ).toBe(true)
+})
+
+it('renews a guest management proof in place, hides old records and resumes the same cancel intent', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  const row = {
+    id: 'r',
+    resourceId: resource.id,
+    version: 2,
+    status: 'approved' as const,
+    startsAt: '2033-11-01T00:00:00Z',
+    endsAt: '2033-11-01T01:00:00Z',
+  }
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const history = vi
+    .spyOn(client, 'history')
+    .mockResolvedValue({ reservations: [row] })
+  vi.spyOn(client, 'emailChallenge').mockResolvedValue({
+    challengeId: 'id',
+    expiresAt: '2035-01-01T00:00:00Z',
+  })
+  vi.spyOn(client, 'verify')
+    .mockResolvedValueOnce({ proof: 'old', expiresAt: '2035-01-01T00:00:00Z' })
+    .mockResolvedValueOnce({ proof: 'new', expiresAt: '2035-01-01T00:00:00Z' })
+  const cancel = vi
+    .spyOn(client, 'change')
+    .mockRejectedValueOnce(
+      new BookingError(428, 'booking_email_verification_required'),
+    )
+    .mockResolvedValue({ ...row, status: 'cancelled' })
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  async function verify() {
+    await user.type(
+      await screen.findByLabelText(b.en.email),
+      'guest@example.test',
+    )
+    await user.click(screen.getByRole('button', { name: b.en.send }))
+    await user.type(await screen.findByLabelText(b.en.code), '123456')
+    await user.click(screen.getByRole('button', { name: b.en.check }))
+  }
+  await verify()
+  await user.click(await screen.findByRole('button', { name: t.cancel }))
+  const confirm = b.en.confirm + ' · ' + t.cancel
+  await user.click(await screen.findByRole('button', { name: confirm }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(b.en.expired)
+  expect(screen.queryByText(resource.name)).not.toBeInTheDocument()
+  await verify()
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(history.mock.calls.map(([proof]) => proof)).toEqual(['old', 'new'])
+  await user.click(await screen.findByRole('button', { name: confirm }))
+  expect(await screen.findByText(t.cancelled)).toBeVisible()
+  expect(cancel.mock.calls.map(([, key, proof]) => [key, proof])).toEqual([
+    [cancel.mock.calls[0][1], 'old'],
+    [cancel.mock.calls[0][1], 'new'],
+  ])
+})
+
+it.each([
+  [409, 'nonmember_limit_reached', b.en.quota],
+  [409, 'resource_time_conflict', b.en.busySlot],
+  [409, 'reservation_start_elapsed', b.en.elapsed],
+  [412, 'version_mismatch', t.stale],
+  [428, 'verified_review_contact_required', b.en.verifyEmail],
+  [428, 'policy_acceptance_required', b.en.seeLegal],
+  [429, 'booking_verification_limited', b.en.rateLimited],
+  [409, 'private_backend_detail', t.requestFailed],
+  [500, 'resource_time_conflict', t.requestFailed],
+] as const)(
+  'gives a LINE user an appropriate next action for %s/%s',
+  async (status, code, detail) => {
+    const client = new BookingClient({
+      kind: 'liff',
+      profile: 'venue',
+      context: 'context',
+      token: () => 'token',
+    })
+    vi.spyOn(client, 'resources').mockResolvedValue({
+      resources: [{ ...resource, requiresEmailVerification: false }],
+      maskedEmail: 'm•••@test.example',
+    })
+    vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+    vi.spyOn(client, 'reserve').mockRejectedValue(
+      new BookingError(status, code),
+    )
+    const user = userEvent.setup()
+    render(<Portal client={client} locale="en" initialResource="room" />)
+    changeTime(await screen.findByLabelText(t.start), from)
+    changeTime(screen.getByLabelText(t.end), to)
+    await user.type(screen.getByLabelText(t.purpose), 'Service')
+    await user.click(screen.getByRole('button', { name: b.en.review }))
+    await user.click(
+      await screen.findByRole('button', { name: b.en.requestApproval }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+    if (code === 'verified_review_contact_required')
+      expect(
+        screen.getByRole('link', { name: b.en.verifyEmail }),
+      ).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
+  },
+)
+
+async function openBookingDetail() {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  await screen.findByLabelText(t.start)
+}
+
+it('keeps month browsing, an overnight draft, and the selection on return consistent', async () => {
+  await openBookingDetail()
+  const user = userEvent.setup()
+  changeTime(screen.getByLabelText(t.start), '2033-09-20T23:00')
+  changeTime(screen.getByLabelText(t.end), '2033-09-21T01:00')
+  await user.click(screen.getByText(b.en.browseMonth))
+  expect(screen.getByLabelText(b.en.month)).toHaveValue('2033-09')
+  changeTime(screen.getByLabelText(b.en.month), '2033-10')
+  const date = await screen.findByRole('button', { name: /^2033-10-03 / })
+  expect(date).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T23:00')
+  await user.click(date)
+  expect(screen.getByLabelText(t.end)).toHaveValue('2033-10-04T01:00')
+  await user.type(screen.getByLabelText(t.purpose), 'Choir')
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  await user.click(await screen.findByRole('button', { name: b.en.back }))
+  await user.click(screen.getByText(b.en.browseMonth))
+  expect(
+    await screen.findByRole('button', { name: /^2033-10-03 / }),
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
+it('opens with a future start and identifies the first invalid field with its correction', async () => {
+  await openBookingDetail()
+  const start = screen.getByLabelText(t.start) as HTMLInputElement
+  expect(Date.parse(start.value + ':00+08:00')).toBeGreaterThan(Date.now())
+  const end = screen.getByLabelText(t.end)
+  changeTime(start, from)
+  changeTime(end, from)
+  await userEvent.click(screen.getByRole('button', { name: b.en.review }))
+  expect(end).toHaveFocus()
+  expect(end).toHaveAttribute('aria-invalid', 'true')
+  expect(end).toHaveAccessibleDescription(/after the start/i)
+})
+
+it('identifies the church homepage and makes the selected resource the primary heading', async () => {
+  await openBookingDetail()
+  expect(
+    screen.getByRole('heading', { level: 1, name: resource.name }),
+  ).toBeVisible()
+  expect(
+    screen.getByRole('link', { name: /Hallelujah Home Church/ }),
+  ).toHaveAttribute('href', 'https://www-test.alive.org.tw/en')
+})
+
+it('fills a free interval after a meeting without submitting, then previews the exact manual request', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  vi.spyOn(client, 'availability').mockResolvedValue({
+    busyIntervals: [
+      { startsAt: '2033-09-20T01:00:00Z', endsAt: '2033-09-20T04:00:00Z' },
+    ],
+  })
+  const reserve = vi.spyOn(client, 'reserve')
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  await screen.findByLabelText(t.start)
+  changeTime(screen.getByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  expect(await screen.findByText(b.en.busySlot)).toBeVisible()
+  expect(screen.getByLabelText(t.start)).toHaveAccessibleDescription(
+    b.en.busySlot,
+  )
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Use 12:00–13:00' }),
+  )
+  expect(screen.queryByText(b.en.busySlot)).not.toBeInTheDocument()
+  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T12:00')
+  expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-20T13:00')
+  expect(screen.getByLabelText(t.start)).toHaveFocus()
+  await userEvent.type(screen.getByLabelText(t.purpose), 'Choir')
+  await userEvent.click(screen.getByRole('button', { name: b.en.review }))
+  expect(
+    await screen.findByRole('button', { name: b.en.requestApproval }),
+  ).toBeDisabled()
+  expect(reserve).not.toHaveBeenCalled()
+})
+
+it('shows no suggested time on failed reads or on a fully occupied day', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const availability = vi
+    .spyOn(client, 'availability')
+    .mockRejectedValue(new Error('offline'))
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  await screen.findByRole('button', { name: new RegExp(t.retry) })
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Unable to load available times',
+  )
+  changeTime(screen.getByLabelText(b.en.date), '2033-09-20')
+  expect(
+    await screen.findByRole('button', { name: new RegExp(t.retry) }),
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: /^Use / }),
+  ).not.toBeInTheDocument()
+  availability.mockResolvedValue({
+    busyIntervals: [
+      { startsAt: '2033-09-19T16:00:00Z', endsAt: '2033-09-20T16:00:00Z' },
+    ],
+  })
+  await userEvent.click(
+    screen.getByRole('button', { name: new RegExp(t.retry) }),
+  )
+  expect(await screen.findByText(b.en.noFree)).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: /^Use / }),
+  ).not.toBeInTheDocument()
+})
+
+it('explains a slot that elapsed before activation without changing the draft', async () => {
+  const now = vi
+    .spyOn(Date, 'now')
+    .mockReturnValue(Date.parse('2033-09-20T02:00:50Z'))
+  try {
+    await openBookingDetail()
+    const start = screen.getByLabelText(t.start)
+    changeTime(start, '2033-09-20T10:01')
+    changeTime(screen.getByLabelText(t.end), '2033-09-20T11:01')
+    const pick = await screen.findByRole('button', { name: 'Use 10:01–11:01' })
+    now.mockReturnValue(Date.parse('2033-09-20T02:01:01Z'))
+    fireEvent.click(pick)
+    expect(await screen.findByText(b.en.elapsed)).toHaveAttribute(
+      'role',
+      'status',
+    )
+    expect(start).toHaveValue('2033-09-20T10:01')
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Use 10:02–11:02' }),
+    )
+    expect(start).toHaveValue('2033-09-20T10:02')
+    expect(screen.queryByText(b.en.elapsed)).not.toBeInTheDocument()
+  } finally {
+    now.mockRestore()
+  }
+})
+
+const eligibleVehicles: Resource[] = ['sedan', 'van', 'minibus'].map((key) => ({
+  id: key,
+  key,
+  name: key,
+  kind: 'vehicle',
+  approvalMode: 'manual',
+  requiresEmailVerification: true,
+}))
+const pickup = '2033-09-20T23:30',
+  dropoff = '2033-09-21T01:15'
+const overnightStart = '2033-09-20T15:30:00.000Z',
+  overnightEnd = '2033-09-20T17:15:00.000Z'
+
+it.each(['guest', 'liff'] as const)(
+  'searches only eligible vehicles on the %s transport, confirms the entire overnight window and preserves OTP',
+  async (kind) => {
+    const lookups: string[] = []
+    const http = vi.fn<typeof fetch>(async (url, options) => {
+      const path = String(url),
+        body = options?.body ? JSON.parse(String(options.body)) : undefined
+      if (kind === 'liff') {
+        expect(path).toMatch(/^\/api\/line\/booking\/vehicle\/liff\//)
+        expect(new Headers(options?.headers).get('X-HHC-Booking-Context')).toBe(
+          'fixture',
+        )
+      } else expect(path).toMatch(/^\/api\/operations\/booking\//)
+      if (path.endsWith('/resources')) {
+        const resources = [...eligibleVehicles, { ...resource, kind: 'venue' }]
+        return Response.json(
+          kind === 'liff'
+            ? { resources, maskedEmail: 'x•••@example.test' }
+            : resources,
+        )
+      }
+      if (!path.includes('/availability')) throw Error('unexpected request')
+      const key = body?.resourceKey ?? path.split('/').at(-2)
+      const from =
+        body?.from ??
+        new URL(path, 'https://example.test').searchParams.get('from')
+      const to =
+        body?.to ?? new URL(path, 'https://example.test').searchParams.get('to')
+      if (from === overnightStart && to === overnightEnd) lookups.push(key)
+      if (key === 'minibus') return Response.json({}, { status: 503 })
+      return Response.json({
+        busyIntervals:
+          key === 'van'
+            ? [
+                {
+                  startsAt: '2033-09-20T15:00:00Z',
+                  endsAt: '2033-09-20T23:30:00.000500+08:00',
+                },
+              ]
+            : [
+                { startsAt: '2033-09-20T14:00:00Z', endsAt: overnightStart },
+                { startsAt: overnightEnd, endsAt: '2033-09-20T18:00:00Z' },
+              ],
+      })
+    })
+    const client = new BookingClient(
+      kind === 'liff'
+        ? {
+            kind,
+            profile: 'vehicle',
+            context: 'fixture',
+            token: () => 'fixture',
+          }
+        : { kind },
+      http,
+    )
+    render(<Portal client={client} locale="en" />)
+    changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+    changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
+    fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+    expect(await screen.findByText(b.en.fleetIncomplete)).toBeVisible()
+    expect(lookups.sort()).toEqual(['minibus', 'sedan', 'van'])
+    expect(screen.queryByText('van')).toBeNull()
+    expect(screen.queryByText('minibus')).toBeNull()
+    expect(screen.queryByText(resource.name)).toBeNull()
+    expect(screen.queryByText(b.en.fleetEmpty)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /sedan/ }))
+    expect(screen.getByLabelText(b.en.pickup)).toHaveValue(pickup)
+    expect(screen.getByLabelText(b.en.dropoff)).toHaveValue(dropoff)
+    const purpose = screen.getByLabelText(t.purpose)
+    const exact = '祈'.repeat(300) + '🚐'.repeat(300)
+    fireEvent.change(purpose, { target: { value: exact + '🚐' } })
+    fireEvent.click(screen.getByRole('button', { name: b.en.review }))
+    expect(await screen.findByText(b.en.purposeLimit)).toBeVisible()
+    expect(purpose).toHaveFocus()
+    expect(purpose).toHaveValue(exact + '🚐')
+    expect(screen.queryByText(b.en.send)).toBeNull()
+    fireEvent.change(purpose, { target: { value: exact } })
+    expect(screen.queryByText(b.en.purposeLimit)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: b.en.review }))
+    expect(await screen.findByText(b.en.send)).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: b.en.requestApproval }),
+    ).toBeDisabled()
+    expect(screen.getByText(exact)).toBeVisible()
+    expect(lookups.filter((key) => key === 'sedan')).toHaveLength(2)
+  },
+)
+
+it('cancels stale fleet searches before checking additional vehicles and distinguishes a complete empty result', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: Array.from({ length: 8 }, (_, i) => ({
+      ...eligibleVehicles[0],
+      key: 'car-' + i,
+      name: 'Car ' + i,
+    })),
+  })
+  const deferred: Array<() => void> = []
+  const availability = vi.spyOn(client, 'availability').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        deferred.push(() => resolve({ busyIntervals: [] }))
+      }),
+  )
+  render(<Portal client={client} locale="en" />)
+  changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+  changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
+  fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+  await waitFor(() => expect(availability).toHaveBeenCalledTimes(4))
+  changeTime(screen.getByLabelText(b.en.dropoff), '2033-09-21T02:30')
+  expect(availability.mock.calls.every((call) => call[3]?.aborted)).toBe(true)
+  availability.mockResolvedValue({
+    busyIntervals: [{ startsAt: overnightStart, endsAt: overnightEnd }],
+  })
+  fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+  expect(await screen.findByText(b.en.fleetEmpty)).toBeVisible()
+  deferred.forEach((resolve) => resolve())
+  await waitFor(() => expect(availability).toHaveBeenCalledTimes(12))
+  expect(screen.queryByText('Car 0')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: b.en.browseAll }))
+  expect(screen.getByText('Car 0')).toBeVisible()
+})
+
+it('shows no fleet search with only a venue in the caller catalog', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, kind: 'venue' }],
+  })
+  render(<Portal client={client} locale="en" />)
+  expect(await screen.findByText(resource.name)).toBeVisible()
+  expect(screen.queryByText(b.en.fleetSearch)).toBeNull()
+})
