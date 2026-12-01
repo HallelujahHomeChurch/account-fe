@@ -8,7 +8,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Portal } from './Portal'
-import { BookingClient, type Resource } from './transport'
+import { BookingClient, BookingError, type Resource } from './transport'
 import { messages } from '../i18n/messages'
 import { bookingMessages as b } from './messages'
 
@@ -161,4 +161,110 @@ it('starts a binding transaction only on request, preserves the LINE page, and c
   expect(
     screen.queryByRole('link', { name: b.en.link }),
   ).not.toBeInTheDocument()
+})
+
+it('gets fresh consent when a LINE vehicle changes from automatic to manual during confirmation', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'vehicle',
+    context: 'group-context',
+    token: () => 'token',
+  })
+  const vehicle: Resource = {
+    ...resource,
+    key: 'van',
+    name: 'Gospel van',
+    requiresEmailVerification: false,
+    approvalMode: 'automatic',
+  }
+  const manual: Resource = { ...vehicle, approvalMode: 'manual' }
+  vi.spyOn(client, 'resources')
+    .mockResolvedValueOnce({ resources: [vehicle] })
+    .mockResolvedValue({
+      resources: [manual],
+      maskedEmail: 't•••@test.example',
+    })
+  vi.spyOn(client, 'availability').mockResolvedValue({
+    busyIntervals: [],
+    maskedEmail: 't•••@test.example',
+  })
+  const reserve = vi
+    .spyOn(client, 'reserve')
+    .mockRejectedValueOnce(new BookingError(409, 'policy_changed'))
+    .mockResolvedValue({
+      id: 'r',
+      resourceKey: 'van',
+      version: 1,
+      status: 'requested',
+      startsAt: '2033-09-20T01:00:00Z',
+      endsAt: '2033-09-20T02:00:00Z',
+    })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [] })
+  render(<Portal client={client} locale="en" initialResource="van" />)
+  const user = userEvent.setup()
+  changeTime(await screen.findByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  await user.type(screen.getByLabelText(t.purpose), 'Service')
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(screen.queryByText(b.en.recipient)).not.toBeInTheDocument()
+  await user.click(await screen.findByRole('button', { name: b.en.confirm }))
+  expect(await screen.findByText(t.policyChanged)).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: b.en.confirm }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(await screen.findByText('t•••@test.example')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: b.en.confirm }))
+  expect(await screen.findByText(t.awaitingReview)).toBeVisible()
+  expect(
+    reserve.mock.calls.map((call) => call[1].expectedApprovalMode),
+  ).toEqual(['automatic', 'manual'])
+})
+
+it('lets the owner submit an overlapping date change and shows the retained and proposed slots until review', async () => {
+  const client = new BookingClient({
+    kind: 'liff',
+    profile: 'venue',
+    context: 'group-context',
+    token: () => 'token',
+  })
+  const current = {
+    id: 'r',
+    resourceKey: 'room',
+    version: 3,
+    status: 'approved' as const,
+    startsAt: '2033-09-20T01:00:00Z',
+    endsAt: '2033-09-20T02:00:00Z',
+  }
+  const proposal = {
+    startsAt: '2033-09-20T01:30:00.000Z',
+    endsAt: '2033-09-20T02:30:00.000Z',
+  }
+  const pending = { ...current, version: 4, pendingReschedule: proposal }
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, requiresEmailVerification: false }],
+    maskedEmail: 'm•••@test.example',
+  })
+  vi.spyOn(client, 'availability').mockResolvedValue({
+    busyIntervals: [current],
+  })
+  vi.spyOn(client, 'history')
+    .mockResolvedValueOnce({ reservations: [current] })
+    .mockResolvedValue({ reservations: [pending] })
+  const move = vi.spyOn(client, 'change').mockResolvedValue(pending)
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  await user.click(await screen.findByRole('button', { name: b.en.reschedule }))
+  expect(screen.getByText(b.en.keep)).toBeVisible()
+  changeTime(screen.getByLabelText(t.start), '2033-09-20T09:30')
+  changeTime(screen.getByLabelText(t.end), '2033-09-20T10:30')
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(move).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole('button', { name: b.en.confirm }))
+  expect(await screen.findByText(new RegExp(b.en.changePending))).toBeVisible()
+  expect(screen.getByText(t.statuses.approved)).toBeVisible()
+  expect(move).toHaveBeenCalledWith(current, expect.any(String), undefined, {
+    ...proposal,
+    expectedApprovalMode: 'manual',
+  })
 })
