@@ -1,4 +1,4 @@
-"""Read external Vite entry points from the built HTML, rejecting unscoped URLs."""
+"""List scoped Vite entry points and emitted brand images for public smoke checks."""
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -21,9 +21,12 @@ class EntryAssets(HTMLParser):
 
 parser = EntryAssets()
 parser.entries = {}
-parser.feed(Path(sys.argv[1]).read_text(encoding="utf-8"))
+index = Path(sys.argv[1])
+parser.feed(index.read_text(encoding="utf-8"))
 parser.close()
 if set(parser.entries.values()) != {"js", "css"}:
     raise ValueError("Build requires module and stylesheet entries")
+for image in sorted((index.parent / "assets").glob("*.png")):
+    parser.add(f"/assets/{image.name}", "png")
 for url, kind in parser.entries.items():
     print(kind, url)
