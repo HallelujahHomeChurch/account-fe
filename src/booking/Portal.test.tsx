@@ -723,8 +723,8 @@ it.each(['guest', 'liff'] as const)(
           key === 'van'
             ? [
                 {
-                  startsAt: '2033-09-20T16:00:00Z',
-                  endsAt: '2033-09-20T16:01:00Z',
+                  startsAt: '2033-09-20T15:00:00Z',
+                  endsAt: '2033-09-20T23:30:00.000500+08:00',
                 },
               ]
             : [

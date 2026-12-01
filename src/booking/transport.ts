@@ -1,3 +1,4 @@
+import { occupiedBounds } from './time'
 import { accountOrigin } from '../lib/booking-destination'
 import type { BrowserAccountAuthRuntime } from '@hallelujahhomechurch/account-client'
 
@@ -208,12 +209,7 @@ export class BookingClient {
           )
     if (
       !Array.isArray(result.busyIntervals) ||
-      !result.busyIntervals.every(
-        (s) =>
-          s &&
-          Number.isFinite(Date.parse(s.startsAt)) &&
-          Date.parse(s.endsAt) > Date.parse(s.startsAt),
-      )
+      !result.busyIntervals.every((s) => s && occupiedBounds(s))
     )
       throw new BookingError(502, 'invalid_availability')
     return result

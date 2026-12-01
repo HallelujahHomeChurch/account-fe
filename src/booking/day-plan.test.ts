@@ -44,3 +44,19 @@ it('fits the proposed duration inside the gap and labels shorter alternatives by
     end: gap.end,
   })
 })
+
+it('keeps a minute occupied if a booking extends even 500 microseconds into it', () => {
+  const before = instant('00:00') - 60000
+  const window = {
+    startsAt: '2033-09-20T12:00:00+08:00',
+    endsAt: '2033-09-20T06:00:00.000500Z',
+  }
+  expect(dayPlan(day, [window], before).at(-1)?.start).toBe(instant('14:01'))
+  expect(
+    dayPlan(
+      day,
+      [{ ...window, endsAt: '2033-09-20T06:00:00.000000Z' }],
+      before,
+    ).at(-1)?.start,
+  ).toBe(instant('14:00'))
+})

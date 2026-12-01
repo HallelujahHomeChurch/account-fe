@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { useMonthAvailability } from './useMonthAvailability'
-import { dayShift, iso, monthDays, taipeiDate } from './time'
+import { dayShift, iso, occupiedBounds, monthDays, taipeiDate } from './time'
 import { clockRange, dayPlan, suggestedWindow } from './day-plan'
 import type { BookingLabels } from './messages'
 
@@ -53,13 +53,17 @@ export function Calendar({
     }
   }, [])
   const days = monthDays(visibleMonth)
-  const onDate = (date: string) =>
-    current?.slots?.filter(
-      (s) =>
-        Date.parse(s.startsAt) <
-          Date.parse(iso(dayShift(date, 1) + 'T00:00')) &&
-        Date.parse(s.endsAt) > Date.parse(iso(date + 'T00:00')),
-    ) || []
+  const occupied = useMemo(
+    () => current?.slots?.map(occupiedBounds) || [],
+    [current?.slots],
+  )
+  function busyOnDate(date: string) {
+    const start = Date.parse(iso(date + 'T00:00'))
+    const end = Date.parse(iso(dayShift(date, 1) + 'T00:00'))
+    return occupied.some(
+      (slot) => !slot || (slot.start < end && slot.end > start),
+    )
+  }
   const weekday = new Date(days[0] + 'T00:00Z').getUTCDay()
   const segments =
     current?.slots && day && day.slice(0, 7) === visibleMonth
@@ -114,7 +118,7 @@ export function Calendar({
             </span>
           ))}
           {days.map((date, i) => {
-            const busy = onDate(date).length > 0
+            const busy = busyOnDate(date)
             return (
               <button
                 key={date}

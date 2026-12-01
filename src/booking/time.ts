@@ -73,6 +73,38 @@ export function windowErrors({ start, end }: LocalWindow, t: BookingLabels) {
   }
 }
 
+// Operations emits RFC 3339 timestamps with up to nine fractional digits.
+// Parse the whole second with its offset; Date discards sub-millisecond digits.
+function instantParts(value: string) {
+  const match =
+    typeof value === 'string' &&
+    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/i.exec(
+      value,
+    )
+  if (!match) return null
+  const secondMs = Date.parse(match[1] + match[3])
+  if (!Number.isFinite(secondMs)) return null
+  return { secondMs, nanos: Number((match[2] || '').padEnd(9, '0')) }
+}
+
+/** Validate at source precision, then round outwards for the whole-millisecond UI. */
+export function occupiedBounds(slot: Times) {
+  const start = instantParts(slot.startsAt),
+    end = instantParts(slot.endsAt)
+  if (
+    !start ||
+    !end ||
+    end.secondMs < start.secondMs ||
+    (end.secondMs === start.secondMs && end.nanos <= start.nanos)
+  )
+    return null
+  return {
+    start: start.secondMs + Math.floor(start.nanos / 1_000_000),
+    end: end.secondMs + Math.ceil(end.nanos / 1_000_000),
+  }
+}
+
 export function overlaps(slot: Times, from: number, to: number) {
-  return Date.parse(slot.startsAt) < to && Date.parse(slot.endsAt) > from
+  const busy = occupiedBounds(slot)
+  return !busy || (busy.start < to && busy.end > from)
 }

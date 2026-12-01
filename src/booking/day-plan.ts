@@ -1,5 +1,5 @@
 import type { Times } from './transport'
-import { dayShift, iso, taipeiInput } from './time'
+import { dayShift, iso, occupiedBounds, taipeiInput } from './time'
 
 const minute = 60000
 export type DaySegment = { start: number; end: number; busy: boolean }
@@ -14,19 +14,15 @@ export function dayPlan(
   // The form accepts whole minutes, and a reservation must start in the future.
   const first = Math.max(midnight, (Math.floor(now / minute) + 1) * minute)
   if (first >= tomorrow) return []
-  const intervals = occupied
-    .map((slot) => ({
-      start: Math.max(
-        first,
-        Math.floor(Date.parse(slot.startsAt) / minute) * minute,
-      ),
-      end: Math.min(
-        tomorrow,
-        Math.ceil(Date.parse(slot.endsAt) / minute) * minute,
-      ),
-    }))
-    .filter((s) => s.start < s.end)
-    .sort((a, b) => a.start - b.start)
+  const intervals: { start: number; end: number }[] = []
+  for (const slot of occupied) {
+    const bounds = occupiedBounds(slot)
+    if (!bounds) return []
+    const start = Math.max(first, Math.floor(bounds.start / minute) * minute)
+    const end = Math.min(tomorrow, Math.ceil(bounds.end / minute) * minute)
+    if (start < end) intervals.push({ start, end })
+  }
+  intervals.sort((a, b) => a.start - b.start)
   const segments: DaySegment[] = []
   let cursor = first
   for (const slot of intervals) {

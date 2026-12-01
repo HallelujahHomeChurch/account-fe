@@ -136,3 +136,28 @@ describe('booking browser transport', () => {
     expect(bookingDestination('/booking/liff/venue')).toBe(null)
   })
 })
+
+it('accepts a positive interval within one millisecond, and rejects equal and reversed instants across offsets', async () => {
+  const slot = {
+    startsAt: '2033-12-01T14:00:00.000001+08:00',
+    endsAt: '2033-12-01T06:00:00.000500Z',
+  }
+  const http = vi.fn<typeof fetch>()
+  const client = new BookingClient({ kind: 'guest' }, http)
+  http.mockResolvedValueOnce(Response.json({ busyIntervals: [slot] }))
+  expect(
+    (await client.availability(resource, draft.startsAt, draft.endsAt))
+      .busyIntervals,
+  ).toEqual([slot])
+  for (const endsAt of [
+    '2033-12-01T06:00:00.000001000Z',
+    '2033-12-01T06:00:00.000000999Z',
+  ]) {
+    http.mockResolvedValueOnce(
+      Response.json({ busyIntervals: [{ ...slot, endsAt }] }),
+    )
+    await expect(
+      client.availability(resource, draft.startsAt, draft.endsAt),
+    ).rejects.toMatchObject({ code: 'invalid_availability' })
+  }
+})
