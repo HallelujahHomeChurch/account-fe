@@ -2,7 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/locales'
 import { bookingFeedback, matchesError } from './feedback'
-import { bookingResourceKey, legalReviewUrl } from '../lib/booking-destination'
+import churchLogo from '../../public/assets/brand/logo.png?url'
+import {
+  bookingResourceKey,
+  churchSiteOrigin,
+  legalReviewUrl,
+} from '../lib/booking-destination'
 import { bookingMessages, mask } from './messages'
 import { EmailCheck } from './EmailCheck'
 import { ReservationForm } from './ReservationForm'
@@ -234,17 +239,31 @@ export function Portal({
     names[r.resourceKey || ''] ||
     r.resourceKey ||
     r.resourceId
+  const site = churchSiteOrigin()
+  const home = !isLine && site ? site + '/' + locale : undefined
   return (
     <>
       <header className="book-header">
         <div className="book-bar">
-          <button
+          <a
             className="book-brand"
-            type="button"
-            onClick={() => navigate('resources')}
+            href={home}
+            aria-label={
+              home
+                ? messages[locale].login.brandTitle +
+                  ' · ' +
+                  messages[locale].nav.churchSite
+                : undefined
+            }
           >
-            {t.name}
-          </button>
+            <img src={churchLogo} alt="" width="40" height="40" />
+            <span>
+              <strong>{messages[locale].login.brandTitle}</strong>
+              {!isLine && locale !== 'en' && (
+                <small lang="en">{messages.en.login.brandTitle}</small>
+              )}
+            </span>
+          </a>
           <nav aria-label={t.name}>
             <button
               aria-current={page === 'resources' ? 'page' : undefined}
@@ -272,13 +291,15 @@ export function Portal({
         </div>
       </header>
       <main className="book-main">
-        <h1>
-          {page === 'resources'
-            ? text.chooseResource
-            : page === 'history'
-              ? text.reservationHistory
-              : t.name}
-        </h1>
+        {(page !== 'detail' || !res) && (
+          <h1>
+            {page === 'resources'
+              ? text.chooseResource
+              : page === 'history'
+                ? text.reservationHistory
+                : t.name}
+          </h1>
+        )}
         {loginFailed && (
           <p role="alert">{messages[locale].login.oauthCancelled}</p>
         )}

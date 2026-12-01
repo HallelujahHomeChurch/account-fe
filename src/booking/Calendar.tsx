@@ -9,6 +9,9 @@ export function Calendar({
   locale,
   t,
   loadFailed,
+  day,
+  visibleMonth,
+  setMonth,
   select,
 }: {
   client: BookingClient
@@ -16,10 +19,11 @@ export function Calendar({
   locale: string
   t: BookingLabels
   loadFailed: string
+  day: string
+  visibleMonth: string
+  setMonth: (month: string) => void
   select: (day: string) => void
 }) {
-  const [day, setDay] = useState(taipeiDate())
-  const [visibleMonth, setMonth] = useState(day.slice(0, 7))
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<{
     month: string
@@ -58,7 +62,7 @@ export function Calendar({
   const weekday = new Date(days[0] + 'T00:00Z').getUTCDay()
   return (
     <section className="book-calendar" aria-label={t.calendar}>
-      <h3>{t.calendar}</h3>
+      <h2>{t.calendar}</h2>
       <label>
         {t.month}
         <input
@@ -68,7 +72,6 @@ export function Calendar({
           onChange={(e) => {
             if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)) {
               setMonth(e.target.value)
-              setDay(e.target.value + '-01')
             }
           }}
         />
@@ -97,10 +100,7 @@ export function Calendar({
                 style={i === 0 ? { gridColumnStart: weekday + 1 } : undefined}
                 aria-label={date + ' ' + (busy ? t.occupied : t.free)}
                 aria-pressed={date === day}
-                onClick={() => {
-                  setDay(date)
-                  select(date)
-                }}
+                onClick={() => select(date)}
               >
                 {Number(date.slice(-2))}
                 {busy && <i aria-hidden="true" />}
@@ -109,7 +109,12 @@ export function Calendar({
           })}
         </div>
       )}
-      {current?.slots && (
+      {current?.slots && day && !day.startsWith(visibleMonth) && (
+        <p className="book-day-summary" role="status">
+          {t.browsing} {day}
+        </p>
+      )}
+      {current?.slots && day.startsWith(visibleMonth) && (
         <div className="book-day-summary" aria-live="polite">
           <strong>{day}</strong>
           {onDate(day).length ? (

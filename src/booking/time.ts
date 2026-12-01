@@ -33,3 +33,18 @@ export function describe(from: string, to: string, locale: string) {
   })
   return fmt.formatRange(new Date(from), new Date(to))
 }
+
+/** datetime-local uses civil time, even when the device is outside Taipei. */
+export function taipeiInput(instant: number) {
+  return new Date(instant + 8 * 3600000).toISOString().slice(0, 16)
+}
+export function initialWindow(existing?: { startsAt: string; endsAt: string }) {
+  const hour = 3600000
+  const next = (Math.floor(Date.now() / hour) + 1) * hour
+  return existing
+    ? {
+        start: taipeiInput(Date.parse(existing.startsAt)),
+        end: taipeiInput(Date.parse(existing.endsAt)),
+      }
+    : { start: taipeiInput(next), end: taipeiInput(next + hour) }
+}

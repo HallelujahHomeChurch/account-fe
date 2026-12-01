@@ -1,11 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Messages } from '../i18n/messages'
 import { accountOrigin, legalReviewUrl } from '../lib/booking-destination'
 import { bookingFeedback, matchesError } from './feedback'
 import { Calendar } from './Calendar'
 import { EmailCheck } from './EmailCheck'
 import { mask, type BookingLabels } from './messages'
-import { describe, iso, taipeiDate } from './time'
+import { describe, initialWindow, iso, taipeiInput } from './time'
 import {
   BookingClient,
   BookingError,
@@ -43,9 +43,24 @@ export function ReservationForm({
   success,
   close,
 }: Props) {
-  const today = taipeiDate()
-  const [start, setStart] = useState(today + 'T09:00')
-  const [end, setEnd] = useState(today + 'T10:00')
+  const [initial] = useState(() => initialWindow(changing))
+  const [start, setStart] = useState(initial.start)
+  const [end, setEnd] = useState(initial.end)
+  const [visibleMonth, setMonth] = useState(initial.start.slice(0, 7))
+  type Field = 'start' | 'end' | 'purpose'
+  const form = useRef<HTMLFormElement>(null)
+  const [attempted, setAttempted] = useState(false)
+  const [focusRequest, focusField] = useState<{ field: Field } | null>(null)
+  const [slotError, setSlotError] = useState('')
+  useEffect(() => {
+    if (focusRequest) {
+      const input = form.current?.elements.namedItem(focusRequest.field)
+      if (input instanceof HTMLInputElement) {
+        input.focus()
+        input.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+      }
+    }
+  }, [focusRequest])
   const [purpose, setPurpose] = useState('')
   const [review, setReview] = useState<{ draft: Draft; key: string } | null>(
     null,
@@ -69,6 +84,15 @@ export function ReservationForm({
     setError('')
   }
   const fail = (cause: unknown) => {
+    if (
+      matchesError(cause, 409, 'resource_time_conflict') ||
+      matchesError(cause, 409, 'reservation_start_elapsed')
+    ) {
+      forgetReview()
+      setSlotError(bookingFeedback(cause, t, text, text.conflict))
+      focusField({ field: 'start' })
+      return
+    }
     if (matchesError(cause, 428, 'booking_email_verification_required')) {
       if (changing && client.identity.kind === 'guest') setManageProof(null)
       else setProof(null)
@@ -89,25 +113,81 @@ export function ReservationForm({
     }
     setError(bookingFeedback(cause, t, text, text.requestFailed))
   }
+  const startMs = Date.parse(start + ':00+08:00')
+  const endMs = Date.parse(end + ':00+08:00')
+  // Compare the Taipei civil minutes displayed by the two datetime-local controls.
+  const originalWindow =
+    changing && start === initial.start && end === initial.end
+  const validate = () => ({
+    start: !Number.isFinite(startMs)
+      ? t.startRequired
+      : startMs <= Date.now()
+        ? t.elapsed
+        : originalWindow
+          ? t.changeWindow
+          : '',
+    end: !Number.isFinite(endMs)
+      ? t.endRequired
+      : endMs <= startMs
+        ? t.endOrder
+        : '',
+    purpose: !changing && !purpose.trim() ? t.purposeRequired : '',
+  })
+  function updateStart(value: string) {
+    setStart(value)
+    setSlotError('')
+    if (/^\d{4}-(0[1-9]|1[0-2])-/.test(value)) setMonth(value.slice(0, 7))
+  }
+  function selectDay(day: string) {
+    const newStart = day + 'T' + (start.slice(11) || '09:00')
+    const duration = endMs > startMs ? endMs - startMs : 3600000
+    updateStart(newStart)
+    setEnd(taipeiInput(Date.parse(iso(newStart)) + duration))
+  }
+  function fieldProps(field: Field) {
+    const invalid = !!fieldError(field)
+    return {
+      id: 'booking-' + field,
+      name: field,
+      required: true,
+      'aria-invalid': invalid,
+      'aria-describedby': invalid ? 'booking-' + field + '-error' : undefined,
+    }
+  }
+  function fieldError(field: Field) {
+    return (
+      (attempted && validate()[field]) || (field === 'start' && slotError) || ''
+    )
+  }
+  function errorHint(field: Field) {
+    const message = fieldError(field)
+    return (
+      message && (
+        <p
+          className="book-field-error"
+          role={field === 'start' && slotError ? 'alert' : undefined}
+          id={'booking-' + field + '-error'}
+        >
+          {message}
+        </p>
+      )
+    )
+  }
   async function preview(e: FormEvent) {
     e.preventDefault()
     if (pending) return
-    let from: string, to: string
-    try {
-      from = iso(start)
+    setAttempted(true)
+    const errors = validate()
+    const first = (['start', 'end', 'purpose'] as const).find(
+      (field) => errors[field],
+    )
+    if (first) {
+      focusField({ field: first })
+      return
+    }
+    setSlotError('')
+    const from = iso(start),
       to = iso(end)
-    } catch {
-      setError(t.invalid)
-      return
-    }
-    if (
-      Date.parse(from) <= Date.now() ||
-      to <= from ||
-      (!changing && !purpose.trim())
-    ) {
-      setError(t.invalid)
-      return
-    }
     if (!resource.approvalMode) {
       setError(t.unknown)
       return
@@ -125,7 +205,8 @@ export function ReservationForm({
             Date.parse(s.endsAt) > Date.parse(from),
         )
       ) {
-        setError(text.conflict)
+        setSlotError(t.busySlot)
+        focusField({ field: 'start' })
         return
       }
       const address = availability.maskedEmail || recipient
@@ -178,20 +259,8 @@ export function ReservationForm({
       setPending(false)
     }
   }
-  return (
-    <section className="book-detail">
-      <button className="book-back" onClick={close}>
-        ← {t.close}
-      </button>
-      <h2>{resource.name}</h2>
-      <p>
-        {resource.approvalMode === 'manual'
-          ? text.reviewPolicy
-          : resource.approvalMode === 'automatic'
-            ? text.instantPolicy
-            : t.unknown}
-      </p>
-      {changing && <p>{t.keep}</p>}
+  const feedback = (
+    <>
       {error && (
         <p className="book-error" role="alert">
           {error}
@@ -215,59 +284,82 @@ export function ReservationForm({
           {t.verifyEmail}
         </a>
       )}
+    </>
+  )
+  return (
+    <section className="book-detail">
+      <button className="book-back" onClick={close}>
+        ← {t.close}
+      </button>
+      <h1>{resource.name}</h1>
+      <p>
+        {resource.approvalMode === 'manual'
+          ? text.reviewPolicy
+          : resource.approvalMode === 'automatic'
+            ? text.instantPolicy
+            : t.unknown}
+      </p>
+      {changing && <p>{t.keep}</p>}
       {!review ? (
-        <div className="book-columns">
+        <fieldset disabled={pending} className="book-columns">
           <Calendar
             client={client}
             resource={resource}
             locale={locale}
             t={t}
             loadFailed={text.retry}
-            select={(day) => {
-              setStart(day + 'T' + start.slice(11))
-              setEnd(day + 'T' + end.slice(11))
-            }}
+            day={start.slice(0, 10)}
+            visibleMonth={visibleMonth}
+            setMonth={setMonth}
+            select={selectDay}
           />
-          <form onSubmit={preview} className="book-form">
-            <h3>{changing ? t.reschedule : text.requestTitle}</h3>
+          <form ref={form} noValidate onSubmit={preview} className="book-form">
+            <h2>{changing ? t.reschedule : text.requestTitle}</h2>
             <p>{t.timezone}</p>
-            <label>
+            <label htmlFor="booking-start">
               {text.start}
               <input
-                required
+                {...fieldProps('start')}
                 type="datetime-local"
                 value={start}
-                onChange={(e) => setStart(e.target.value)}
+                onChange={(e) => updateStart(e.target.value)}
               />
             </label>
-            <label>
+            {errorHint('start')}
+            <label htmlFor="booking-end">
               {text.end}
               <input
-                required
+                {...fieldProps('end')}
                 type="datetime-local"
                 value={end}
-                onChange={(e) => setEnd(e.target.value)}
+                onChange={(e) => {
+                  setEnd(e.target.value)
+                  setSlotError('')
+                }}
               />
             </label>
+            {errorHint('end')}
             {!changing && (
-              <label>
+              <label htmlFor="booking-purpose">
                 {text.purpose}
                 <input
-                  required
+                  {...fieldProps('purpose')}
                   maxLength={600}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
                 />
               </label>
             )}
+            {errorHint('purpose')}
+            {feedback}
             <button disabled={pending || !resource.approvalMode}>
               {t.review}
             </button>
           </form>
-        </div>
+        </fieldset>
       ) : (
         <div className="book-review">
-          <h3>{t.review}</h3>
+          <h2>{t.review}</h2>
           <p>
             {describe(review.draft.startsAt, review.draft.endsAt, locale)} ·{' '}
             {t.timezone}
@@ -309,6 +401,7 @@ export function ReservationForm({
             />
           )}
           {proof && <p role="status">{t.proof}</p>}
+          {feedback}
           <div className="book-actions">
             <button
               type="button"

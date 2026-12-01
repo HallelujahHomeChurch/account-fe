@@ -293,6 +293,15 @@ it('lets the owner submit an overlapping date change and shows the retained and 
   render(<Portal client={client} locale="en" initialHistory />)
   await user.click(await screen.findByRole('button', { name: b.en.reschedule }))
   expect(screen.getByText(b.en.keep)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(
+    screen.queryByRole('button', { name: b.en.confirm }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByLabelText(t.start)).toHaveFocus()
+  expect(screen.getByLabelText(t.start)).toHaveAccessibleDescription(
+    /different start or end/i,
+  )
+  expect(move).not.toHaveBeenCalled()
   changeTime(screen.getByLabelText(t.start), '2033-09-20T09:30')
   changeTime(screen.getByLabelText(t.end), '2033-09-20T10:30')
   await user.click(screen.getByRole('button', { name: b.en.review }))
@@ -515,3 +524,54 @@ it.each([
       ).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
   },
 )
+
+async function openBookingDetail() {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  await screen.findByLabelText(t.start)
+}
+
+it('keeps month browsing, an overnight draft, and the selection on return consistent', async () => {
+  await openBookingDetail()
+  const user = userEvent.setup()
+  changeTime(screen.getByLabelText(t.start), '2033-09-20T23:00')
+  changeTime(screen.getByLabelText(t.end), '2033-09-21T01:00')
+  expect(screen.getByLabelText(b.en.month)).toHaveValue('2033-09')
+  changeTime(screen.getByLabelText(b.en.month), '2033-10')
+  const date = await screen.findByRole('button', { name: /^2033-10-03 / })
+  expect(date).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T23:00')
+  await user.click(date)
+  expect(screen.getByLabelText(t.end)).toHaveValue('2033-10-04T01:00')
+  await user.type(screen.getByLabelText(t.purpose), 'Choir')
+  await user.click(screen.getByRole('button', { name: b.en.review }))
+  await user.click(await screen.findByRole('button', { name: b.en.back }))
+  expect(
+    await screen.findByRole('button', { name: /^2033-10-03 / }),
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
+it('opens with a future start and identifies the first invalid field with its correction', async () => {
+  await openBookingDetail()
+  const start = screen.getByLabelText(t.start) as HTMLInputElement
+  expect(Date.parse(start.value + ':00+08:00')).toBeGreaterThan(Date.now())
+  const end = screen.getByLabelText(t.end)
+  changeTime(start, from)
+  changeTime(end, from)
+  await userEvent.click(screen.getByRole('button', { name: b.en.review }))
+  expect(end).toHaveFocus()
+  expect(end).toHaveAttribute('aria-invalid', 'true')
+  expect(end).toHaveAccessibleDescription(/after the start/i)
+})
+
+it('identifies the church homepage and makes the selected resource the primary heading', async () => {
+  await openBookingDetail()
+  expect(
+    screen.getByRole('heading', { level: 1, name: resource.name }),
+  ).toBeVisible()
+  expect(
+    screen.getByRole('link', { name: /Hallelujah Home Church/ }),
+  ).toHaveAttribute('href', 'https://www-test.alive.org.tw/en')
+})

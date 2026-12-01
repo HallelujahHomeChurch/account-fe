@@ -31,6 +31,11 @@ export function accountOrigin(hostname = window.location.hostname) {
     : 'https://account' + suffix + '.alive.org.tw'
 }
 
+export function churchSiteOrigin(hostname = window.location.hostname) {
+  const suffix = tierSuffix(hostname)
+  return suffix === null ? undefined : 'https://www' + suffix + '.alive.org.tw'
+}
+
 export function bookingResourceKey(path: string) {
   return /^\/resources\/([A-Za-z0-9_-]{1,128})$/.exec(path)?.[1]
 }
