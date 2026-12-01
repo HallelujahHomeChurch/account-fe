@@ -674,3 +674,150 @@ it('explains a slot that elapsed before activation without changing the draft', 
     now.mockRestore()
   }
 })
+
+const eligibleVehicles: Resource[] = ['sedan', 'van', 'minibus'].map((key) => ({
+  id: key,
+  key,
+  name: key,
+  kind: 'vehicle',
+  approvalMode: 'manual',
+  requiresEmailVerification: true,
+}))
+const pickup = '2033-09-20T23:30',
+  dropoff = '2033-09-21T01:15'
+const overnightStart = '2033-09-20T15:30:00.000Z',
+  overnightEnd = '2033-09-20T17:15:00.000Z'
+
+it.each(['guest', 'liff'] as const)(
+  'searches only eligible vehicles on the %s transport, confirms the entire overnight window and preserves OTP',
+  async (kind) => {
+    const lookups: string[] = []
+    const http = vi.fn<typeof fetch>(async (url, options) => {
+      const path = String(url),
+        body = options?.body ? JSON.parse(String(options.body)) : undefined
+      if (kind === 'liff') {
+        expect(path).toMatch(/^\/api\/line\/booking\/vehicle\/liff\//)
+        expect(new Headers(options?.headers).get('X-HHC-Booking-Context')).toBe(
+          'fixture',
+        )
+      } else expect(path).toMatch(/^\/api\/operations\/booking\//)
+      if (path.endsWith('/resources')) {
+        const resources = [...eligibleVehicles, { ...resource, kind: 'venue' }]
+        return Response.json(
+          kind === 'liff'
+            ? { resources, maskedEmail: 'x•••@example.test' }
+            : resources,
+        )
+      }
+      if (!path.includes('/availability')) throw Error('unexpected request')
+      const key = body?.resourceKey ?? path.split('/').at(-2)
+      const from =
+        body?.from ??
+        new URL(path, 'https://example.test').searchParams.get('from')
+      const to =
+        body?.to ?? new URL(path, 'https://example.test').searchParams.get('to')
+      if (from === overnightStart && to === overnightEnd) lookups.push(key)
+      if (key === 'minibus') return Response.json({}, { status: 503 })
+      return Response.json({
+        busyIntervals:
+          key === 'van'
+            ? [
+                {
+                  startsAt: '2033-09-20T16:00:00Z',
+                  endsAt: '2033-09-20T16:01:00Z',
+                },
+              ]
+            : [
+                { startsAt: '2033-09-20T14:00:00Z', endsAt: overnightStart },
+                { startsAt: overnightEnd, endsAt: '2033-09-20T18:00:00Z' },
+              ],
+      })
+    })
+    const client = new BookingClient(
+      kind === 'liff'
+        ? {
+            kind,
+            profile: 'vehicle',
+            context: 'fixture',
+            token: () => 'fixture',
+          }
+        : { kind },
+      http,
+    )
+    render(<Portal client={client} locale="en" />)
+    changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+    changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
+    fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+    expect(await screen.findByText(b.en.fleetIncomplete)).toBeVisible()
+    expect(lookups.sort()).toEqual(['minibus', 'sedan', 'van'])
+    expect(screen.queryByText('van')).toBeNull()
+    expect(screen.queryByText('minibus')).toBeNull()
+    expect(screen.queryByText(resource.name)).toBeNull()
+    expect(screen.queryByText(b.en.fleetEmpty)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /sedan/ }))
+    expect(screen.getByLabelText(b.en.pickup)).toHaveValue(pickup)
+    expect(screen.getByLabelText(b.en.dropoff)).toHaveValue(dropoff)
+    const purpose = screen.getByLabelText(t.purpose)
+    const exact = '祈'.repeat(300) + '🚐'.repeat(300)
+    fireEvent.change(purpose, { target: { value: exact + '🚐' } })
+    fireEvent.click(screen.getByRole('button', { name: b.en.review }))
+    expect(await screen.findByText(b.en.purposeLimit)).toBeVisible()
+    expect(purpose).toHaveFocus()
+    expect(purpose).toHaveValue(exact + '🚐')
+    expect(screen.queryByText(b.en.send)).toBeNull()
+    fireEvent.change(purpose, { target: { value: exact } })
+    expect(screen.queryByText(b.en.purposeLimit)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: b.en.review }))
+    expect(await screen.findByText(b.en.send)).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: b.en.requestApproval }),
+    ).toBeDisabled()
+    expect(screen.getByText(exact)).toBeVisible()
+    expect(lookups.filter((key) => key === 'sedan')).toHaveLength(2)
+  },
+)
+
+it('cancels stale fleet searches before checking additional vehicles and distinguishes a complete empty result', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: Array.from({ length: 8 }, (_, i) => ({
+      ...eligibleVehicles[0],
+      key: 'car-' + i,
+      name: 'Car ' + i,
+    })),
+  })
+  const deferred: Array<() => void> = []
+  const availability = vi.spyOn(client, 'availability').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        deferred.push(() => resolve({ busyIntervals: [] }))
+      }),
+  )
+  render(<Portal client={client} locale="en" />)
+  changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+  changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
+  fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+  await waitFor(() => expect(availability).toHaveBeenCalledTimes(4))
+  changeTime(screen.getByLabelText(b.en.dropoff), '2033-09-21T02:30')
+  expect(availability.mock.calls.every((call) => call[3]?.aborted)).toBe(true)
+  availability.mockResolvedValue({
+    busyIntervals: [{ startsAt: overnightStart, endsAt: overnightEnd }],
+  })
+  fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+  expect(await screen.findByText(b.en.fleetEmpty)).toBeVisible()
+  deferred.forEach((resolve) => resolve())
+  await waitFor(() => expect(availability).toHaveBeenCalledTimes(12))
+  expect(screen.queryByText('Car 0')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: b.en.browseAll }))
+  expect(screen.getByText('Car 0')).toBeVisible()
+})
+
+it('shows no fleet search with only a venue in the caller catalog', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, kind: 'venue' }],
+  })
+  render(<Portal client={client} locale="en" />)
+  expect(await screen.findByText(resource.name)).toBeVisible()
+  expect(screen.queryByText(b.en.fleetSearch)).toBeNull()
+})

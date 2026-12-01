@@ -6,7 +6,15 @@ import { useMonthAvailability } from './useMonthAvailability'
 import { Calendar } from './Calendar'
 import { EmailCheck } from './EmailCheck'
 import { mask, type BookingLabels } from './messages'
-import { describe, initialWindow, iso, taipeiInput } from './time'
+import {
+  describe,
+  initialWindow,
+  iso,
+  overlaps,
+  taipeiInput,
+  windowErrors,
+  type LocalWindow,
+} from './time'
 import {
   BookingClient,
   BookingError,
@@ -23,6 +31,7 @@ interface Props {
   t: BookingLabels
   text: Messages['resources']
   maskedEmail?: string
+  selectedWindow?: LocalWindow
   changing?: Reservation
   manageProof?: string
   setManageProof: (proof: Proof | null) => void
@@ -38,13 +47,14 @@ export function ReservationForm({
   text,
   maskedEmail,
   changing,
+  selectedWindow,
   manageProof,
   setManageProof,
   refreshed,
   success,
   close,
 }: Props) {
-  const [initial] = useState(() => initialWindow(changing))
+  const [initial] = useState(() => selectedWindow || initialWindow(changing))
   const [start, setStart] = useState(initial.start)
   const [end, setEnd] = useState(initial.end)
   const [visibleMonth, setMonth] = useState(initial.start.slice(0, 7))
@@ -128,28 +138,27 @@ export function ReservationForm({
   const knownOverlap =
     !changing &&
     endMs > startMs &&
-    availability.current?.slots?.some(
-      (slot) =>
-        Date.parse(slot.startsAt) < endMs && Date.parse(slot.endsAt) > startMs,
-    )
+    availability.current?.slots?.some((slot) => overlaps(slot, startMs, endMs))
   // Compare the Taipei civil minutes displayed by the two datetime-local controls.
   const originalWindow =
     changing && start === initial.start && end === initial.end
-  const validate = () => ({
-    start: !Number.isFinite(startMs)
-      ? t.startRequired
-      : startMs <= Date.now()
-        ? t.elapsed
-        : originalWindow
-          ? t.changeWindow
-          : '',
-    end: !Number.isFinite(endMs)
-      ? t.endRequired
-      : endMs <= startMs
-        ? t.endOrder
-        : '',
-    purpose: !changing && !purpose.trim() ? t.purposeRequired : '',
-  })
+  const trimmedPurpose = purpose.trim()
+  const purposeLength = Array.from(trimmedPurpose).length
+  const purposeLimit = 600
+  const validate = () => {
+    const errors = windowErrors({ start, end }, t)
+    return {
+      ...errors,
+      start: errors.start || (originalWindow ? t.changeWindow : ''),
+      purpose: changing
+        ? ''
+        : !trimmedPurpose
+          ? t.purposeRequired
+          : purposeLength > purposeLimit
+            ? t.purposeLimit
+            : '',
+    }
+  }
   function updateStart(value: string) {
     setStart(value)
     setSlotError('')
@@ -168,7 +177,13 @@ export function ReservationForm({
       name: field,
       required: true,
       'aria-invalid': invalid,
-      'aria-describedby': invalid ? 'booking-' + field + '-error' : undefined,
+      'aria-describedby':
+        [
+          field === 'purpose' && 'booking-purpose-count',
+          invalid && 'booking-' + field + '-error',
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
     }
   }
   function fieldError(field: Field) {
@@ -218,10 +233,8 @@ export function ReservationForm({
       const availability = await client.availability(resource, from, to)
       if (
         !changing &&
-        (availability.busyIntervals || []).some(
-          (s) =>
-            Date.parse(s.startsAt) < Date.parse(to) &&
-            Date.parse(s.endsAt) > Date.parse(from),
+        (availability.busyIntervals || []).some((s) =>
+          overlaps(s, startMs, endMs),
         )
       ) {
         refreshAvailability((x) => x + 1)
@@ -241,7 +254,7 @@ export function ReservationForm({
       }
       setReview({
         draft: {
-          purpose: purpose.trim(),
+          purpose: trimmedPurpose,
           startsAt: from,
           endsAt: to,
           expectedApprovalMode: resource.approvalMode,
@@ -314,7 +327,7 @@ export function ReservationForm({
       <h1>{resource.name}</h1>
       <p>
         {resource.approvalMode === 'manual'
-          ? text.reviewPolicy
+          ? t.pendingPolicy
           : resource.approvalMode === 'automatic'
             ? text.instantPolicy
             : t.unknown}
@@ -372,11 +385,15 @@ export function ReservationForm({
                 {text.purpose}
                 <input
                   {...fieldProps('purpose')}
-                  maxLength={600}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
                 />
               </label>
+            )}
+            {!changing && (
+              <small id="booking-purpose-count">
+                {purposeLength} / {purposeLimit}
+              </small>
             )}
             {errorHint('purpose')}
             {feedback}

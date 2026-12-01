@@ -18,7 +18,8 @@ import {
   type Reservation,
   type Resource,
 } from './transport'
-import { describe } from './time'
+import { describe, type LocalWindow } from './time'
+import { ResourceList } from './ResourceList'
 
 interface Props {
   client: BookingClient
@@ -48,6 +49,7 @@ export function Portal({
   const [listError, setListError] = useState('')
   const [needsLegal, setNeedsLegal] = useState(false)
   const [revision, refresh] = useState(0)
+  const [selectedWindow, setSelectedWindow] = useState<LocalWindow>()
   const [receipt, setReceipt] = useState('')
   const [proof, setProof] = useState<Proof | null>(null)
   const [guestEmail, setGuestEmail] = useState('')
@@ -147,7 +149,12 @@ export function Portal({
       })
     return () => ctl.abort()
   }, [page, guest, proof, client, cursor, revision, t, text])
-  const navigate = (p: typeof page, key = '') => {
+  const navigate = (
+    p: typeof page,
+    key = '',
+    windowSelection?: LocalWindow,
+  ) => {
+    setSelectedWindow(windowSelection)
     change(undefined)
     cancel(null)
     setPage(p)
@@ -175,6 +182,7 @@ export function Portal({
         change(undefined)
         cancel(null)
         setReceipt('')
+        setSelectedWindow(undefined)
         select(key || '')
         setPage(
           location.pathname === '/reservations'
@@ -352,25 +360,13 @@ export function Portal({
             <p role="status">{text.loading}</p>
           ) : (
             data && (
-              <div className="book-grid">
-                {data.resources.length === 0 && <p>{text.noResources}</p>}
-                {data.resources.map((r) => (
-                  <button
-                    key={r.key}
-                    className="book-resource"
-                    onClick={() => navigate('detail', r.key)}
-                  >
-                    <strong>{r.name}</strong>
-                    <span>
-                      {r.approvalMode === 'automatic'
-                        ? text.instantPolicy
-                        : r.approvalMode === 'manual'
-                          ? text.reviewPolicy
-                          : t.unknown}
-                    </span>
-                  </button>
-                ))}
-              </div>
+              <ResourceList
+                client={client}
+                resources={data.resources}
+                t={t}
+                text={text}
+                open={(r, selected) => navigate('detail', r.key, selected)}
+              />
             )
           ))}
         {page === 'detail' && res && (
@@ -379,6 +375,7 @@ export function Portal({
             client={client}
             resource={res}
             changing={changing}
+            selectedWindow={selectedWindow}
             manageProof={proof?.proof}
             setManageProof={setProof}
             locale={locale}
@@ -440,6 +437,7 @@ export function Portal({
                       {describe(r.startsAt, r.endsAt, locale)} · {t.timezone}
                     </p>
                     <p>{text.statuses[r.status]}</p>
+                    {r.status === 'requested' && <p>{t.pendingPolicy}</p>}
                     {r.pendingReschedule && (
                       <p>
                         {t.changePending} ·{' '}

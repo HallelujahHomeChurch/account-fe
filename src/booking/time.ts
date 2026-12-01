@@ -1,3 +1,6 @@
+import type { BookingLabels } from './messages'
+import type { Times } from './transport'
+
 // The product calendar is explicitly displayed in Taipei civil time, independent of device timezone.
 const taipei = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Taipei',
@@ -47,4 +50,29 @@ export function initialWindow(existing?: { startsAt: string; endsAt: string }) {
         end: taipeiInput(Date.parse(existing.endsAt)),
       }
     : { start: taipeiInput(next), end: taipeiInput(next + hour) }
+}
+
+export type LocalWindow = ReturnType<typeof initialWindow>
+
+export function windowErrors({ start, end }: LocalWindow, t: BookingLabels) {
+  const from = Date.parse(start + ':00+08:00')
+  const to = Date.parse(end + ':00+08:00')
+  return {
+    start: !Number.isFinite(from)
+      ? t.startRequired
+      : from <= Date.now()
+        ? t.elapsed
+        : '',
+    end: !Number.isFinite(to)
+      ? t.endRequired
+      : to <= from
+        ? t.endOrder
+        : to - from > 366 * 86400000
+          ? t.windowLimit
+          : '',
+  }
+}
+
+export function overlaps(slot: Times, from: number, to: number) {
+  return Date.parse(slot.startsAt) < to && Date.parse(slot.endsAt) > from
 }

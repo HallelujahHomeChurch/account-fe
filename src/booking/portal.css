@@ -302,3 +302,25 @@ input[aria-invalid='true'] {
   font-size: 0.85rem;
   color: var(--hhc-text-muted);
 }
+
+.book-fleet {
+  margin-block-end: 1.25rem;
+}
+.book-fleet-fields {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.book-fleet-fields input {
+  margin-top: 0.35rem;
+}
+
+.book-review p,
+.book-resource strong {
+  overflow-wrap: anywhere;
+}
+#booking-purpose-count {
+  color: var(--hhc-text-muted);
+  font-variant-numeric: tabular-nums;
+  justify-self: end;
+}
