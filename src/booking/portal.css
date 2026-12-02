@@ -22,16 +22,16 @@ a {
   color: var(--book-accent);
   text-underline-offset: 0.2em;
 }
-button,
+:where(main, .book-bar) button,
 input {
   font: inherit;
 }
-button,
+:where(main, .book-bar) button,
 .book-bar a,
 input {
   min-height: 44px;
 }
-button {
+:where(main, .book-bar) button {
   border: 1px solid transparent;
   border-radius: 0.45rem;
   padding: 0.5rem 1rem;

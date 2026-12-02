@@ -2,7 +2,7 @@ import type { Locale } from '../i18n/locales'
 
 export const bookingMessages = {
   'zh-Hant': {
-    name: '資源預約',
+    name: '場地與車輛預約',
     calendar: '預約月曆',
     daily: '當日時段',
     date: '預約日期',
@@ -18,7 +18,7 @@ export const bookingMessages = {
     requestMove: '送出改期申請',
     fleetTitle: '依時段找車',
     fleetSearch: '查詢可用車輛',
-    browseAll: '瀏覽全部資源',
+    browseAll: '瀏覽全部',
     fleetMatches: '此時段可用的車輛',
     fleetEmpty: '此時段沒有可借的車輛。',
     fleetIncomplete: '部分車輛的時段未能確認，請重新查詢。',
@@ -55,7 +55,7 @@ export const bookingMessages = {
     endOrder: '結束時間必須晚於開始時間。',
     purposeRequired: '請填寫借用用途。',
     invalid: '請選擇有效的未來時段並填妥必要資訊。',
-    quota: '已達這項資源的未來預約上限，請至「我的申請」查看可取消的預約。',
+    quota: '已達此項目的預約上限，請至「我的申請」查看可取消的預約。',
     link: '綁定教會帳號',
     lineFailed: '無法驗證這個 LINE 預約入口，請回原群組由本人重新開啟。',
     returnAfterBinding: '請在新視窗完成綁定，回到此頁按「重試」。',
@@ -71,7 +71,7 @@ export const bookingMessages = {
     email: 'Email',
   },
   'zh-Hans': {
-    name: '资源预约',
+    name: '场地与车辆预约',
     calendar: '预约月历',
     daily: '当日时段',
     date: '预约日期',
@@ -87,7 +87,7 @@ export const bookingMessages = {
     requestMove: '提交改期申请',
     fleetTitle: '按时段找车',
     fleetSearch: '查询可用车辆',
-    browseAll: '浏览全部资源',
+    browseAll: '浏览全部',
     fleetMatches: '此时段可用的车辆',
     fleetEmpty: '此时段没有可借的车辆。',
     fleetIncomplete: '部分车辆的时段未能确认，请重新查询。',
@@ -124,7 +124,7 @@ export const bookingMessages = {
     endOrder: '结束时间必须晚于开始时间。',
     purposeRequired: '请填写借用用途。',
     invalid: '请选择有效的未来时段并填写必要信息。',
-    quota: '已达到这项资源的未来预约上限，请到“我的申请”查看可取消的预约。',
+    quota: '已达到此项目的预约上限，请到“我的申请”查看可取消的预约。',
     link: '绑定教会账号',
     lineFailed: '无法验证此 LINE 预约入口，请回原群组由本人重新打开。',
     returnAfterBinding: '请在新窗口完成绑定，回到此页按“重试”。',
@@ -140,7 +140,7 @@ export const bookingMessages = {
     email: 'Email',
   },
   en: {
-    name: 'Resource booking',
+    name: 'Room and vehicle booking',
     calendar: 'Booking calendar',
     daily: 'Daily availability',
     date: 'Booking date',
@@ -156,7 +156,7 @@ export const bookingMessages = {
     requestMove: 'Request time change',
     fleetTitle: 'Find a vehicle by time',
     fleetSearch: 'Check available vehicles',
-    browseAll: 'Browse all resources',
+    browseAll: 'Browse all',
     fleetMatches: 'Vehicles available for this time',
     fleetEmpty: 'No vehicles are available for the full time selected.',
     fleetIncomplete:
@@ -197,7 +197,7 @@ export const bookingMessages = {
     purposeRequired: 'Enter the purpose of your booking.',
     invalid: 'Choose a valid future time and complete the required fields.',
     quota:
-      'You have reached the limit for this resource. Check My requests for bookings you can cancel.',
+      'You have reached the booking limit for this item. Check My requests for bookings you can cancel.',
     link: 'Link church account',
     lineFailed: 'Open a new booking link from your original LINE group.',
     returnAfterBinding:
@@ -231,7 +231,7 @@ export const bookingMessages = {
     requestMove: '日時変更を申請',
     fleetTitle: '日時から車両を探す',
     fleetSearch: '空き車両を検索',
-    browseAll: 'すべての予約対象を見る',
+    browseAll: 'すべて見る',
     fleetMatches: 'この日時に利用できる車両',
     fleetEmpty: '指定した時間帯を通して利用できる車両はありません。',
     fleetIncomplete:
@@ -305,7 +305,7 @@ export const bookingMessages = {
     requestMove: '시간 변경 요청',
     fleetTitle: '시간으로 차량 찾기',
     fleetSearch: '이용 가능한 차량 검색',
-    browseAll: '전체 예약 대상 보기',
+    browseAll: '전체 보기',
     fleetMatches: '선택한 시간에 이용 가능한 차량',
     fleetEmpty: '선택한 시간 전체에 이용 가능한 차량이 없습니다.',
     fleetIncomplete:
