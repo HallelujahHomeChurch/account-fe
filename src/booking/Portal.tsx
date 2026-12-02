@@ -211,6 +211,14 @@ export function Portal({
     )
     renewed()
   }
+  function renewGuestProof(error: unknown) {
+    if (!guest || !matchesError(error, 428, 'booking_email_verification_required')) return false
+    setProof(null)
+    setRows(null)
+    setNames({})
+    setActionError(t.expired)
+    return true
+  }
   async function cancelNow() {
     if (!cancelling || busy) return
     setBusy(true)
@@ -221,17 +229,10 @@ export function Portal({
       setReceipt(text.cancelled)
       renewed()
     } catch (err) {
-      if (
-        guest &&
-        matchesError(err, 428, 'booking_email_verification_required')
-      ) {
-        setProof(null)
-        setRows(null)
-        setNames({})
-      } else if (
+      if (!renewGuestProof(err) && (
         err instanceof BookingError &&
         [403, 409, 412].includes(err.status)
-      ) {
+      )) {
         cancel(null)
         renewed()
       }
@@ -427,7 +428,7 @@ export function Portal({
                   </div>
                   {(r.resourceKind === 'vehicle' || resourceOf(r)?.kind === 'vehicle') && (
                     <VehicleReturn client={client} row={r} locale={locale} t={t}
-                      proof={proof?.proof} onReturned={renewed} retryMessage={text.requestFailed} />
+                      proof={proof?.proof} onProofError={renewGuestProof} onReturned={renewed} retryMessage={text.requestFailed} />
                   )}
                   {['requested', 'approved'].includes(r.status) &&
                     Date.parse(r.startsAt) > Date.now() && (

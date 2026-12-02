@@ -846,3 +846,28 @@ it('lets a driver finish a reported return once without an optional photo after 
   expect(submit).toHaveBeenCalledTimes(1)
   expect(submit).toHaveBeenCalledWith('trip',{condition:'issue',note:'Flat tire'},undefined)
 })
+
+it('renews an expired visitor proof before another vehicle return attempt', async () => {
+  const client = new BookingClient({kind:'guest'})
+  const row = {id:'trip', resourceName:'Test van',resourceKind:'vehicle' as const,status:'approved' as const,
+    startsAt:'2025-10-02T01:00:00Z',endsAt:'2025-10-02T03:00:00Z',version:1}
+  vi.spyOn(client,'resources').mockResolvedValue({resources:[]})
+  vi.spyOn(client,'history').mockResolvedValue({reservations:[row]})
+  vi.spyOn(client,'emailChallenge').mockResolvedValue({challengeId:'id', expiresAt:'2033-01-01T00:00:00Z'})
+  const verify = vi.spyOn(client,'verify')
+  const submit = vi.spyOn(client,'returnVehicle').mockRejectedValueOnce(new BookingError(428,'booking_email_verification_required')).mockResolvedValue(row)
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  for (const proof of ['first','renewed']) {
+    verify.mockResolvedValueOnce({proof,expiresAt:'2033-01-01T00:00:00Z'})
+    await user.type(await screen.findByLabelText(b.en.email),'driver@example.test')
+    expect(screen.queryByText(row.resourceName)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button',{name:b.en.send}))
+    await user.type(await screen.findByLabelText(b.en.code),'123456')
+    await user.click(screen.getByRole('button',{name:b.en.check}))
+    await user.click(await screen.findByRole('button',{name:b.en.returnVehicle}))
+    await user.click(screen.getByLabelText(b.en.normal))
+    await user.click(screen.getByRole('button',{name:b.en.confirmReturn}))
+  }
+  expect(submit.mock.calls.map(call=>call[2])).toEqual(['first','renewed'])
+})

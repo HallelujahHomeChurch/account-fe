@@ -13,6 +13,7 @@ interface Props {
   t: BookingLabels
   locale: string
   proof?: string
+  onProofError: (error: unknown) => boolean
   onReturned: () => void
   retryMessage: string
 }
@@ -23,6 +24,7 @@ export function VehicleReturn({
   t,
   locale,
   proof,
+  onProofError,
   onReturned,
   retryMessage,
 }: Props) {
@@ -73,7 +75,8 @@ export function VehicleReturn({
             .photoId
           setPhotoId(attachment)
           setUploadFailed(false)
-        } catch {
+        } catch (error) {
+          if (onProofError(error)) return
           setUploadFailed(true)
           setError(t.uploadFailed)
           return
@@ -89,8 +92,8 @@ export function VehicleReturn({
         proof,
       )
       onReturned()
-    } catch {
-      setError(retryMessage)
+    } catch (error) {
+      if (!onProofError(error)) setError(retryMessage)
     } finally {
       running.current = false
       setBusy(false)
@@ -106,7 +109,7 @@ export function VehicleReturn({
       const blob = await client.getReturnPhoto(row.id, proof, controller.signal)
       if (!controller.signal.aborted) setPhotoUrl(URL.createObjectURL(blob))
     } catch (err) {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted && !onProofError(err))
         setError(
           err instanceof BookingError && err.code === 'photo_scan_pending'
             ? t.photoPending
