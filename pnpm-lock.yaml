@@ -4,15 +4,15 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  react-aria@3.52.1:
-    hash: 3ab580d3e1cf325e22468f14b2df7bf69b75a27ca5692c4971d9375f4afd4cba
-    path: patches/react-aria@3.52.1.patch
-
 overrides:
   undici@7.29.0: 7.30.1
   brace-expansion@5.0.9: 5.0.12
   source-map-js: 1.2.2
+
+patchedDependencies:
+  react-aria@3.52.1:
+    hash: 3ab580d3e1cf325e22468f14b2df7bf69b75a27ca5692c4971d9375f4afd4cba
+    path: patches/react-aria@3.52.1.patch
 
 importers:
 
@@ -22,14 +22,14 @@ importers:
         specifier: 1.0.72
         version: 1.0.72
       '@hallelujahhomechurch/operations-client':
-        specifier: 1.0.35
-        version: 1.0.35
+        specifier: 1.1.50
+        version: 1.1.50
       '@hallelujahhomechurch/preferences':
         specifier: 1.0.47
         version: 1.0.47
       '@hallelujahhomechurch/ui':
-        specifier: 1.0.55
-        version: 1.0.55(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 1.1.50
+        version: 1.1.50(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@sentry/react':
         specifier: 10.69.0
         version: 10.69.0(react@19.2.7)
@@ -250,20 +250,20 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@hallelujahhomechurch/account-client@1.0.35':
-    resolution: {integrity: sha512-s6bbY8n2t/hByYSUYwI+HKrine0lxacHnHurgMWnu8v/cuEYZT90blMblllogP5zRTs1QH95a5W9j6k/CTHg9w==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.0.35/4761ddbd3eaa2fe48c12a3268fa386f0e048ef73}
-
   '@hallelujahhomechurch/account-client@1.0.72':
     resolution: {integrity: sha512-Jys2sNATRumanrIOuYK8ILL3pEX1qn+qocTMnXv3/ArA3sHNueppDPT+BGNkAkQZk7NBRA6pOJ9tzTVXwrspMg==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.0.72/70d8338d0a35704360a1b85bdd7a80432b5540cd}
 
-  '@hallelujahhomechurch/operations-client@1.0.35':
-    resolution: {integrity: sha512-Xb8262ecWdzcgcJKXHFYgyGR3fN0ICtS54VzeS3xUUOek5E9TwA4PDWGkclzT2INTbwQ3Hea9adOYBGM8aLRyA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.0.35/e88f93bc725c86f5856ecfbcb220ab252a2f85fb}
+  '@hallelujahhomechurch/account-client@1.1.50':
+    resolution: {integrity: sha512-dpSTlVCnkJCOLgo7omKsbg1BzPfAlBI30nbPLxeu1/H4n095Ue2WtzPHRHvQVpXRDwmPhB/X7HRXjh0qZTZyKQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.1.50/c8f0fc864b9f51c19ff31fd79d101022d0e22920}
+
+  '@hallelujahhomechurch/operations-client@1.1.50':
+    resolution: {integrity: sha512-78a405kJgrWgLUelWR3vaqF4uMPOKCe/iCiRr0Adz305Uao9cmbXrp2mwIyZMl0pXejdQhRxdittV74EEsxsbw==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.1.50/95dc29e7e63b080b234d9750812db9a2a2eedecd}
 
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
 
-  '@hallelujahhomechurch/ui@1.0.55':
-    resolution: {integrity: sha512-/S0AiAj9vUJJTPV4Qeg2XEJykJKoTPds3q2Tfuz062v8I4BhDSZg4fJupTJCKBG+F7eHS0Y1gM1tDjThrgctTw==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.0.55/6657feea9e625c5c06f7608473ae2c2d18218fa8}
+  '@hallelujahhomechurch/ui@1.1.50':
+    resolution: {integrity: sha512-Ai9JFGTmRUqvFVQYxgfQ/UO5a8vAqUKOuBlW5xjVIUbnXhkWeLJuiaIg3g/RC+1f3QMgZ3AgX1qmRyNiHQ/5YQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.50/358822190f4f4085c61b18bc0237844a27b3e097}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -961,6 +961,9 @@ packages:
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
+  hls.js@1.7.3:
+    resolution: {integrity: sha512-MsPlx6yVW4Qv4C7mEVou4/gk/5cN2dVxOTnrNjPSmyH2f0Ln+/UkG10Ax1PE6OvrmTVPKgQYozTtBaPOuCzq7A==}
+
   html-encoding-sniffer@6.0.0:
     resolution: {integrity: sha512-CV9TW3Y3f8/wT0BRFc1/KAVQ3TUHiXmaAb6VW9vtiMFf7SLoMd1PdAc4W3KFOFETBJUb90KatHqlsZMWV+R9Gg==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
@@ -1378,7 +1381,6 @@ packages:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
 
-
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
@@ -1686,7 +1688,6 @@ snapshots:
     dependencies:
       '@babel/types': 7.29.8
 
-
   '@babel/runtime@7.29.7': {}
 
   '@babel/template@7.29.7':
@@ -1758,20 +1759,21 @@ snapshots:
 
   '@exodus/bytes@1.15.1': {}
 
-  '@hallelujahhomechurch/account-client@1.0.35': {}
-
   '@hallelujahhomechurch/account-client@1.0.72': {}
 
-  '@hallelujahhomechurch/operations-client@1.0.35':
+  '@hallelujahhomechurch/account-client@1.1.50': {}
+
+  '@hallelujahhomechurch/operations-client@1.1.50':
     dependencies:
-      '@hallelujahhomechurch/account-client': 1.0.35
+      '@hallelujahhomechurch/account-client': 1.1.50
       openapi-fetch: 0.15.2
 
   '@hallelujahhomechurch/preferences@1.0.47': {}
 
-  '@hallelujahhomechurch/ui@1.0.55(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@hallelujahhomechurch/ui@1.1.50(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@internationalized/date': 3.12.4
+      hls.js: 1.7.3
       input-otp: 1.5.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       lucide-react: 1.47.0(react@19.2.7)
       react: 19.2.7
@@ -2316,6 +2318,8 @@ snapshots:
 
   graceful-fs@4.2.11: {}
 
+  hls.js@1.7.3: {}
+
   html-encoding-sniffer@6.0.0:
     dependencies:
       '@exodus/bytes': 1.15.1
@@ -2700,6 +2704,12 @@ snapshots:
 
   set-cookie-parser@2.7.2: {}
 
+  yallist@3.1.1: {}
+
+  yocto-queue@0.1.0: {}
+
+  source-map-js@1.2.2: {}
+
   std-env@4.3.0: {}
 
   strip-indent@3.0.0:
@@ -2823,9 +2833,3 @@ snapshots:
   xml-name-validator@5.0.0: {}
 
   xmlchars@2.2.0: {}
-
-  yallist@3.1.1: {}
-
-  yocto-queue@0.1.0: {}
-
-  source-map-js@1.2.2: {}
