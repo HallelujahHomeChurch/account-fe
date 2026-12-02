@@ -60,7 +60,7 @@ button.secondary,
 }
 .book-bar,
 .book-main,
-body > #root > main {
+:where(body > #root) > main {
   max-width: 72rem;
   margin: auto;
   padding: 1rem clamp(1rem, 4vw, 3rem);
@@ -324,3 +324,11 @@ input[aria-invalid='true'] {
   font-variant-numeric: tabular-nums;
   justify-self: end;
 }
+
+.book-return { min-width: 0; max-width: 100%; }
+.book-return fieldset { display: grid; gap: .65rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.book-return legend { font-weight: 650; margin-bottom: .4rem; }
+.book-return label:has(input[type="radio"]) { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.book-return input[type="radio"] { width: auto; min-height: 0; margin: 0; accent-color: var(--book-accent); }
+.book-return textarea, .book-return input[type="file"] { width: 100%; max-width: 100%; font: inherit; }
+.book-return img { max-width: 100%; max-height: 24rem; object-fit: contain; }

@@ -1,3 +1,7 @@
+import type {
+  components,
+  operations,
+} from '@hallelujahhomechurch/operations-client'
 import { occupiedBounds } from './time'
 import { accountOrigin } from '../lib/booking-destination'
 import type { BrowserAccountAuthRuntime } from '@hallelujahhomechurch/account-client'
@@ -11,10 +15,15 @@ export interface Resource {
   timezone?: string
   kind?: 'vehicle' | 'venue'
   approvalMode?: Mode
-  audience?: 'members' | 'designated' | 'everyone'
+  audience?: 'members' | 'church_members' | 'designated' | 'everyone'
   requiresEmailVerification?: boolean
 }
+export type VehicleReturnInput =
+  operations['returnMyVehicleReturn']['requestBody']['content']['application/json']
 export interface Reservation extends Times {
+  resourceKind?: Resource['kind']
+  resourceName?: string
+  vehicleReturn?: components['schemas']['VehicleReturn']
   id: string
   resourceId?: string
   resourceKey?: string
@@ -61,6 +70,8 @@ export interface Proof {
 }
 type RequestOptions = {
   body?: object
+  image?: Blob
+  readImage?: boolean
   proof?: string
   key?: string
   version?: number
@@ -82,7 +93,10 @@ export class BookingClient {
     options: RequestOptions = {},
   ): Promise<T> {
     const who = this.identity
-    const headers = new Headers({ Accept: 'application/json' })
+    const headers = new Headers({
+      Accept: options.readImage ? 'image/*' : 'application/json',
+    })
+    if (options.image) headers.set('Content-Type', options.image.type)
     if (options.body !== undefined)
       headers.set('Content-Type', 'application/json')
     if (who.kind === 'liff') {
@@ -114,7 +128,7 @@ export class BookingClient {
       headers.set('If-Match', '"' + options.version + '"')
     const send = () =>
       this.fetcher(url, {
-        method: options.body !== undefined ? 'POST' : 'GET',
+        method: options.body !== undefined || options.image ? 'POST' : 'GET',
         headers,
         cache: 'no-store',
         credentials: who.kind === 'member' ? 'same-origin' : 'omit',
@@ -122,7 +136,9 @@ export class BookingClient {
         redirect: 'error',
         signal: options.signal,
         body:
-          options.body === undefined ? undefined : JSON.stringify(options.body),
+          options.body === undefined
+            ? options.image
+            : JSON.stringify(options.body),
       })
     let response = await send()
     if (response.status === 401 && who.kind === 'member') {
@@ -147,7 +163,7 @@ export class BookingClient {
         String(body.error_code || body.error || 'request_failed'),
       )
     }
-    return response.json() as Promise<T>
+    return (options.readImage ? response.blob() : response.json()) as Promise<T>
   }
   private linePath(action: string) {
     if (this.identity.kind !== 'liff') throw new Error('LINE context required')
@@ -342,6 +358,36 @@ export class BookingClient {
             action,
           { body: newTime || {}, key, version: row.version, proof },
         )
+  }
+  private returnPath(id: string, action: 'return' | 'return-photo') {
+    if (this.identity.kind === 'liff')
+      throw new BookingError(403, 'personal_page_required')
+    return this.reservationBase() + '/' + encodeURIComponent(id) + '/' + action
+  }
+  uploadReturnPhoto(
+    id: string,
+    image: File,
+    proof?: string,
+  ): Promise<{ photoId: string }> {
+    return this.request(this.returnPath(id, 'return-photo'), { image, proof })
+  }
+  returnVehicle(
+    id: string,
+    body: VehicleReturnInput,
+    proof?: string,
+  ): Promise<Reservation> {
+    return this.request(this.returnPath(id, 'return'), { body, proof })
+  }
+  getReturnPhoto(
+    id: string,
+    proof?: string,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    return this.request(this.returnPath(id, 'return-photo'), {
+      readImage: true,
+      proof,
+      signal,
+    })
   }
   async bindingUrl() {
     const { bindingUrl } = await this.request<{ bindingUrl: string }>(

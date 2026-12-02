@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { DatePicker } from '@hallelujahhomechurch/ui'
 import type { useMonthAvailability } from './useMonthAvailability'
 import { dayShift, iso, occupiedBounds, monthDays, taipeiDate } from './time'
 import { clockRange, dayPlan, suggestedWindow } from './day-plan'
@@ -75,19 +76,19 @@ export function Calendar({
         <h2>{t.daily}</h2>
         <span>{t.timezone}</span>
       </div>
-      <label>
-        {t.date}
-        <input
-          type="date"
-          value={day}
-          min={taipeiDate()}
-          onChange={(e) => {
-            const date = e.target.value
-            if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date >= taipeiDate())
-              select(date)
-          }}
-        />
-      </label>
+      <DatePicker
+        label={t.date}
+        value={day}
+        minValue={taipeiDate()}
+        labels={{
+          calendar: t.calendar,
+          previous: t.previousMonth,
+          next: t.nextMonth,
+        }}
+        onChange={(date) => {
+          if (date && date >= taipeiDate()) select(date)
+        }}
+      />
       <details
         ref={monthDetails}
         onToggle={(e) => {

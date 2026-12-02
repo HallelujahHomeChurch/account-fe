@@ -161,3 +161,22 @@ it('accepts a positive interval within one millisecond, and rejects equal and re
     ).rejects.toMatchObject({ code: 'invalid_availability' })
   }
 })
+
+it('sends a private return image and records its attachment using the current visitor proof', async () => {
+  const file = new File(['image bytes'], 'vehicle.jpg', { type: 'image/jpeg' })
+  const http = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ photoId: 'photo' }))
+    .mockResolvedValueOnce(Response.json({ ...row, vehicleReturn: { condition: 'normal' } }))
+  const client = new BookingClient({ kind: 'guest' }, http)
+  const { photoId } = await client.uploadReturnPhoto(row.id, file, 'current-proof')
+  await client.returnVehicle(row.id, {condition: 'normal', photoId}, 'current-proof')
+  const [url, upload] = http.mock.calls[0]
+  expect(url).toBe('/api/operations/booking/reservations/reservation-1/return-photo')
+  expect(upload?.body).toBe(file)
+  expect(new Headers(upload?.headers).get('Content-Type')).toBe('image/jpeg')
+  for (const [, request] of http.mock.calls) {
+    expect(new Headers(request?.headers).get('X-HHC-Booking-Proof')).toBe('current-proof')
+    expect(request?.cache).toBe('no-store')
+  }
+  expect(JSON.parse(String(http.mock.calls[1][1]?.body))).toEqual({ condition: 'normal', photoId: 'photo' })
+})

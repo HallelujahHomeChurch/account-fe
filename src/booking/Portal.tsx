@@ -11,6 +11,7 @@ import {
 } from '../lib/booking-destination'
 import { bookingMessages, mask } from './messages'
 import { EmailCheck } from './EmailCheck'
+import { VehicleReturn } from './VehicleReturn'
 import { ReservationForm } from './ReservationForm'
 import {
   BookingClient,
@@ -246,7 +247,7 @@ export function Portal({
         s.key === r.resourceKey || (!!r.resourceId && s.id === r.resourceId),
     )
   const nameOf = (r: Reservation) =>
-    resourceOf(r)?.name ||
+    r.resourceName || resourceOf(r)?.name ||
     names[r.resourceKey || ''] ||
     r.resourceKey ||
     r.resourceId
@@ -424,6 +425,10 @@ export function Portal({
                       </p>
                     )}
                   </div>
+                  {(r.resourceKind === 'vehicle' || resourceOf(r)?.kind === 'vehicle') && (
+                    <VehicleReturn client={client} row={r} locale={locale} t={t}
+                      proof={proof?.proof} onReturned={renewed} retryMessage={text.requestFailed} />
+                  )}
                   {['requested', 'approved'].includes(r.status) &&
                     Date.parse(r.startsAt) > Date.now() && (
                       <div className="book-actions">

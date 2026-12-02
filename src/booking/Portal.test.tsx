@@ -627,7 +627,7 @@ it('shows no suggested time on failed reads or on a fully occupied day', async (
   expect(screen.getByRole('alert')).toHaveTextContent(
     'Unable to load available times',
   )
-  changeTime(screen.getByLabelText(b.en.date), '2033-09-20')
+  changeTime(screen.getByLabelText(t.start), '2033-09-20T09:00')
   expect(
     await screen.findByRole('button', { name: new RegExp(t.retry) }),
   ).toBeVisible()
@@ -820,4 +820,29 @@ it('shows no fleet search with only a venue in the caller catalog', async () => 
   render(<Portal client={client} locale="en" />)
   expect(await screen.findByText(resource.name)).toBeVisible()
   expect(screen.queryByText(b.en.fleetSearch)).toBeNull()
+})
+
+it('lets a driver finish a reported return once without an optional photo after an upload failure', async () => {
+  const user = userEvent.setup()
+  const client = new BookingClient({kind: 'member', subject: 'driver', runtime: createBrowserAccountAuthRuntime({ client: createAccountSessionClient({baseUrl: ''}) })})
+  const trip = {id: 'trip', resourceName: 'Gospel van', resourceKind: 'vehicle' as const, status: 'approved' as const,
+    startsAt: '2025-01-01T10:00:00Z', endsAt: '2025-01-01T12:00:00Z', version: 1}
+  const returned = {...trip, vehicleReturn: {condition: 'issue' as const, note:'Flat tire', returnedAt:'2025-01-01T11:00:00Z'}}
+  vi.spyOn(client,'resources').mockResolvedValue({resources: []})
+  vi.spyOn(client,'history').mockResolvedValueOnce({reservations:[trip]}).mockResolvedValue({reservations:[returned]})
+  vi.spyOn(client,'uploadReturnPhoto').mockRejectedValue(new Error('offline'))
+  const submit = vi.spyOn(client,'returnVehicle').mockResolvedValue(returned)
+  render(<Portal client={client} locale="en" initialHistory />)
+  await user.click(await screen.findByRole('button',{name:'Return vehicle'}))
+  expect(screen.getByRole('heading',{name:'Gospel van'})).toBeVisible()
+  await user.click(screen.getByLabelText('Report a problem'))
+  await user.type(screen.getByLabelText('Describe the problem'),'Flat tire')
+  await user.upload(screen.getByLabelText('Photo (optional)'),new File(['image'],'photo.png',{type:'image/png'}))
+  await user.click(screen.getByRole('button',{name:'Confirm return'}))
+  await screen.findByRole('button',{name:'Retry upload'})
+  expect(submit).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button',{name:'Return without photo'}))
+  expect(await screen.findByText(/Returned at/)).toBeVisible()
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(submit).toHaveBeenCalledWith('trip',{condition:'issue',note:'Flat tire'},undefined)
 })
