@@ -117,12 +117,12 @@ describe('App layout', () => {
     const first = render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     await screen.findByRole('navigation', { name: 'Account navigation' })
     await waitFor(() => expect(operationsApi.listMyResources).toHaveBeenCalledOnce())
-    expect(screen.queryByRole('link', { name: 'Resource requests' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Room and vehicle booking' })).not.toBeInTheDocument()
     first.unmount()
 
     operationsApi.listMyResources.mockResolvedValue([{ id: 'resource-1', key: 'main-hall', name: 'Main hall', timezone: 'Asia/Taipei' }])
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', '/resources')
+    expect(await screen.findByRole('link', { name: 'Room and vehicle booking' })).toHaveAttribute('href', '/resources')
   })
 
   it('shows unit management in desktop and mobile navigation only for active responsibilities', async () => {
@@ -150,10 +150,10 @@ describe('App layout', () => {
     const operationsApi = { listMyResources: vi.fn().mockRejectedValue(new Error('HTTP 500')) }
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     const alert = await screen.findByRole('alert')
-    expect(within(alert).getByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', '/resources')
+    expect(within(alert).getByRole('link', { name: 'Room and vehicle booking' })).toHaveAttribute('href', '/resources')
     expect(alert).not.toHaveTextContent('HTTP 500')
     await userEvent.click(within(alert).getByRole('link'))
-    expect(await screen.findByRole('link', { name: 'Resource requests' })).toHaveAttribute('href', 'https://booking-test.alive.org.tw/')
+    expect(await screen.findByRole('link', { name: 'Room and vehicle booking' })).toHaveAttribute('href', 'https://booking-test.alive.org.tw/')
   })
 
   it('consumes a social sign-in continuation after the authenticated profile return', async () => {

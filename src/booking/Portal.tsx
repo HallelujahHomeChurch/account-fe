@@ -2,14 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/locales'
 import { bookingFeedback, matchesError } from './feedback'
+import type { AccountSessionUser } from '@hallelujahhomechurch/account-client'
+import { BookingHeader } from './BookingHeader'
 import churchLogo from '../../public/assets/brand/logo.png?url'
 import {
   bookingResourceKey,
-  churchSiteOrigin,
   legalReviewUrl,
 } from '../lib/booking-destination'
 import { bookingMessages, mask } from './messages'
 import { EmailCheck } from './EmailCheck'
+import { VehicleReturn } from './VehicleReturn'
 import { ReservationForm } from './ReservationForm'
 import {
   BookingClient,
@@ -26,6 +28,7 @@ interface Props {
   locale: Locale
   initialResource?: string
   initialHistory?: boolean
+  user?: AccountSessionUser
   onSignIn?: () => Promise<void>
 }
 export function Portal({
@@ -34,6 +37,7 @@ export function Portal({
   initialResource,
   initialHistory,
   onSignIn,
+  user,
 }: Props) {
   const t = bookingMessages[locale],
     text = messages[locale].resources
@@ -207,6 +211,14 @@ export function Portal({
     )
     renewed()
   }
+  function renewGuestProof(error: unknown) {
+    if (!guest || !matchesError(error, 428, 'booking_email_verification_required')) return false
+    setProof(null)
+    setRows(null)
+    setNames({})
+    setActionError(t.expired)
+    return true
+  }
   async function cancelNow() {
     if (!cancelling || busy) return
     setBusy(true)
@@ -217,17 +229,10 @@ export function Portal({
       setReceipt(text.cancelled)
       renewed()
     } catch (err) {
-      if (
-        guest &&
-        matchesError(err, 428, 'booking_email_verification_required')
-      ) {
-        setProof(null)
-        setRows(null)
-        setNames({})
-      } else if (
+      if (!renewGuestProof(err) && (
         err instanceof BookingError &&
         [403, 409, 412].includes(err.status)
-      ) {
+      )) {
         cancel(null)
         renewed()
       }
@@ -243,61 +248,33 @@ export function Portal({
         s.key === r.resourceKey || (!!r.resourceId && s.id === r.resourceId),
     )
   const nameOf = (r: Reservation) =>
-    resourceOf(r)?.name ||
+    r.resourceName || resourceOf(r)?.name ||
     names[r.resourceKey || ''] ||
     r.resourceKey ||
     r.resourceId
-  const site = churchSiteOrigin()
-  const home = !isLine && site ? site + '/' + locale : undefined
   return (
     <>
-      <header className="book-header">
-        <div className="book-bar">
-          <a
-            className="book-brand"
-            href={home}
-            aria-label={
-              home
-                ? messages[locale].login.brandTitle +
-                  ' · ' +
-                  messages[locale].nav.churchSite
-                : undefined
-            }
-          >
-            <img src={churchLogo} alt="" width="40" height="40" />
-            <span>
+      {isLine ? (
+        <header className="book-header">
+          <div className="book-bar">
+            <span className="book-brand">
+              <img src={churchLogo} alt="" width="40" height="40" />
               <strong>{messages[locale].login.brandTitle}</strong>
-              {!isLine && locale !== 'en' && (
-                <small lang="en">{messages.en.login.brandTitle}</small>
-              )}
             </span>
-          </a>
-          <nav aria-label={t.name}>
-            <button
-              aria-current={page === 'resources' ? 'page' : undefined}
-              onClick={() => navigate('resources')}
-            >
-              {text.chooseResource}
-            </button>
-            <button
-              aria-current={page === 'history' ? 'page' : undefined}
-              onClick={() => navigate('history')}
-            >
-              {text.myReservations}
-            </button>
-            {guest && onSignIn && (
-              <button
-                onClick={() => {
-                  setLoginFailed(false)
-                  void onSignIn().catch(() => setLoginFailed(true))
-                }}
-              >
-                {messages[locale].nav.signIn}
-              </button>
-            )}
-          </nav>
-        </div>
-      </header>
+            <nav aria-label={t.name}>
+              <button aria-current={page !== 'history' ? 'page' : undefined} onClick={() => navigate('resources')}>{text.chooseResource}</button>
+              <button aria-current={page === 'history' ? 'page' : undefined} onClick={() => navigate('history')}>{text.myReservations}</button>
+            </nav>
+          </div>
+        </header>
+      ) : (
+        <BookingHeader locale={locale} active={page === 'history' ? 'history' : 'resources'} navigate={navigate} user={user}
+          onSignIn={onSignIn && (() => {
+            setLoginFailed(false)
+            void onSignIn().catch(() => setLoginFailed(true))
+          })}
+        />
+      )}
       <main className="book-main">
         {(page !== 'detail' || !res) && (
           <h1>
@@ -449,6 +426,10 @@ export function Portal({
                       </p>
                     )}
                   </div>
+                  {(r.resourceKind === 'vehicle' || resourceOf(r)?.kind === 'vehicle') && (
+                    <VehicleReturn client={client} row={r} locale={locale} t={t}
+                      proof={proof?.proof} onProofError={renewGuestProof} onReturned={renewed} retryMessage={text.requestFailed} />
+                  )}
                   {['requested', 'approved'].includes(r.status) &&
                     Date.parse(r.startsAt) > Date.now() && (
                       <div className="book-actions">

@@ -21,9 +21,9 @@
   },
   "dependencies": {
     "@hallelujahhomechurch/account-client": "1.0.72",
-    "@hallelujahhomechurch/operations-client": "1.0.35",
+    "@hallelujahhomechurch/operations-client": "1.1.50",
     "@hallelujahhomechurch/preferences": "1.0.47",
-    "@hallelujahhomechurch/ui": "1.0.55",
+    "@hallelujahhomechurch/ui": "1.1.50",
     "@sentry/react": "10.69.0",
     "jose": "6.2.1",
     "libphonenumber-js": "^1.13.14",
