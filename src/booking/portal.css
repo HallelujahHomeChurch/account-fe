@@ -18,7 +18,7 @@
 body {
   margin: 0;
 }
-a {
+:where(main, .book-bar) a {
   color: var(--book-accent);
   text-underline-offset: 0.2em;
 }

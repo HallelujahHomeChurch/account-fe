@@ -261,7 +261,7 @@ export function WebsitePortal() {
   return (
     <Portal
       key={subject || 'guest'}
-      user={state.status === 'authenticated' ? state.session.user : undefined}
+      account={state.status === 'authenticated' ? { session: state.session, signOut: runtime.signOut } : undefined}
       client={client}
       locale={locale}
       onSignIn={oauth ? () => beginSignIn() : undefined}
