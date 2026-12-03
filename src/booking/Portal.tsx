@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/locales'
 import { bookingFeedback, matchesError } from './feedback'
-import type { AccountSessionUser } from '@hallelujahhomechurch/account-client'
-import { BookingHeader } from './BookingHeader'
+import { BookingHeader, type BookingAccount } from './BookingHeader'
 import churchLogo from '../../public/assets/brand/logo.png?url'
 import {
   bookingResourceKey,
@@ -28,7 +27,7 @@ interface Props {
   locale: Locale
   initialResource?: string
   initialHistory?: boolean
-  user?: AccountSessionUser
+  account?: BookingAccount
   onSignIn?: () => Promise<void>
 }
 export function Portal({
@@ -37,7 +36,7 @@ export function Portal({
   initialResource,
   initialHistory,
   onSignIn,
-  user,
+  account,
 }: Props) {
   const t = bookingMessages[locale],
     text = messages[locale].resources
@@ -268,7 +267,7 @@ export function Portal({
           </div>
         </header>
       ) : (
-        <BookingHeader locale={locale} active={page === 'history' ? 'history' : 'resources'} navigate={navigate} user={user}
+        <BookingHeader locale={locale} active={page === 'history' ? 'history' : 'resources'} navigate={navigate} account={account}
           onSignIn={onSignIn && (() => {
             setLoginFailed(false)
             void onSignIn().catch(() => setLoginFailed(true))

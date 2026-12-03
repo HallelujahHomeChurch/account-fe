@@ -15,17 +15,41 @@ it('opens guest sign-in from the avatar and preserves the booking links', async 
   expect(signIn).toHaveBeenCalledOnce()
 })
 
-it('opens account management for the signed-in member', async () => {
+const member = { id: 'member', display_name: 'Member', email: 'member@example.test', avatar_url: '/example-avatar.png' }
+
+it('opens the shared account menu and signs out through the session runtime', async () => {
+  const signOut = vi.fn().mockResolvedValue(undefined)
   const user = userEvent.setup()
   render(<BookingHeader locale="zh-Hant" active="history" navigate={vi.fn()}
-    user={{ id: 'member', display_name: 'Member', email: 'member@example.test', avatar_url: '/example-avatar.png' }} />)
+    account={{ session: { user: member, permissions: [], permissionAvailability: { status: 'available' } }, signOut }} />)
   const avatar = screen.getByRole('button', { name: '帳號選單' })
   fireEvent.error(avatar.querySelector('img')!)
   expect(avatar).toHaveTextContent('M')
   expect(screen.getByRole('link', { current: 'page' })).toHaveAttribute('href', '/reservations')
   await user.click(screen.getByRole('button', { name: '帳號選單' }))
-  expect(await screen.findByRole('menuitem', { name: '個人資訊' })).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
+  expect(await screen.findByRole('menuitem', { name: '帳戶' })).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
   expect(screen.queryByRole('menuitem', { name: '登入' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: '後台' })).not.toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '預約' })).toHaveAttribute('href', '/')
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['預約', '帳戶', '登出'])
   await user.keyboard('{Escape}')
   expect(screen.getByRole('button', { name: '帳號選單' })).toHaveFocus()
+  await user.click(avatar)
+  await user.click(await screen.findByRole('menuitem', { name: '登出' }))
+  expect(signOut).toHaveBeenCalledOnce()
+})
+
+
+it.each(['available', 'unavailable'] as const)('uses current %s permissions for the admin link', async status => {
+  const user = userEvent.setup()
+  const permissionAvailability = status === 'available' ? { status } : { status, code: 'permission_unavailable' as const }
+  const signOut = vi.fn().mockRejectedValue(new Error('network'))
+  render(<BookingHeader locale="zh-Hant" active="resources" navigate={vi.fn()}
+    account={{ session: { user: member, permissions: ['cms:bulletins:read'], permissionAvailability }, signOut }} />)
+  await user.click(screen.getByRole('button', { name: '帳號選單' }))
+  const admin = screen.queryByRole('menuitem', { name: '後台' })
+  if (status === 'available') expect(admin).toHaveAttribute('href', 'https://admin-test.alive.org.tw/')
+  else expect(admin).not.toBeInTheDocument()
+  await user.click(screen.getByRole('menuitem', { name: '登出' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('目前無法登出')
 })

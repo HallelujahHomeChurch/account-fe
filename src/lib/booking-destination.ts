@@ -31,6 +31,11 @@ export function accountOrigin(hostname = window.location.hostname) {
     : 'https://account' + suffix + '.alive.org.tw'
 }
 
+export function adminOrigin(hostname = window.location.hostname) {
+  const suffix = tierSuffix(hostname)
+  return suffix === null ? undefined : 'https://admin' + suffix + '.alive.org.tw'
+}
+
 export function churchSiteOrigin(hostname = window.location.hostname) {
   const suffix = tierSuffix(hostname)
   return suffix === null ? undefined : 'https://www' + suffix + '.alive.org.tw'
