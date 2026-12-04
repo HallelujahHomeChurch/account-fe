@@ -42,7 +42,7 @@ export function Calendar({
   loading: string
   select: (start: string, end: string) => void
 }) {
-  const day = dateField === 'end' ? endDay : startDay
+  const day = anchor || (dateField === 'end' ? endDay : startDay)
   const spansDays = preferredEnd > preferredStart && startDay !== endDay
   const { current, retry } = availability
   const [expiredDay, setExpiredDay] = useState('')
@@ -68,6 +68,7 @@ export function Calendar({
     const end = Date.parse(iso(dayShift(date, 1) + 'T00:00'))
     return occupied.some((slot) => !slot || (slot.start < end && slot.end > start))
   }
+  const actions = { start: t.useStart, end: t.useEnd, window: t.useSlot }
   const segments =
     current?.slots && day && day.slice(0, 7) === visibleMonth
       ? dayPlan(day, current.slots, now)
@@ -106,7 +107,7 @@ export function Calendar({
           <ul className="book-time-list" aria-label={t.daily}>
             {segments.map((part) => {
               const range = clockRange(day, part.start, part.end)
-              const choice = slotChoice(part, preferredStart, preferredEnd, dateField, spansDays)
+              const choice = anchor ? null : slotChoice(part, preferredStart, preferredEnd, dateField, spansDays)
               const time = choice && (choice.field === 'window'
                 ? clockRange(day, choice.start, choice.end)
                 : clockOnDay(day, choice.at))
@@ -115,9 +116,9 @@ export function Calendar({
                   key={part.start}
                   data-busy={part.busy}
                   data-selected={
-                    !part.busy &&
-                    preferredEnd > preferredStart &&
-                    preferredStart < part.end && preferredEnd > part.start
+                    !!choice && (choice.field === 'window'
+                      ? choice.start === preferredStart && choice.end === preferredEnd
+                      : choice.at === (choice.field === 'end' ? preferredEnd : preferredStart))
                   }
                 >
                   <span>
@@ -127,7 +128,6 @@ export function Calendar({
                   {choice && (
                     <button
                       type="button"
-                      aria-label={t.useSlot + ' ' + time}
                       className="book-btn secondary"
                       onClick={() => {
                         const instant = Date.now()
@@ -140,7 +140,7 @@ export function Calendar({
                         onPickSlot(choice)
                       }}
                     >
-                      {t.useSlot}
+                      {actions[choice.field]} {time}
                     </button>
                   )}
                 </li>

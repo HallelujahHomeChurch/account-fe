@@ -36,6 +36,16 @@ export function DateRangeCalendar({
   const drag = useRef<{ date: string; pointer: number } | null>(null)
   const skipClick = useRef(false)
   const toggle = useRef<HTMLButtonElement>(null)
+  const grid = useRef<HTMLDivElement>(null)
+  const monthPicker = useRef<HTMLInputElement>(null)
+  const nextFocus = useRef('')
+  useEffect(() => {
+    if (!loaded || !nextFocus.current) return
+    if (open && document.activeElement === monthPicker.current) {
+      grid.current?.querySelector<HTMLButtonElement>(`[data-date="${nextFocus.current}"]:enabled`)?.focus()
+    }
+    nextFocus.current = ''
+  }, [month, loaded, open])
   const today = taipeiDate()
   const days = monthDays(month)
   const first = dragStart || anchor || start
@@ -87,6 +97,7 @@ export function DateRangeCalendar({
     setMonth(date.toISOString().slice(0, 7))
   }
   function cancelSelection() {
+    nextFocus.current = ''
     setAnchor('')
     setHover('')
     setDragStart('')
@@ -115,6 +126,7 @@ export function DateRangeCalendar({
                 }).format(new Date(month + '-01T00:00Z'))}
               </span>
               <input
+                ref={monthPicker}
                 className="book-month-input"
                 aria-label={t.month}
                 type="month"
@@ -175,6 +187,7 @@ export function DateRangeCalendar({
           {anchor ? t.rangeEndPrompt : t.rangePrompt}
         </p>
         <div
+          ref={grid}
           className="book-days"
           role="group"
           aria-label={t.windowLabel}
@@ -243,7 +256,14 @@ export function DateRangeCalendar({
                   if (!(e.key in offsets)) return
                   e.preventDefault()
                   const next = dayShift(date, offsets[e.key])
-                  e.currentTarget.parentElement
+                  if (next < today) return
+                  if (next.slice(0, 7) !== month) {
+                    nextFocus.current = next
+                    monthPicker.current?.focus()
+                    setMonth(next.slice(0, 7))
+                    return
+                  }
+                  grid.current
                     ?.querySelector<HTMLButtonElement>(`[data-date="${next}"]:enabled`)
                     ?.focus()
                 }}

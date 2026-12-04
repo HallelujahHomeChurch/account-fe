@@ -33,17 +33,21 @@ export function VehicleReturn({
   const [condition, select] = useState<VehicleReturnInput['condition']>()
   const [note, setNote] = useState('')
   const [file, setFile] = useState<File>()
+  const invalidFile = !!file && (
+    !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+    file.size > 8 * 1024 * 1024 || file.size === 0
+  )
   const fileInput = useRef<HTMLInputElement>(null)
   const [previewUrl, setPreviewUrl] = useState('')
   useEffect(() => {
-    if (!file || !editing || !URL.createObjectURL) {
+    if (!file || invalidFile || !editing || !URL.createObjectURL) {
       setPreviewUrl('')
       return
     }
     const url = URL.createObjectURL(file)
     setPreviewUrl(url)
     return () => URL.revokeObjectURL(url)
-  }, [file, editing])
+  }, [file, invalidFile, editing])
   const [photoId, setPhotoId] = useState<string>()
   const [uploadFailed, setUploadFailed] = useState(false)
   const [error, setError] = useState('')
@@ -58,6 +62,7 @@ export function VehicleReturn({
     },
     [photoUrl],
   )
+  const photoErrorId = 'booking-photo-error-' + row.id
   const returned = row.vehicleReturn
   const isPersonal = client.identity.kind !== 'liff'
   function updateFile(next: File | undefined) {
@@ -66,23 +71,15 @@ export function VehicleReturn({
     setUploadFailed(false)
     setError('')
   }
+  const missingCondition = !condition || (condition === 'issue' && !note.trim())
   async function submit(skipPhoto: boolean) {
-    if (running.current || !condition || (condition === 'issue' && !note.trim())) return
+    if (running.current || missingCondition || (invalidFile && !skipPhoto)) return
     running.current = true
     setBusy(true)
     setError('')
     let attachment = skipPhoto ? undefined : photoId
     try {
       if (file && !skipPhoto && !attachment) {
-        if (
-          !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-          file.size > 8 * 1024 * 1024 ||
-          !file.size
-        ) {
-          setError(t.photoLimits)
-          setUploadFailed(true)
-          return
-        }
         try {
           attachment = (await client.uploadReturnPhoto(row.id, file, proof)).photoId
           setPhotoId(attachment)
@@ -241,6 +238,8 @@ export function VehicleReturn({
               <input
                 ref={fileInput}
                 type="file"
+                aria-invalid={invalidFile}
+                aria-describedby={invalidFile ? photoErrorId : undefined}
                 accept="image/jpeg,image/png,image/webp"
                 onChange={(e) => updateFile(e.target.files?.[0])}
               />
@@ -263,19 +262,21 @@ export function VehicleReturn({
               </div>
             )}
           </div>
+          {invalidFile && <p id={photoErrorId} role="alert">{file?.size === 0 ? t.emptyPhoto : t.photoLimits}</p>}
           {error && <p role="alert">{error}</p>}
           <div className="book-actions">
             <button
               className="book-btn primary"
               type="submit"
-              disabled={!condition || (condition === 'issue' && !note.trim())}
+              disabled={missingCondition || invalidFile}
             >
               {uploadFailed ? t.photoRetry : t.confirmReturn}
             </button>
-            {uploadFailed && (
+            {(uploadFailed || invalidFile) && (
               <button
                 type="button"
                 className="book-btn secondary"
+                disabled={missingCondition}
                 onClick={() => void submit(true)}
               >
                 {t.withoutPhoto}
