@@ -3,6 +3,7 @@ import {
   createBrowserAccountAuthRuntime,
 } from '@hallelujahhomechurch/account-client'
 import {
+  act,
   createEvent,
   fireEvent,
   render,
@@ -636,17 +637,54 @@ it('keeps a known conflict blocked while browsing and checks the exact draft aga
   await user.click(screen.getByRole('button', { name: b.en.nextMonth }))
   await screen.findByRole('button', { name: /^2033-10-01 / })
   expect(review).toBeDisabled()
-  const recheck = screen.getByRole('button', { name: b.en.recheckSlot })
+  expect(screen.queryByRole('button', { name: b.en.recheckSlot })).toBeNull()
+  await user.click(screen.getByRole('button', { name: b.en.previousMonth }))
+  async function selectSameDay() {
+    if (!screen.queryByRole('button', { name: /^2033-09-20 / })) {
+      await user.click(screen.getByRole('button', { name: b.en.browseMonth }))
+    }
+    const date = await screen.findByRole('button', { name: /^2033-09-20 / })
+    await user.click(date)
+    await user.click(date)
+  }
+  await screen.findByRole('button', { name: /^2033-09-20 / })
   availability.mockRejectedValueOnce(new Error('offline'))
-  await user.click(recheck)
+  await selectSameDay()
   expect(await screen.findByRole('alert')).toHaveTextContent(t.requestFailed)
   expect(review).toBeDisabled()
   availability.mockResolvedValue({ busyIntervals: [] })
-  await user.click(recheck)
-  expect(availability).toHaveBeenCalledWith(resource, '2033-09-20T01:00:00.000Z', '2033-09-20T02:00:00.000Z')
+  await selectSameDay()
+  expect(availability).toHaveBeenCalledWith(resource, '2033-09-20T01:00:00.000Z', '2033-09-20T02:00:00.000Z', expect.any(AbortSignal))
   await waitFor(() => expect(review).toBeEnabled())
   expect(start).toHaveValue(from)
-  expect(start).toHaveFocus()
+  expect(screen.queryByText(b.en.busySlot)).toBeNull()
+})
+
+it('ignores a slow conflict response after the user changes the selected time', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const availability = vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  changeTime(await screen.findByLabelText(t.start), from)
+  const end = screen.getByLabelText(t.end)
+  changeTime(end, to)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: b.en.browseMonth }))
+  const date = await screen.findByRole('button', { name: /^2033-09-20 / })
+  const review = screen.getByRole('button', { name: b.en.review })
+  let release!: () => void
+  availability.mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve({ busyIntervals: [{ startsAt: from + ':00+08:00', endsAt: to + ':00+08:00' }] })
+  }))
+  await user.click(date)
+  await user.click(date)
+  const signal = availability.mock.lastCall?.[3]
+  expect(review).toBeDisabled()
+  changeTime(end, '2033-09-20T11:00')
+  expect(signal?.aborted).toBe(true)
+  await waitFor(() => expect(review).toBeEnabled())
+  await act(async () => release())
+  expect(review).toBeEnabled()
   expect(screen.queryByText(b.en.busySlot)).toBeNull()
 })
 
@@ -1078,7 +1116,9 @@ it('chooses a separate end date across months and keeps the overnight draft when
   expect(await screen.findByRole('alert')).toHaveTextContent(b.en.busySlot)
   expect(availability).toHaveBeenCalledWith(resource, '2033-09-30T14:00:00.000Z', '2033-10-02T00:00:00.000Z')
   expect(screen.getByRole('button', { name: b.en.review })).toBeDisabled()
-  await userEvent.click(screen.getByRole('button', { name: b.en.recheckSlot }))
+  changeTime(end, '2033-10-02T08:30')
+  await waitFor(() => expect(screen.getByRole('button', { name: b.en.review })).toBeEnabled())
+  expect(availability).toHaveBeenCalledWith(resource, '2033-09-30T14:00:00.000Z', '2033-10-02T00:30:00.000Z', expect.any(AbortSignal))
   expect(screen.getByLabelText(t.purpose)).toHaveValue('Retreat')
   await userEvent.click(screen.getByRole('button', { name: b.en.review }))
   expect(await screen.findByRole('button', { name: b.en.requestApproval })).toBeDisabled()

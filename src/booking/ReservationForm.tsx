@@ -65,6 +65,9 @@ export function ReservationForm({
   const [attempted, setAttempted] = useState(false)
   const [focusRequest, focusField] = useState<{ field: Field } | null>(null)
   const [slotError, setSlotError] = useState<'busySlot' | 'elapsed' | null>(null)
+  const selectionRead = useRef<AbortController | null>(null)
+  const [checkingSelection, setCheckingSelection] = useState(false)
+  useEffect(() => () => selectionRead.current?.abort(), [])
   const [availabilityRevision, refreshAvailability] = useState(0)
   useEffect(() => {
     if (focusRequest) {
@@ -129,13 +132,16 @@ export function ReservationForm({
   }
   const startMs = Date.parse(start + ':00+08:00')
   const endMs = Date.parse(end + ':00+08:00')
-  const knownOverlap =
-    !changing &&
-    endMs > startMs &&
-    Array.from(availability.months || []).some(([month, slots]) =>
-      month >= start.slice(0, 7) && month <= end.slice(0, 7) &&
-      slots?.some((slot) => overlaps(slot, startMs, endMs)),
+  function cachedOverlap(from: string, to: string) {
+    if (changing || !from || to <= from) return false
+    const first = Date.parse(from + ':00+08:00')
+    const last = Date.parse(to + ':00+08:00')
+    return Array.from(availability.months || []).some(([month, slots]) =>
+      month >= from.slice(0, 7) && month <= to.slice(0, 7) &&
+      slots.some((slot) => overlaps(slot, first, last)),
     )
+  }
+  const knownOverlap = cachedOverlap(start, end)
   const blocked = !!knownOverlap || (!changing && slotError === 'busySlot')
   // Compare the Taipei civil minutes displayed by the two datetime-local controls.
   const originalWindow = changing && start === initial.start && end === initial.end
@@ -156,26 +162,62 @@ export function ReservationForm({
             : '',
     }
   }
-  function updateStart(value: string) {
-    setStart(value)
-    setSlotError(null)
+  async function updateWindow(nextStart: string, nextEnd: string, pickedDates = false) {
+    const previousRead = selectionRead.current
+    previousRead?.abort()
+    selectionRead.current = null
+    setCheckingSelection(false)
+    setStart(nextStart)
+    setEnd(nextEnd)
     setRangeAnchor('')
+    setError('')
+    if (nextStart !== start || nextEnd !== end) setSlotError(null)
+
+    const cachedBusy = cachedOverlap(nextStart, nextEnd)
+    if (changing || (!pickedDates && !blocked && !cachedBusy && !previousRead)) return
+    const errors = windowErrors({ start: nextStart, end: nextEnd }, t)
+    if (errors.start || errors.end) return
+
+    const controller = new AbortController()
+    selectionRead.current = controller
+    setCheckingSelection(true)
+    const from = iso(nextStart)
+    const to = iso(nextEnd)
+    try {
+      const result = await client.availability(resource, from, to, controller.signal)
+      if (controller.signal.aborted) return
+      const first = Date.parse(from)
+      const last = Date.parse(to)
+      const busy = result.busyIntervals.some((slot) => overlaps(slot, first, last))
+      setSlotError(busy ? 'busySlot' : null)
+      if (busy !== cachedBusy) refreshAvailability((revision) => revision + 1)
+    } catch (cause) {
+      if (!controller.signal.aborted) fail(cause)
+    } finally {
+      if (!controller.signal.aborted) {
+        selectionRead.current = null
+        setCheckingSelection(false)
+      }
+    }
+  }
+  function updateStart(value: string, nextEnd = end) {
+    void updateWindow(value, nextEnd)
     setDateField('start')
     if (value) setMonth(value.slice(0, 7))
   }
   function updateEnd(value: string) {
-    setEnd(value)
-    setSlotError(null)
-    setRangeAnchor('')
+    void updateWindow(start, value)
     const showEndDay = value.slice(0, 10) > start.slice(0, 10)
     setDateField(showEndDay ? 'end' : 'start')
     const day = showEndDay ? value : start
     if (day) setMonth(day.slice(0, 7))
   }
   function selectRange(first: string, last: string) {
-    setStart(first + 'T' + (start.slice(11) || '09:00'))
-    setEnd(last + 'T' + (end.slice(11) || '10:00'))
-    setSlotError(null)
+    void updateWindow(
+      first + 'T' + (start.slice(11) || '09:00'),
+      last + 'T' + (end.slice(11) || '10:00'),
+      true,
+    )
     setDateField(first === last ? 'start' : 'end')
     setMonth(last.slice(0, 7))
   }
@@ -213,35 +255,9 @@ export function ReservationForm({
       )
     )
   }
-  async function checkWindow(from: string, to: string) {
-    const result = await client.availability(resource, from, to)
-    if (!changing && result.busyIntervals?.some((slot) => overlaps(slot, startMs, endMs))) {
-      refreshAvailability((revision) => revision + 1)
-      setSlotError('busySlot')
-      focusField({ field: 'start' })
-      return null
-    }
-    return result
-  }
-  async function recheckSlot() {
-    if (pending || rangeAnchor || !blocked) return
-    setPending(true)
-    setError('')
-    try {
-      if (await checkWindow(iso(start), iso(end))) {
-        setSlotError(null)
-        refreshAvailability((revision) => revision + 1)
-        focusField({ field: 'start' })
-      }
-    } catch (cause) {
-      fail(cause)
-    } finally {
-      setPending(false)
-    }
-  }
   async function preview(e: FormEvent) {
     e.preventDefault()
-    if (pending || rangeAnchor || blocked) return
+    if (pending || checkingSelection || rangeAnchor || blocked) return
     setAttempted(true)
     const errors = validate()
     const first = (['start', 'end', 'purpose'] as const).find((field) => errors[field])
@@ -260,8 +276,13 @@ export function ReservationForm({
     setError('')
     setCheckAddress(false)
     try {
-      const availability = await checkWindow(from, to)
-      if (!availability) return
+      const availability = await client.availability(resource, from, to)
+      if (!changing && availability.busyIntervals.some((slot) => overlaps(slot, startMs, endMs))) {
+        refreshAvailability((revision) => revision + 1)
+        setSlotError('busySlot')
+        focusField({ field: 'start' })
+        return
+      }
       const address = availability.maskedEmail || recipient
       setRecipient(address)
       if (
@@ -370,8 +391,8 @@ export function ReservationForm({
                 updateEnd(taipeiInput(choice.at))
                 focusField({ field: 'end' })
               } else {
-                updateStart(taipeiInput(choice.field === 'window' ? choice.start : choice.at))
-                if (choice.field === 'window') setEnd(taipeiInput(choice.end))
+                if (choice.field === 'window') updateStart(taipeiInput(choice.start), taipeiInput(choice.end))
+                else updateStart(taipeiInput(choice.at))
                 focusField({ field: 'start' })
               }
             }}
@@ -390,11 +411,6 @@ export function ReservationForm({
               />
             </label>
             {errorHint('start')}
-            {blocked && !rangeAnchor && (
-              <button type="button" className="book-btn secondary" onClick={recheckSlot}>
-                {t.recheckSlot}
-              </button>
-            )}
             <label htmlFor="booking-end">
               {resource.kind === 'vehicle' ? t.dropoff : text.end}
               <input
@@ -443,7 +459,7 @@ export function ReservationForm({
             )}
             {errorHint('purpose')}
             {feedback}
-            <button className="book-btn primary" disabled={pending || !!rangeAnchor || blocked || !resource.approvalMode}>
+            <button className="book-btn primary" disabled={pending || checkingSelection || !!rangeAnchor || blocked || !resource.approvalMode}>
               {t.review}
             </button>
             {resource.approvalMode === 'manual' && (
