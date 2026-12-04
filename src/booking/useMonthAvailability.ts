@@ -13,13 +13,31 @@ export function useMonthAvailability(
   const [result, setResult] = useState<{
     month: string
     revision: number
+    client: BookingClient
+    resource: Resource
     slots: Times[] | null
-    error?: boolean
+    months: Map<string, Times[]>
   } | null>(null)
   useEffect(() => {
     if (!enabled) return
     const ctl = new AbortController()
     const dates = monthDays(visibleMonth)
+    function remember(slots: Times[] | null) {
+      if (ctl.signal.aborted) return
+      setResult((previous) => {
+        const same = previous?.client === client &&
+          previous.resource === resource && previous.revision === revision
+        const months = new Map(same ? previous.months : [])
+        if (slots) {
+          months.delete(visibleMonth)
+          months.set(visibleMonth, slots)
+          // Keep enough months for a 366-day draft without retaining every browsed year.
+          const oldest = months.keys().next()
+          if (months.size > 14 && !oldest.done) months.delete(oldest.value)
+        }
+        return { client, resource, month: visibleMonth, revision, slots, months }
+      })
+    }
     client
       .availability(
         resource,
@@ -27,23 +45,13 @@ export function useMonthAvailability(
         iso(dayShift(dates[dates.length - 1], 1) + 'T00:00'),
         ctl.signal,
       )
-      .then((r) => {
-        if (!ctl.signal.aborted)
-          setResult({
-            month: visibleMonth,
-            revision,
-            slots: r.busyIntervals || [],
-          })
-      })
-      .catch(() => {
-        if (!ctl.signal.aborted)
-          setResult({ month: visibleMonth, revision, slots: null, error: true })
-      })
+      .then((r) => remember(r.busyIntervals || []))
+      .catch(() => remember(null))
     return () => ctl.abort()
   }, [client, resource, visibleMonth, retry, revision, enabled])
-  const current =
-    result?.month === visibleMonth && result.revision === revision
-      ? result
-      : null
-  return { current, retry: () => setRetry((value) => value + 1) }
+  const months = result?.client === client && result.resource === resource && result.revision === revision
+    ? result.months : undefined
+  const slots = months && result?.month === visibleMonth ? result.slots : undefined
+  const current = slots === undefined ? null : { slots, error: slots === null }
+  return { current, months, retry: () => setRetry((value) => value + 1) }
 }

@@ -57,26 +57,29 @@ export function ReservationForm({
   const [initial] = useState(() => selectedWindow || initialWindow(changing))
   const [start, setStart] = useState(initial.start)
   const [end, setEnd] = useState(initial.end)
+  const [rangeAnchor, setRangeAnchor] = useState('')
+  const [dateField, setDateField] = useState<keyof LocalWindow>('start')
   const [visibleMonth, setMonth] = useState(initial.start.slice(0, 7))
   type Field = 'start' | 'end' | 'purpose'
   const form = useRef<HTMLFormElement>(null)
   const [attempted, setAttempted] = useState(false)
   const [focusRequest, focusField] = useState<{ field: Field } | null>(null)
-  const [slotError, setSlotError] = useState('')
+  const [slotError, setSlotError] = useState<'busySlot' | 'elapsed' | null>(null)
+  const selectionRead = useRef<AbortController | null>(null)
+  const [checkingSelection, setCheckingSelection] = useState(false)
+  useEffect(() => () => selectionRead.current?.abort(), [])
   const [availabilityRevision, refreshAvailability] = useState(0)
   useEffect(() => {
     if (focusRequest) {
       const input = form.current?.elements.namedItem(focusRequest.field)
-      if (input instanceof HTMLInputElement) {
+      if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
         input.focus()
-        input.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+        input.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       }
     }
   }, [focusRequest])
   const [purpose, setPurpose] = useState('')
-  const [review, setReview] = useState<{ draft: Draft; key: string } | null>(
-    null,
-  )
+  const [review, setReview] = useState<{ draft: Draft; key: string } | null>(null)
   const [proof, setProof] = useState<Proof | null>(null)
   const [recipient, setRecipient] = useState(maskedEmail || '')
   const [pending, setPending] = useState(false)
@@ -91,9 +94,7 @@ export function ReservationForm({
     !review,
   )
   const needsCode =
-    !changing &&
-    (client.identity.kind === 'guest' ||
-      resource.requiresEmailVerification === true)
+    !changing && (client.identity.kind === 'guest' || resource.requiresEmailVerification === true)
   useEffect(() => {
     setRecipient(maskedEmail || '')
   }, [maskedEmail])
@@ -109,7 +110,7 @@ export function ReservationForm({
     ) {
       forgetReview()
       refreshAvailability((x) => x + 1)
-      setSlotError(bookingFeedback(cause, t, text, text.conflict))
+      setSlotError(matchesError(cause, 409, 'resource_time_conflict') ? 'busySlot' : 'elapsed')
       focusField({ field: 'start' })
       return
     }
@@ -123,25 +124,27 @@ export function ReservationForm({
       setCheckAddress(true)
     }
     if (matchesError(cause, 428, 'policy_acceptance_required')) setLegal(true)
-    if (
-      cause instanceof BookingError &&
-      [403, 404, 409, 412, 422].includes(cause.status)
-    ) {
+    if (cause instanceof BookingError && [403, 404, 409, 412, 422].includes(cause.status)) {
       forgetReview()
-      if (matchesError(cause, 409, 'policy_changed') || cause.status === 412)
-        refreshed()
+      if (matchesError(cause, 409, 'policy_changed') || cause.status === 412) refreshed()
     }
     setError(bookingFeedback(cause, t, text, text.requestFailed))
   }
   const startMs = Date.parse(start + ':00+08:00')
   const endMs = Date.parse(end + ':00+08:00')
-  const knownOverlap =
-    !changing &&
-    endMs > startMs &&
-    availability.current?.slots?.some((slot) => overlaps(slot, startMs, endMs))
+  function cachedOverlap(from: string, to: string) {
+    if (changing || !from || to <= from) return false
+    const first = Date.parse(from + ':00+08:00')
+    const last = Date.parse(to + ':00+08:00')
+    return Array.from(availability.months || []).some(([month, slots]) =>
+      month >= from.slice(0, 7) && month <= to.slice(0, 7) &&
+      slots.some((slot) => overlaps(slot, first, last)),
+    )
+  }
+  const knownOverlap = cachedOverlap(start, end)
+  const blocked = !!knownOverlap || (!changing && slotError === 'busySlot')
   // Compare the Taipei civil minutes displayed by the two datetime-local controls.
-  const originalWindow =
-    changing && start === initial.start && end === initial.end
+  const originalWindow = changing && start === initial.start && end === initial.end
   const trimmedPurpose = purpose.trim()
   const purposeLength = Array.from(trimmedPurpose).length
   const purposeLimit = 600
@@ -159,16 +162,64 @@ export function ReservationForm({
             : '',
     }
   }
-  function updateStart(value: string) {
-    setStart(value)
-    setSlotError('')
-    if (/^\d{4}-(0[1-9]|1[0-2])-/.test(value)) setMonth(value.slice(0, 7))
+  async function updateWindow(nextStart: string, nextEnd: string, pickedDates = false) {
+    const previousRead = selectionRead.current
+    previousRead?.abort()
+    selectionRead.current = null
+    setCheckingSelection(false)
+    setStart(nextStart)
+    setEnd(nextEnd)
+    setRangeAnchor('')
+    setError('')
+    if (nextStart !== start || nextEnd !== end) setSlotError(null)
+
+    const cachedBusy = cachedOverlap(nextStart, nextEnd)
+    if (changing || (!pickedDates && !blocked && !cachedBusy && !previousRead)) return
+    const errors = windowErrors({ start: nextStart, end: nextEnd }, t)
+    if (errors.start || errors.end) return
+
+    const controller = new AbortController()
+    selectionRead.current = controller
+    setCheckingSelection(true)
+    const from = iso(nextStart)
+    const to = iso(nextEnd)
+    try {
+      const result = await client.availability(resource, from, to, controller.signal)
+      if (controller.signal.aborted) return
+      const first = Date.parse(from)
+      const last = Date.parse(to)
+      const busy = result.busyIntervals.some((slot) => overlaps(slot, first, last))
+      setSlotError(busy ? 'busySlot' : null)
+      if (busy !== cachedBusy) refreshAvailability((revision) => revision + 1)
+    } catch (cause) {
+      if (!controller.signal.aborted) fail(cause)
+    } finally {
+      if (!controller.signal.aborted) {
+        selectionRead.current = null
+        setCheckingSelection(false)
+      }
+    }
   }
-  function selectDay(day: string) {
-    const newStart = day + 'T' + (start.slice(11) || '09:00')
-    const duration = endMs > startMs ? endMs - startMs : 3600000
-    updateStart(newStart)
-    setEnd(taipeiInput(Date.parse(iso(newStart)) + duration))
+  function updateStart(value: string, nextEnd = end) {
+    void updateWindow(value, nextEnd)
+    setDateField('start')
+    if (value) setMonth(value.slice(0, 7))
+  }
+  function updateEnd(value: string) {
+    void updateWindow(start, value)
+    const showEndDay = value.slice(0, 10) > start.slice(0, 10)
+    setDateField(showEndDay ? 'end' : 'start')
+    const day = showEndDay ? value : start
+    if (day) setMonth(day.slice(0, 7))
+  }
+  function selectRange(first: string, last: string) {
+    void updateWindow(
+      first + 'T' + (start.slice(11) || '09:00'),
+      last + 'T' + (end.slice(11) || '10:00'),
+      true,
+    )
+    setDateField(first === last ? 'start' : 'end')
+    setMonth(last.slice(0, 7))
   }
   function fieldProps(field: Field) {
     const invalid = !!fieldError(field)
@@ -178,10 +229,7 @@ export function ReservationForm({
       required: true,
       'aria-invalid': invalid,
       'aria-describedby':
-        [
-          field === 'purpose' && 'booking-purpose-count',
-          invalid && 'booking-' + field + '-error',
-        ]
+        [field === 'purpose' && 'booking-purpose-count', invalid && 'booking-' + field + '-error']
           .filter(Boolean)
           .join(' ') || undefined,
     }
@@ -189,7 +237,7 @@ export function ReservationForm({
   function fieldError(field: Field) {
     return (
       (attempted && validate()[field]) ||
-      (field === 'start' && (slotError || (knownOverlap && t.busySlot))) ||
+      (field === 'start' && (slotError ? t[slotError] : knownOverlap && t.busySlot)) ||
       ''
     )
   }
@@ -209,17 +257,15 @@ export function ReservationForm({
   }
   async function preview(e: FormEvent) {
     e.preventDefault()
-    if (pending) return
+    if (pending || checkingSelection || rangeAnchor || blocked) return
     setAttempted(true)
     const errors = validate()
-    const first = (['start', 'end', 'purpose'] as const).find(
-      (field) => errors[field],
-    )
+    const first = (['start', 'end', 'purpose'] as const).find((field) => errors[field])
     if (first) {
       focusField({ field: first })
       return
     }
-    setSlotError('')
+    setSlotError(null)
     const from = iso(start),
       to = iso(end)
     if (!resource.approvalMode) {
@@ -231,14 +277,9 @@ export function ReservationForm({
     setCheckAddress(false)
     try {
       const availability = await client.availability(resource, from, to)
-      if (
-        !changing &&
-        (availability.busyIntervals || []).some((s) =>
-          overlaps(s, startMs, endMs),
-        )
-      ) {
-        refreshAvailability((x) => x + 1)
-        setSlotError(t.busySlot)
+      if (!changing && availability.busyIntervals.some((slot) => overlaps(slot, startMs, endMs))) {
+        refreshAvailability((revision) => revision + 1)
+        setSlotError('busySlot')
         focusField({ field: 'start' })
         return
       }
@@ -269,10 +310,7 @@ export function ReservationForm({
   }
   async function submit() {
     if (!review || pending) return
-    if (
-      (needsCode && !proof) ||
-      (changing && client.identity.kind === 'guest' && !manageProof)
-    )
+    if ((needsCode && !proof) || (changing && client.identity.kind === 'guest' && !manageProof))
       return
     setPending(true)
     setError('')
@@ -309,30 +347,26 @@ export function ReservationForm({
         </a>
       )}
       {checkAddress && accountOrigin() && (
-        <a
-          target="_blank"
-          rel="noopener noreferrer"
-          href={accountOrigin() + '/profile'}
-        >
+        <a target="_blank" rel="noopener noreferrer" href={accountOrigin() + '/profile'}>
           {t.verifyEmail}
         </a>
       )}
     </>
   )
   return (
-    <section className="book-detail">
-      <button className="book-back" onClick={close}>
+    <section className={review ? 'book-detail book-detail--review' : 'book-detail'}>
+      <button
+        className="book-btn ghost book-back"
+        disabled={pending}
+        onClick={review ? forgetReview : close}
+      >
         ← {t.close}
       </button>
-      <h1>{resource.name}</h1>
-      <p>
-        {resource.approvalMode === 'manual'
-          ? t.pendingPolicy
-          : resource.approvalMode === 'automatic'
-            ? text.instantPolicy
-            : t.unknown}
-      </p>
-      {changing && <p>{t.keep}</p>}
+      <div className="book-title-row">
+        <h1>{review ? t.review : resource.name}</h1>
+        {!review && resource.approvalMode === 'manual' && <span>{t.reviewRequired}</span>}
+      </div>
+      {changing && <p className="book-muted-note">{t.keep}</p>}
       {!review ? (
         <fieldset disabled={pending} className="book-columns">
           <Calendar
@@ -340,26 +374,36 @@ export function ReservationForm({
             locale={locale}
             t={t}
             loadFailed={text.retry}
-            day={start.slice(0, 10)}
+            startDay={start.slice(0, 10)}
+            endDay={end.slice(0, 10)}
+            dateField={dateField}
+            anchor={rangeAnchor}
+            setAnchor={setRangeAnchor}
             visibleMonth={visibleMonth}
             setMonth={setMonth}
-            select={selectDay}
+            select={selectRange}
             changing={!!changing}
             loading={text.loading}
             preferredStart={startMs}
-            duration={endMs - startMs}
-            onPickWindow={(from, to) => {
-              updateStart(taipeiInput(from))
-              setEnd(taipeiInput(to))
-              focusField({ field: 'start' })
+            preferredEnd={endMs}
+            onPickSlot={(choice) => {
+              if (choice.field === 'end') {
+                updateEnd(taipeiInput(choice.at))
+                focusField({ field: 'end' })
+              } else {
+                if (choice.field === 'window') updateStart(taipeiInput(choice.start), taipeiInput(choice.end))
+                else updateStart(taipeiInput(choice.at))
+                focusField({ field: 'start' })
+              }
             }}
           />
           <form ref={form} noValidate onSubmit={preview} className="book-form">
             <h2>{changing ? t.reschedule : text.requestTitle}</h2>
-            <p>{t.timezone}</p>
+
             <label htmlFor="booking-start">
               {resource.kind === 'vehicle' ? t.pickup : text.start}
               <input
+                className="book-input"
                 {...fieldProps('start')}
                 type="datetime-local"
                 value={start}
@@ -370,20 +414,38 @@ export function ReservationForm({
             <label htmlFor="booking-end">
               {resource.kind === 'vehicle' ? t.dropoff : text.end}
               <input
+                className="book-input"
                 {...fieldProps('end')}
                 type="datetime-local"
                 value={end}
-                onChange={(e) => {
-                  setEnd(e.target.value)
-                  setSlotError('')
-                }}
+                onChange={(e) => updateEnd(e.target.value)}
               />
             </label>
             {errorHint('end')}
+            <div className="book-durations">
+              {[1, 2, 3, 4].map((hours) => (
+                <button
+                  key={hours}
+                  type="button"
+                  disabled={!Number.isFinite(startMs)}
+                  aria-label={new Intl.NumberFormat(locale, {
+                    style: 'unit',
+                    unit: 'hour',
+                    unitDisplay: 'long',
+                  }).format(hours)}
+                  aria-pressed={endMs - startMs === hours * 3600000}
+                  onClick={() => updateEnd(taipeiInput(startMs + hours * 3600000))}
+                >
+                  +{hours}h
+                </button>
+              ))}
+            </div>
             {!changing && (
               <label htmlFor="booking-purpose">
                 {text.purpose}
-                <input
+                <textarea
+                  rows={3}
+                  className="book-input"
                   {...fieldProps('purpose')}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
@@ -397,26 +459,47 @@ export function ReservationForm({
             )}
             {errorHint('purpose')}
             {feedback}
-            <button disabled={pending || !resource.approvalMode}>
+            <button className="book-btn primary" disabled={pending || checkingSelection || !!rangeAnchor || blocked || !resource.approvalMode}>
               {t.review}
             </button>
+            {resource.approvalMode === 'manual' && (
+              <small className="book-footnote">{t.pendingShort}</small>
+            )}
+            {!resource.approvalMode && <small>{t.unknown}</small>}
           </form>
         </fieldset>
       ) : (
         <div className="book-review">
-          <h2>{t.review}</h2>
-          <p>
-            {describe(review.draft.startsAt, review.draft.endsAt, locale)} ·{' '}
-            {t.timezone}
-          </p>
-          {review.draft.purpose && <p>{review.draft.purpose}</p>}
-          {resource.approvalMode === 'manual' && recipient && (
-            <p>
-              {t.recipient} <b>{recipient}</b>
-            </p>
-          )}
+          <dl className="book-summary-list">
+            <div>
+              <dt>{t.itemLabel}</dt>
+              <dd>
+                {resource.name}
+                {resource.approvalMode === 'manual' && <small> · {t.reviewRequired}</small>}
+              </dd>
+            </div>
+            <div>
+              <dt>{t.windowLabel}</dt>
+              <dd>
+                {describe(review.draft.startsAt, review.draft.endsAt, locale)} · {t.timezone}
+              </dd>
+            </div>
+            {review.draft.purpose && (
+              <div>
+                <dt>{t.purposeLabel}</dt>
+                <dd>{review.draft.purpose}</dd>
+              </div>
+            )}
+            {resource.approvalMode === 'manual' && recipient && (
+              <div>
+                <dt>{t.recipient}</dt>
+                <dd>{recipient}</dd>
+              </div>
+            )}
+          </dl>
           {changing && client.identity.kind === 'guest' && !manageProof && (
             <EmailCheck
+              embedded
               client={client}
               labels={t}
               text={text}
@@ -429,6 +512,7 @@ export function ReservationForm({
           )}
           {needsCode && !proof && (
             <EmailCheck
+              embedded
               client={client}
               labels={t}
               text={text}
@@ -447,6 +531,7 @@ export function ReservationForm({
           )}
           {proof && <p role="status">{t.proof}</p>}
           {feedback}
+          {resource.approvalMode === 'manual' && <small>{t.pendingShort}</small>}
           <div className="book-actions">
             <button
               type="button"
@@ -455,6 +540,7 @@ export function ReservationForm({
                 (needsCode && !proof) ||
                 (!!changing && client.identity.kind === 'guest' && !manageProof)
               }
+              className="book-btn primary"
               onClick={() => void submit()}
             >
               {changing
@@ -465,11 +551,7 @@ export function ReservationForm({
                   ? t.bookNow
                   : t.requestApproval}
             </button>
-            <button
-              className="secondary"
-              disabled={pending}
-              onClick={forgetReview}
-            >
+            <button className="book-btn secondary" disabled={pending} onClick={forgetReview}>
               {t.back}
             </button>
           </div>

@@ -3,6 +3,7 @@ import {
   createBrowserAccountAuthRuntime,
 } from '@hallelujahhomechurch/account-client'
 import {
+  act,
   createEvent,
   fireEvent,
   render,
@@ -544,18 +545,20 @@ it('keeps month browsing, an overnight draft, and the selection on return consis
   const user = userEvent.setup()
   changeTime(screen.getByLabelText(t.start), '2033-09-20T23:00')
   changeTime(screen.getByLabelText(t.end), '2033-09-21T01:00')
-  await user.click(screen.getByText(b.en.browseMonth))
+  await user.click(screen.getByRole('button', { name: b.en.browseMonth }))
   expect(screen.getByLabelText(b.en.month)).toHaveValue('2033-09')
   changeTime(screen.getByLabelText(b.en.month), '2033-10')
   const date = await screen.findByRole('button', { name: /^2033-10-03 / })
   expect(date).toHaveAttribute('aria-pressed', 'false')
   expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T23:00')
   await user.click(date)
+  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T23:00')
+  await user.click(screen.getByRole('button', { name: /^2033-10-04 / }))
   expect(screen.getByLabelText(t.end)).toHaveValue('2033-10-04T01:00')
   await user.type(screen.getByLabelText(t.purpose), 'Choir')
   await user.click(screen.getByRole('button', { name: b.en.review }))
   await user.click(await screen.findByRole('button', { name: b.en.back }))
-  await user.click(screen.getByText(b.en.browseMonth))
+  await user.click(screen.getByRole('button', { name: b.en.browseMonth }))
   expect(
     await screen.findByRole('button', { name: /^2033-10-03 / }),
   ).toHaveAttribute('aria-pressed', 'true')
@@ -614,6 +617,75 @@ it('fills a free interval after a meeting without submitting, then previews the 
     await screen.findByRole('button', { name: b.en.requestApproval }),
   ).toBeDisabled()
   expect(reserve).not.toHaveBeenCalled()
+})
+
+it('keeps a known conflict blocked while browsing and checks the exact draft again when it is released', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const busy = { startsAt: from + ':00+08:00', endsAt: to + ':00+08:00' }
+  const availability = vi.spyOn(client, 'availability').mockImplementation(async (_resource, start) => ({
+    busyIntervals: start.startsWith('2033-08-31') ? [busy] : [],
+  }))
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  const start = await screen.findByLabelText(t.start)
+  changeTime(start, from)
+  changeTime(screen.getByLabelText(t.end), to)
+  const review = screen.getByRole('button', { name: b.en.review })
+  await waitFor(() => expect(review).toBeDisabled())
+  await user.click(screen.getByRole('button', { name: b.en.browseMonth }))
+  await user.click(screen.getByRole('button', { name: b.en.nextMonth }))
+  await screen.findByRole('button', { name: /^2033-10-01 / })
+  expect(review).toBeDisabled()
+  expect(screen.queryByRole('button', { name: b.en.recheckSlot })).toBeNull()
+  await user.click(screen.getByRole('button', { name: b.en.previousMonth }))
+  async function selectSameDay() {
+    if (!screen.queryByRole('button', { name: /^2033-09-20 / })) {
+      await user.click(screen.getByRole('button', { name: b.en.browseMonth }))
+    }
+    const date = await screen.findByRole('button', { name: /^2033-09-20 / })
+    await user.click(date)
+    await user.click(date)
+  }
+  await screen.findByRole('button', { name: /^2033-09-20 / })
+  availability.mockRejectedValueOnce(new Error('offline'))
+  await selectSameDay()
+  expect(await screen.findByRole('alert')).toHaveTextContent(t.requestFailed)
+  expect(review).toBeDisabled()
+  availability.mockResolvedValue({ busyIntervals: [] })
+  await selectSameDay()
+  expect(availability).toHaveBeenCalledWith(resource, '2033-09-20T01:00:00.000Z', '2033-09-20T02:00:00.000Z', expect.any(AbortSignal))
+  await waitFor(() => expect(review).toBeEnabled())
+  expect(start).toHaveValue(from)
+  expect(screen.queryByText(b.en.busySlot)).toBeNull()
+})
+
+it('ignores a slow conflict response after the user changes the selected time', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const availability = vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  changeTime(await screen.findByLabelText(t.start), from)
+  const end = screen.getByLabelText(t.end)
+  changeTime(end, to)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: b.en.browseMonth }))
+  const date = await screen.findByRole('button', { name: /^2033-09-20 / })
+  const review = screen.getByRole('button', { name: b.en.review })
+  let release!: () => void
+  availability.mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve({ busyIntervals: [{ startsAt: from + ':00+08:00', endsAt: to + ':00+08:00' }] })
+  }))
+  await user.click(date)
+  await user.click(date)
+  const signal = availability.mock.lastCall?.[3]
+  expect(review).toBeDisabled()
+  changeTime(end, '2033-09-20T11:00')
+  expect(signal?.aborted).toBe(true)
+  await waitFor(() => expect(review).toBeEnabled())
+  await act(async () => release())
+  expect(review).toBeEnabled()
+  expect(screen.queryByText(b.en.busySlot)).toBeNull()
 })
 
 it('shows no suggested time on failed reads or on a fully occupied day', async () => {
@@ -745,7 +817,8 @@ it.each(['guest', 'liff'] as const)(
       http,
     )
     render(<Portal client={client} locale="en" />)
-    changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+    fireEvent.click(await screen.findByRole('button', { name: b.en.fleetTitle }))
+    changeTime(screen.getByLabelText(b.en.pickup), pickup)
     changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
     fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
     expect(await screen.findByText(b.en.fleetIncomplete)).toBeVisible()
@@ -794,7 +867,8 @@ it('cancels stale fleet searches before checking additional vehicles and disting
       }),
   )
   render(<Portal client={client} locale="en" />)
-  changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+  fireEvent.click(await screen.findByRole('button', { name: b.en.fleetTitle }))
+  changeTime(screen.getByLabelText(b.en.pickup), pickup)
   changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
   fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
   await waitFor(() => expect(availability).toHaveBeenCalledTimes(4))
@@ -870,4 +944,224 @@ it('renews an expired visitor proof before another vehicle return attempt', asyn
     await user.click(screen.getByRole('button',{name:b.en.confirmReturn}))
   }
   expect(submit.mock.calls.map(call=>call[2])).toEqual(['first','renewed'])
+})
+
+it('filters the catalog by kind and keeps visible results while vehicle search times are edited', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  const van: Resource = { ...resource, key: 'van', name: 'Test van', kind: 'vehicle' }
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, kind: 'venue' }, van],
+  })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" />)
+  const toggle = await screen.findByRole('button', { name: b.en.fleetTitle })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('button', { name: b.en.fleetSearch })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Venues / }))
+  expect(screen.getByText(resource.name)).toBeVisible()
+  expect(screen.queryByText(van.name)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Vehicles / }))
+  expect(screen.queryByText(resource.name)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^All / }))
+  fireEvent.click(toggle)
+  changeTime(screen.getByLabelText(b.en.pickup), pickup)
+  changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
+  expect(screen.getByText(resource.name)).toBeVisible()
+  expect(screen.getByText(van.name)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+  await screen.findByText(b.en.fleetMatches)
+  changeTime(screen.getByLabelText(b.en.dropoff), '2033-09-22T05:30')
+  expect(screen.getByText(b.en.searchAgain)).toBeVisible()
+  expect(screen.getByRole('button', { name: /Test van/ })).toBeDisabled()
+})
+
+it('applies each duration across Taipei midnight and focuses the invalid purpose textarea', async () => {
+  await openBookingDetail()
+  changeTime(screen.getByLabelText(t.start), '2033-09-20T23:30')
+  for (const hours of [1, 2, 3, 4]) {
+    const shortcut = screen.getByRole('button', { name: hours === 1 ? '1 hour' : hours + ' hours' })
+    fireEvent.click(shortcut)
+    expect(shortcut).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-21T0' + (hours - 1) + ':30')
+  }
+  fireEvent.click(screen.getByRole('button', { name: b.en.review }))
+  const purpose = screen.getByRole('textbox', { name: t.purpose })
+  expect(purpose.tagName).toBe('TEXTAREA')
+  expect(purpose).toHaveFocus()
+  expect(purpose).toHaveAttribute('aria-invalid', 'true')
+})
+
+it('filters requests and releases local previews and returned photos when dismissed', async () => {
+  const client = new BookingClient({
+    kind: 'member',
+    subject: 'driver',
+    runtime: createBrowserAccountAuthRuntime({
+      client: createAccountSessionClient({ baseUrl: '' }),
+    }),
+  })
+  const trip = {
+    id: 'trip',
+    resourceName: 'Van',
+    resourceKind: 'vehicle' as const,
+    status: 'approved' as const,
+    startsAt: '2025-01-01T00:00:00Z',
+    endsAt: '2033-01-01T00:00:00Z',
+    version: 1,
+  }
+  const finished = {
+    ...trip,
+    id: 'past',
+    resourceName: 'Old van',
+    endsAt: '2025-01-02T00:00:00Z',
+    vehicleReturn: {
+      returnedAt: '2025-01-02T00:00:00Z',
+      condition: 'normal' as const,
+      photoId: 'image',
+    },
+  }
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [] })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [trip, finished] })
+  vi.spyOn(client, 'getReturnPhoto').mockResolvedValue(new Blob(['photo']))
+  const urls = {
+    createObjectURL: vi
+      .fn()
+      .mockReturnValueOnce('blob:first')
+      .mockReturnValueOnce('blob:second')
+      .mockReturnValueOnce('blob:third')
+      .mockReturnValueOnce('blob:download'),
+    revokeObjectURL: vi.fn(),
+  }
+  const NativeURL = globalThis.URL
+  vi.stubGlobal('URL', Object.assign(class extends NativeURL {}, urls))
+  try {
+    const user = userEvent.setup()
+    render(<Portal client={client} locale="en" initialHistory />)
+    expect(await screen.findByRole('button', { name: 'All 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'Active 1' }))
+    expect(screen.queryByText('Old van')).toBeNull()
+    await user.click(screen.getByRole('button', { name: b.en.returnVehicle }))
+    const input = screen.getByLabelText(b.en.attachPhoto)
+    const select = (name: string) =>
+      user.upload(input, new File(['image'], name, { type: 'image/png' }))
+    await user.upload(input, new File([], 'empty.png', { type: 'image/png' }))
+    expect(input).toHaveAccessibleDescription(b.en.emptyPhoto)
+    expect(screen.getByRole('button', { name: b.en.confirmReturn })).toBeDisabled()
+    expect(urls.createObjectURL).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('radio', { name: b.en.normal }))
+    expect(screen.getByRole('button', { name: b.en.withoutPhoto })).toBeEnabled()
+    expect(screen.getByRole('button', { name: b.en.confirmReturn })).toBeDisabled()
+    await select('one.png')
+    expect(input).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getByRole('button', { name: b.en.confirmReturn })).toBeEnabled()
+    await select('two.png')
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:first')
+    expect(screen.getByText('two.png')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: b.en.removePhoto }))
+    expect(screen.queryByText('two.png')).toBeNull()
+    expect(input).toHaveValue('')
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:second')
+    await select('two.png')
+    await user.click(screen.getByRole('button', { name: 'Past 1' }))
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:third')
+    expect(screen.queryByRole('heading', { name: 'Van' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: b.en.viewPhoto }))
+    expect(await screen.findByRole('img', { name: b.en.viewPhoto })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: b.en.hidePhoto }))
+    expect(screen.queryByRole('img', { name: b.en.viewPhoto })).toBeNull()
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:download')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('chooses a separate end date across months and keeps the overnight draft when using a daily slot', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const availability = vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" initialResource="room" />)
+  const start = await screen.findByLabelText(t.start)
+  const end = screen.getByLabelText(t.end)
+  changeTime(start, '2033-09-30T22:00')
+  changeTime(end, '2033-09-30T23:00')
+  await userEvent.click(screen.getByRole('button', { name: b.en.browseMonth }))
+  await userEvent.click(screen.getByRole('button', { name: /^2033-09-30 / }))
+  expect(screen.getByRole('button', { name: b.en.review })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: /^Use / })).toBeNull()
+  expect(screen.getByText(b.en.rangeEndPrompt)).toBeVisible()
+  const monthEnd = screen.getByRole('button', { name: /^2033-09-30 / })
+  monthEnd.focus()
+  await userEvent.keyboard('{ArrowRight}')
+  const monthStart = await screen.findByRole('button', { name: /^2033-10-01 / })
+  await waitFor(() => expect(monthStart).toHaveFocus())
+  await userEvent.click(await screen.findByRole('button', { name: /^2033-10-02 / }))
+  expect(start).toHaveValue('2033-09-30T22:00')
+  expect(end).toHaveValue('2033-10-02T23:00')
+  changeTime(end, '2033-10-02T08:00')
+  await userEvent.click(screen.getByRole('button', { name: 'Set end to 08:00' }))
+  expect(end).toHaveFocus()
+  changeTime(start, '2033-09-30T21:30')
+  await userEvent.click(await screen.findByRole('button', { name: 'Set start to 21:30' }))
+  expect(start).toHaveFocus()
+  changeTime(start, '2033-09-30T22:00')
+  expect(start).toHaveValue('2033-09-30T22:00')
+  expect(end).toHaveValue('2033-10-02T08:00')
+  await userEvent.type(screen.getByLabelText(t.purpose), 'Retreat')
+  availability.mockResolvedValueOnce({ busyIntervals: [{
+    startsAt: '2033-10-01T10:00:00+08:00', endsAt: '2033-10-01T12:00:00+08:00',
+  }] })
+  await userEvent.click(screen.getByRole('button', { name: b.en.review }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(b.en.busySlot)
+  expect(availability).toHaveBeenCalledWith(resource, '2033-09-30T14:00:00.000Z', '2033-10-02T00:00:00.000Z')
+  expect(screen.getByRole('button', { name: b.en.review })).toBeDisabled()
+  changeTime(end, '2033-10-02T08:30')
+  await waitFor(() => expect(screen.getByRole('button', { name: b.en.review })).toBeEnabled())
+  expect(availability).toHaveBeenCalledWith(resource, '2033-09-30T14:00:00.000Z', '2033-10-02T00:30:00.000Z', expect.any(AbortSignal))
+  expect(screen.getByLabelText(t.purpose)).toHaveValue('Retreat')
+  await userEvent.click(screen.getByRole('button', { name: b.en.review }))
+  expect(await screen.findByRole('button', { name: b.en.requestApproval })).toBeDisabled()
+})
+
+it('previews a reverse mouse drag and commits only on release, preserving the time of day', async () => {
+  await openBookingDetail()
+  const start = screen.getByLabelText(t.start)
+  const end = screen.getByLabelText(t.end)
+  changeTime(start, '2033-09-08T16:00')
+  changeTime(end, '2033-09-08T18:30')
+  await userEvent.click(screen.getByRole('button', { name: b.en.browseMonth }))
+  const first = await screen.findByRole('button', { name: /^2033-09-10 / })
+  const middle = screen.getByRole('button', { name: /^2033-09-11 / })
+  const last = screen.getByRole('button', { name: /^2033-09-12 / })
+  const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 }
+  fireEvent.pointerDown(last, pointer)
+  fireEvent.pointerOut(last, { ...pointer, relatedTarget: first })
+  fireEvent.pointerOver(first, { ...pointer, relatedTarget: last })
+  expect(middle).toHaveAttribute('aria-pressed', 'true')
+  expect(start).toHaveValue('2033-09-08T16:00')
+  fireEvent.pointerUp(first, { ...pointer, buttons: 0 })
+  expect(start).toHaveValue('2033-09-10T16:00')
+  expect(end).toHaveValue('2033-09-12T18:30')
+})
+
+it('cancels an unfinished range with Escape or an outside release and accepts a same-day keyboard selection', async () => {
+  await openBookingDetail()
+  const start = screen.getByLabelText(t.start)
+  changeTime(start, '2033-09-08T09:00')
+  changeTime(screen.getByLabelText(t.end), '2033-09-08T10:00')
+  await userEvent.click(screen.getByRole('button', { name: b.en.browseMonth }))
+  const date = screen.getByRole('button', { name: /^2033-09-12 / })
+  const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 }
+  fireEvent.pointerDown(date, pointer)
+  fireEvent.pointerUp(document.body, { ...pointer, buttons: 0 })
+  expect(start).toHaveValue('2033-09-08T09:00')
+  date.focus()
+  await userEvent.keyboard('{Enter}{Escape}')
+  expect(start).toHaveValue('2033-09-08T09:00')
+  expect(screen.getByRole('button', { name: b.en.review })).toBeEnabled()
+  date.focus()
+  await userEvent.keyboard('{Enter}{Enter}')
+  expect(start).toHaveValue('2033-09-12T09:00')
+  expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-12T10:00')
 })

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/locales'
 import { bookingFeedback, matchesError } from './feedback'
-import { BookingHeader, type BookingAccount } from './BookingHeader'
-import churchLogo from '../../public/assets/brand/logo.png?url'
+import { BookingHeader, BrandMark, type BookingAccount } from './BookingHeader'
+import { Building2, CalendarDays, Car, ClipboardList } from 'lucide-react'
 import {
   bookingResourceKey,
   legalReviewUrl,
@@ -30,6 +30,17 @@ interface Props {
   account?: BookingAccount
   onSignIn?: () => Promise<void>
 }
+function LoadingRows({ label }: { label: string }) {
+  return <div role="status" className="book-loading">
+    <span className="book-sr-only">{label}</span>
+    <i /><i /><i />
+  </div>
+}
+
+function activeReservation(row: Reservation) {
+  return row.status === 'requested' || (row.status === 'approved' && Date.parse(row.endsAt) > Date.now())
+}
+
 export function Portal({
   client,
   locale,
@@ -57,6 +68,7 @@ export function Portal({
   const [proof, setProof] = useState<Proof | null>(null)
   const [guestEmail, setGuestEmail] = useState('')
   const [rows, setRows] = useState<Reservation[] | null>(null)
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'active' | 'past'>('all')
   const [names, setNames] = useState<Record<string, string>>({})
   const [historyError, setHistoryError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -72,10 +84,7 @@ export function Portal({
   const [binding, setBinding] = useState(false)
   const [bindingUrl, setBindingUrl] = useState('')
   const guest = client.identity.kind === 'guest'
-  const email =
-    client.identity.kind === 'member'
-      ? client.identity.verifiedEmail
-      : undefined
+  const email = client.identity.kind === 'member' ? client.identity.verifiedEmail : undefined
   const isLine = client.identity.kind === 'liff'
   const renewed = useCallback(() => refresh((x) => x + 1), [])
   useEffect(() => {
@@ -117,22 +126,12 @@ export function Portal({
           setRows(loaded)
           cancel((current) =>
             current &&
-            loaded.some(
-              (row) =>
-                row.id === current.row.id &&
-                row.version === current.row.version,
-            )
+            loaded.some((row) => row.id === current.row.id && row.version === current.row.version)
               ? current
               : null,
           )
-          setNextCursor(
-            typeof r.nextCursor === 'string' && r.nextCursor
-              ? r.nextCursor
-              : null,
-          )
-          setNames(
-            Object.fromEntries((r.resources || []).map((x) => [x.key, x.name])),
-          )
+          setNextCursor(typeof r.nextCursor === 'string' && r.nextCursor ? r.nextCursor : null)
+          setNames(Object.fromEntries((r.resources || []).map((x) => [x.key, x.name])))
         }
       })
       .catch((err) => {
@@ -152,14 +151,11 @@ export function Portal({
       })
     return () => ctl.abort()
   }, [page, guest, proof, client, cursor, revision, t, text])
-  const navigate = (
-    p: typeof page,
-    key = '',
-    windowSelection?: LocalWindow,
-  ) => {
+  const navigate = (p: typeof page, key = '', windowSelection?: LocalWindow) => {
     setSelectedWindow(windowSelection)
     change(undefined)
     cancel(null)
+    setHistoryFilter('all')
     setPage(p)
     setHistoryCursors([])
     setNextCursor(null)
@@ -187,13 +183,7 @@ export function Portal({
         setReceipt('')
         setSelectedWindow(undefined)
         select(key || '')
-        setPage(
-          location.pathname === '/reservations'
-            ? 'history'
-            : key
-              ? 'detail'
-              : 'resources',
-        )
+        setPage(location.pathname === '/reservations' ? 'history' : key ? 'detail' : 'resources')
       }
     }
     window.addEventListener('popstate', back)
@@ -228,10 +218,11 @@ export function Portal({
       setReceipt(text.cancelled)
       renewed()
     } catch (err) {
-      if (!renewGuestProof(err) && (
+      if (
+        !renewGuestProof(err) &&
         err instanceof BookingError &&
         [403, 409, 412].includes(err.status)
-      )) {
+      ) {
         cancel(null)
         renewed()
       }
@@ -240,14 +231,18 @@ export function Portal({
       setBusy(false)
     }
   }
+  const activeRows = rows?.filter(activeReservation) ?? []
+  const pastRows = rows?.filter((row) => !activeReservation(row)) ?? []
+  const visibleRows =
+    historyFilter === 'active' ? activeRows : historyFilter === 'past' ? pastRows : rows
   const res = data?.resources.find((r) => r.key === selected)
   const resourceOf = (r: Reservation) =>
     data?.resources.find(
-      (s) =>
-        s.key === r.resourceKey || (!!r.resourceId && s.id === r.resourceId),
+      (s) => s.key === r.resourceKey || (!!r.resourceId && s.id === r.resourceId),
     )
   const nameOf = (r: Reservation) =>
-    r.resourceName || resourceOf(r)?.name ||
+    r.resourceName ||
+    resourceOf(r)?.name ||
     names[r.resourceKey || ''] ||
     r.resourceKey ||
     r.resourceId
@@ -256,25 +251,43 @@ export function Portal({
       {isLine ? (
         <header className="book-header">
           <div className="book-bar">
-            <span className="book-brand">
-              <img src={churchLogo} alt="" width="40" height="40" />
-              <strong>{messages[locale].login.brandTitle}</strong>
+            <span className="booking-site-brand">
+              <BrandMark locale={locale} />
             </span>
             <nav aria-label={t.name}>
-              <button aria-current={page !== 'history' ? 'page' : undefined} onClick={() => navigate('resources')}>{text.chooseResource}</button>
-              <button aria-current={page === 'history' ? 'page' : undefined} onClick={() => navigate('history')}>{text.myReservations}</button>
+              <button
+                aria-current={page !== 'history' ? 'page' : undefined}
+                onClick={() => navigate('resources')}
+              >
+                <CalendarDays aria-hidden="true" />
+                {text.chooseResource}
+              </button>
+              <button
+                aria-current={page === 'history' ? 'page' : undefined}
+                onClick={() => navigate('history')}
+              >
+                <ClipboardList aria-hidden="true" />
+                {text.myReservations}
+              </button>
             </nav>
           </div>
         </header>
       ) : (
-        <BookingHeader locale={locale} active={page === 'history' ? 'history' : 'resources'} navigate={navigate} account={account}
-          onSignIn={onSignIn && (() => {
-            setLoginFailed(false)
-            void onSignIn().catch(() => setLoginFailed(true))
-          })}
+        <BookingHeader
+          locale={locale}
+          active={page === 'history' ? 'history' : 'resources'}
+          navigate={navigate}
+          account={account}
+          onSignIn={
+            onSignIn &&
+            (() => {
+              setLoginFailed(false)
+              void onSignIn().catch(() => setLoginFailed(true))
+            })
+          }
         />
       )}
-      <main className="book-main">
+      <main className={page === 'history' ? 'book-main book-main--history' : 'book-main'}>
         {(page !== 'detail' || !res) && (
           <h1>
             {page === 'resources'
@@ -284,9 +297,7 @@ export function Portal({
                 : t.name}
           </h1>
         )}
-        {loginFailed && (
-          <p role="alert">{messages[locale].login.oauthCancelled}</p>
-        )}
+        {loginFailed && <p role="alert">{messages[locale].login.oauthCancelled}</p>}
         {receipt && (
           <p role="status" className="book-success">
             {receipt}
@@ -295,13 +306,11 @@ export function Portal({
         {listError && (
           <div role="alert">
             <p>{listError}</p>
-            <button onClick={renewed}>{text.retry}</button>
+            <button className="book-btn secondary" onClick={renewed}>
+              {text.retry}
+            </button>
             {needsLegal && legalReviewUrl(location.pathname) && (
-              <a
-                href={legalReviewUrl(location.pathname)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <a href={legalReviewUrl(location.pathname)} target="_blank" rel="noopener noreferrer">
                 {t.seeLegal}
               </a>
             )}
@@ -315,7 +324,7 @@ export function Portal({
             )}
             {isLine && !bindingUrl && (
               <button
-                className="secondary"
+                className="book-btn secondary"
                 disabled={binding}
                 onClick={() => {
                   setBinding(true)
@@ -333,7 +342,7 @@ export function Portal({
         )}
         {page === 'resources' &&
           (!data && !listError ? (
-            <p role="status">{text.loading}</p>
+            <LoadingRows label={text.loading} />
           ) : (
             data && (
               <ResourceList
@@ -357,18 +366,13 @@ export function Portal({
             locale={locale}
             t={t}
             text={text}
-            maskedEmail={
-              data?.maskedEmail ||
-              (email ? mask(email) : guestEmail || undefined)
-            }
+            maskedEmail={data?.maskedEmail || (email ? mask(email) : guestEmail || undefined)}
             refreshed={renewed}
             success={success}
             close={() => navigate(changing ? 'history' : 'resources')}
           />
         )}
-        {page === 'detail' && data && !res && (
-          <p role="status">{text.noLongerEligible}</p>
-        )}
+        {page === 'detail' && data && !res && <p role="status">{text.noLongerEligible}</p>}
         {page === 'history' && (
           <>
             {guest && !proof && (
@@ -389,6 +393,7 @@ export function Portal({
               <p role="alert">
                 {actionError || historyError}{' '}
                 <button
+                  className="book-btn secondary"
                   onClick={() => {
                     setActionError('')
                     renewed()
@@ -398,93 +403,133 @@ export function Portal({
                 </button>
               </p>
             )}
-            {(!guest || proof) && !rows && !historyError && (
-              <p role="status">{text.loading}</p>
-            )}
-            {(!guest || proof) && rows?.length === 0 && (
-              <p>{text.noReservations}</p>
-            )}
-            {(!guest || proof) &&
-              rows?.map((r) => (
-                <article key={r.id} className="book-row">
-                  <div>
-                    <h2>{nameOf(r)}</h2>
-                    <p>
-                      {describe(r.startsAt, r.endsAt, locale)} · {t.timezone}
-                    </p>
-                    <p>{text.statuses[r.status]}</p>
-                    {r.status === 'requested' && <p>{t.pendingPolicy}</p>}
-                    {r.pendingReschedule && (
-                      <p>
-                        {t.changePending} ·{' '}
-                        {describe(
-                          r.pendingReschedule.startsAt,
-                          r.pendingReschedule.endsAt,
-                          locale,
+            {(!guest || proof) && !rows && !historyError && <LoadingRows label={text.loading} />}
+            {(!guest || proof) && rows?.length === 0 && <p>{text.noReservations}</p>}
+            {(!guest || proof) && !!rows?.length && (
+              <>
+                <div className="book-tabs" role="group" aria-label={text.status}>
+                  {(
+                    [
+                      ['all', t.filterAll, rows.length],
+                      ['active', t.filterActive, activeRows.length],
+                      ['past', t.filterPast, pastRows.length],
+                    ] as const
+                  ).map(([key, label, count]) => (
+                    <button
+                      key={key}
+                      aria-pressed={historyFilter === key}
+                      onClick={() => {
+                        cancel(null)
+                        setHistoryFilter(key)
+                      }}
+                    >
+                      {label} <small>{count}</small>
+                    </button>
+                  ))}
+                </div>
+                <div className="book-history-list">
+                  {!visibleRows?.length && <p>{t.noMatches}</p>}
+                  {visibleRows?.map((r) => {
+                    const isVehicle = (r.resourceKind ?? resourceOf(r)?.kind) === 'vehicle'
+                    const Icon = isVehicle ? Car : Building2
+                    return (
+                      <article
+                        key={r.id}
+                        className={'book-row' + (activeReservation(r) ? '' : ' book-row--muted')}
+                      >
+                        <div className="book-row-main">
+                          <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
+                          <div className="book-row-info">
+                            <div className="book-row-title">
+                              <h2>{nameOf(r)}</h2>
+                              <span className="book-status" data-status={r.status}>
+                                {text.statuses[r.status]}
+                              </span>
+                            </div>
+                            <p>
+                              {describe(r.startsAt, r.endsAt, locale)} · {t.timezone}
+                            </p>
+                            {r.status === 'requested' && <small>{t.pendingShort}</small>}
+                            {r.pendingReschedule && (
+                              <p>
+                                {t.changePending} ·{' '}
+                                {describe(
+                                  r.pendingReschedule.startsAt,
+                                  r.pendingReschedule.endsAt,
+                                  locale,
+                                )}
+                              </p>
+                            )}
+                          </div>
+                          {['requested', 'approved'].includes(r.status) &&
+                            Date.parse(r.startsAt) > Date.now() && (
+                              <div className="book-actions">
+                                {cancelling?.row.id === r.id ? (
+                                  <>
+                                    <button
+                                      className="book-btn danger"
+                                      disabled={busy}
+                                      onClick={() => void cancelNow()}
+                                    >
+                                      {t.confirm} · {text.cancel}
+                                    </button>
+                                    <button
+                                      className="book-btn secondary"
+                                      disabled={busy}
+                                      onClick={() => cancel(null)}
+                                    >
+                                      {t.close}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      className="book-btn danger"
+                                      onClick={() => cancel({ row: r, key: crypto.randomUUID() })}
+                                    >
+                                      {text.cancel}
+                                    </button>
+                                    {r.status === 'approved' &&
+                                      !r.pendingReschedule &&
+                                      resourceOf(r) && (
+                                        <button
+                                          className="book-btn secondary"
+                                          onClick={() => {
+                                            navigate('detail', resourceOf(r)!.key)
+                                            change(r)
+                                          }}
+                                        >
+                                          {t.reschedule}
+                                        </button>
+                                      )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                        </div>
+                        {isVehicle && (
+                          <VehicleReturn
+                            client={client}
+                            row={r}
+                            locale={locale}
+                            t={t}
+                            proof={proof?.proof}
+                            onProofError={renewGuestProof}
+                            onReturned={renewed}
+                            retryMessage={text.requestFailed}
+                          />
                         )}
-                      </p>
-                    )}
-                  </div>
-                  {(r.resourceKind === 'vehicle' || resourceOf(r)?.kind === 'vehicle') && (
-                    <VehicleReturn client={client} row={r} locale={locale} t={t}
-                      proof={proof?.proof} onProofError={renewGuestProof} onReturned={renewed} retryMessage={text.requestFailed} />
-                  )}
-                  {['requested', 'approved'].includes(r.status) &&
-                    Date.parse(r.startsAt) > Date.now() && (
-                      <div className="book-actions">
-                        {cancelling?.row.id === r.id ? (
-                          <>
-                            <button
-                              disabled={busy}
-                              onClick={() => void cancelNow()}
-                            >
-                              {t.confirm} · {text.cancel}
-                            </button>
-                            <button
-                              className="secondary"
-                              disabled={busy}
-                              onClick={() => cancel(null)}
-                            >
-                              {t.close}
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              className="secondary"
-                              onClick={() =>
-                                cancel({ row: r, key: crypto.randomUUID() })
-                              }
-                            >
-                              {text.cancel}
-                            </button>
-                            {r.status === 'approved' &&
-                              !r.pendingReschedule &&
-                              resourceOf(r) && (
-                                <button
-                                  className="secondary"
-                                  onClick={() => {
-                                    navigate('detail', resourceOf(r)!.key)
-                                    change(r)
-                                  }}
-                                >
-                                  {t.reschedule}
-                                </button>
-                              )}
-                          </>
-                        )}
-                      </div>
-                    )}
-                </article>
-              ))}
+                      </article>
+                    )
+                  })}
+                </div>
+              </>
+            )}
             {isLine && (cursor || nextCursor) && (
-              <nav
-                className="book-actions"
-                aria-label={text.reservationHistory}
-              >
+              <nav className="book-actions" aria-label={text.reservationHistory}>
                 {cursor && (
                   <button
-                    className="secondary"
+                    className="book-btn secondary"
                     disabled={busy}
                     onClick={() => {
                       cancel(null)
@@ -497,7 +542,7 @@ export function Portal({
                 )}
                 {nextCursor && !historyCursors.includes(nextCursor) && (
                   <button
-                    className="secondary"
+                    className="book-btn secondary"
                     disabled={busy}
                     onClick={() => {
                       cancel(null)

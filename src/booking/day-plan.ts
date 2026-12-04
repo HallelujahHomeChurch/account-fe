@@ -54,11 +54,35 @@ export function suggestedWindow(
   return { start, end: start + length }
 }
 
+export type SlotChoice =
+  | { field: 'start' | 'end'; at: number }
+  | { field: 'window'; start: number; end: number }
+
+export function slotChoice(
+  gap: DaySegment,
+  start: number,
+  end: number,
+  field: 'start' | 'end',
+  spansDays: boolean,
+): SlotChoice | null {
+  if (gap.busy) return null
+  if (field === 'end') {
+    if (gap.end <= start) return null
+    const keepEnd = end > gap.start && end <= gap.end && end > start
+    return { field, at: keepEnd ? end : gap.end }
+  }
+  // A single day's slot can set the start, but cannot bound an overnight booking.
+  if (spansDays) {
+    return { field, at: start >= gap.start && start < gap.end ? start : gap.start }
+  }
+  return { field: 'window', ...suggestedWindow(gap, start, end - start) }
+}
+
+export function clockOnDay(day: string, instant: number) {
+  const local = taipeiInput(instant)
+  return local.startsWith(day) ? local.slice(11) : '24:00'
+}
+
 export function clockRange(day: string, start: number, end: number) {
-  const last = taipeiInput(end)
-  return (
-    taipeiInput(start).slice(11) +
-    '–' +
-    (last.startsWith(day) ? last.slice(11) : '24:00')
-  )
+  return clockOnDay(day, start) + '–' + clockOnDay(day, end)
 }

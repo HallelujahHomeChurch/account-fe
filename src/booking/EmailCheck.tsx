@@ -15,12 +15,14 @@ interface Props {
   labels: BookingLabels
   text: Messages['resources']
   errorText: string
+  embedded?: boolean
   draft?: EmailDraft
   onProof: (proof: Proof, email: string) => void
 }
 export function EmailCheck({
   client,
   labels: t,
+  embedded,
   draft,
   onProof,
   errorText,
@@ -28,9 +30,7 @@ export function EmailCheck({
 }: Props) {
   const [email, setEmail] = useState('')
   const address =
-    client.identity.kind === 'member'
-      ? client.identity.verifiedEmail || ''
-      : email.trim()
+    client.identity.kind === 'member' ? client.identity.verifiedEmail || '' : email.trim()
   const [code, setCode] = useState('')
   const [challenge, setChallenge] = useState<Challenge | null>(null)
   const [pending, setPending] = useState(false)
@@ -43,22 +43,20 @@ export function EmailCheck({
     setError('')
     try {
       if (challenge)
-        onProof(
-          await client.verify(challenge.challengeId, code.trim(), draft),
-          address,
-        )
+        onProof(await client.verify(challenge.challengeId, code.trim(), draft), address)
       else setChallenge(await client.emailChallenge(address, draft))
     } catch (cause) {
-      setNeedsContact(
-        matchesError(cause, 428, 'verified_review_contact_required'),
-      )
+      setNeedsContact(matchesError(cause, 428, 'verified_review_contact_required'))
       setError(bookingFeedback(cause, t, text, errorText))
     } finally {
       setPending(false)
     }
   }
   return (
-    <form className="book-form book-verification" onSubmit={submit}>
+    <form
+      className={'book-verification' + (embedded ? ' book-verification--embedded' : ' book-card')}
+      onSubmit={submit}
+    >
       <h3>{t.verify}</h3>
       {client.identity.kind === 'member' && address && (
         <p>
@@ -69,6 +67,7 @@ export function EmailCheck({
         <label>
           {t.email}
           <input
+            className="book-input"
             name="email"
             type="email"
             autoComplete="email"
@@ -85,6 +84,7 @@ export function EmailCheck({
           <label>
             {t.code}
             <input
+              className="book-input"
               autoComplete="one-time-code"
               inputMode="numeric"
               required
@@ -97,22 +97,18 @@ export function EmailCheck({
       )}
       {error && <p role="alert">{error}</p>}
       {needsContact && accountOrigin() && (
-        <a
-          href={accountOrigin() + '/profile'}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        <a href={accountOrigin() + '/profile'} target="_blank" rel="noopener noreferrer">
           {t.verifyEmail}
         </a>
       )}
       <div className="book-actions">
-        <button type="submit" disabled={pending}>
+        <button className="book-btn secondary" type="submit" disabled={pending}>
           {challenge ? t.check : t.send}
         </button>
         {challenge && (
           <button
             type="button"
-            className="secondary"
+            className="book-btn ghost"
             disabled={pending}
             onClick={() => {
               setChallenge(null)

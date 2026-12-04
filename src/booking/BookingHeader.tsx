@@ -24,6 +24,14 @@ interface Props {
   onSignIn?: () => void
 }
 
+export function BrandMark({ locale }: { locale: Locale }) {
+  return <>
+    <img src={churchLogo} alt="" width="40" height="40" />
+    <span><strong>{messages[locale === 'en' ? 'zh-Hant' : locale].login.brandTitle}</strong>
+      <small lang="en">{messages.en.login.brandTitle}</small></span>
+  </>
+}
+
 export function BookingHeader({ locale, active, navigate, account, onSignIn }: Props) {
   const { nav, login, resources, authErrors } = messages[locale]
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -50,10 +58,9 @@ export function BookingHeader({ locale, active, navigate, account, onSignIn }: P
     navigate(destination)
   }
 
-  return <header className="booking-site-header">
+  return <><header className="booking-site-header">
     <a className="booking-site-brand" href={home} aria-label={login.brandTitle + ' · ' + nav.churchSite}>
-      <img src={churchLogo} alt="" width="40" height="40" />
-      <span><strong>{login.brandTitle}</strong>{locale !== 'en' && <small lang="en">{messages.en.login.brandTitle}</small>}</span>
+      <BrandMark locale={locale} />
     </a>
     <nav className="booking-site-nav" aria-label={bookingMessages[locale].name}>
       <div className="booking-site-links">
@@ -84,6 +91,7 @@ export function BookingHeader({ locale, active, navigate, account, onSignIn }: P
         <span className="booking-account-caption" aria-hidden="true">{nav.my}</span>
       </div>
     </nav>
-    {logoutFailed && <p role="alert">{authErrors.signOutFailed}</p>}
   </header>
+    {logoutFailed && <p className="book-header-alert" role="alert">{authErrors.signOutFailed}</p>}
+  </>
 }
