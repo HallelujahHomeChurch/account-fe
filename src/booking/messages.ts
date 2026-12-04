@@ -2,6 +2,8 @@ import type { Locale } from '../i18n/locales'
 
 export const bookingMessages = {
   'zh-Hant': {
+    startDate: '開始日',
+    endDate: '結束日',
     filterAll: '全部',
     filterVenues: '場地',
     filterVehicles: '車輛',
@@ -104,6 +106,8 @@ export const bookingMessages = {
     email: 'Email',
   },
   'zh-Hans': {
+    startDate: '开始日',
+    endDate: '结束日',
     filterAll: '全部',
     filterVenues: '场地',
     filterVehicles: '车辆',
@@ -206,6 +210,8 @@ export const bookingMessages = {
     email: 'Email',
   },
   en: {
+    startDate: 'Start date',
+    endDate: 'End date',
     filterAll: 'All',
     filterVenues: 'Venues',
     filterVehicles: 'Vehicles',
@@ -314,6 +320,8 @@ export const bookingMessages = {
     email: 'Email',
   },
   ja: {
+    startDate: '開始日',
+    endDate: '終了日',
     filterAll: 'すべて',
     filterVenues: '施設',
     filterVehicles: '車両',
@@ -422,6 +430,8 @@ export const bookingMessages = {
     email: 'メール',
   },
   ko: {
+    startDate: '시작일',
+    endDate: '종료일',
     filterAll: '전체',
     filterVenues: '공간',
     filterVehicles: '차량',

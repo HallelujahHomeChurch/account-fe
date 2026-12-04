@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react'
 import { DatePicker } from '@hallelujahhomechurch/ui'
 import type { useMonthAvailability } from './useMonthAvailability'
 import { dayShift, iso, occupiedBounds, monthDays, taipeiDate } from './time'
-import { clockRange, dayPlan, suggestedWindow } from './day-plan'
+import { clockOnDay, clockRange, dayPlan, slotChoice, type SlotChoice } from './day-plan'
 import type { BookingLabels } from './messages'
 
 export function Calendar({
@@ -11,13 +11,16 @@ export function Calendar({
   locale,
   t,
   loadFailed,
-  day,
+  startDay,
+  endDay,
+  dateField,
+  setDateField,
   visibleMonth,
   setMonth,
   select,
   preferredStart,
-  duration,
-  onPickWindow,
+  preferredEnd,
+  onPickSlot,
   changing,
   loading,
 }: {
@@ -25,16 +28,23 @@ export function Calendar({
   locale: string
   t: BookingLabels
   loadFailed: string
-  day: string
+  startDay: string
+  endDay: string
+  dateField: 'start' | 'end'
+  setDateField: (field: 'start' | 'end') => void
   visibleMonth: string
   setMonth: (month: string) => void
   preferredStart: number
-  duration: number
-  onPickWindow: (start: number, end: number) => void
+  preferredEnd: number
+  onPickSlot: (choice: SlotChoice) => void
   changing: boolean
   loading: string
   select: (day: string) => void
 }) {
+  const day = dateField === 'end' ? endDay : startDay
+  const today = taipeiDate()
+  const minDay = dateField === 'end' && startDay > today ? startDay : today
+  const spansDays = preferredEnd > preferredStart && startDay !== endDay
   const { current, retry } = availability
   const [expiredDay, setExpiredDay] = useState('')
   const [monthOpen, setMonthOpen] = useState(
@@ -76,6 +86,14 @@ export function Calendar({
       : null
   return (
     <section className="book-calendar" aria-label={t.daily}>
+      <div className="book-tabs" role="group" aria-label={t.windowLabel}>
+        {(['start', 'end'] as const).map(field => (
+          <button key={field} type="button" aria-pressed={dateField === field}
+            onClick={() => setDateField(field)}>
+            {field === 'start' ? t.startDate : t.endDate}
+          </button>
+        ))}
+      </div>
       <div className={'book-day-heading' + (monthOpen ? ' book-day-heading--month' : '')}>
         <h2 className={monthOpen ? 'book-sr-only' : undefined}>{t.daily}</h2>
         {monthOpen && (
@@ -88,9 +106,10 @@ export function Calendar({
               aria-label={t.month}
               type="month"
               value={visibleMonth}
-              min={taipeiDate().slice(0, 7)}
+              min={minDay.slice(0, 7)}
               onChange={(e) => {
-                if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)) setMonth(e.target.value)
+                const value = e.target.value
+                if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= minDay.slice(0, 7)) setMonth(value)
               }}
             />
           </label>
@@ -101,7 +120,7 @@ export function Calendar({
               className="book-btn ghost"
               type="button"
               aria-label={t.previousMonth}
-              disabled={visibleMonth <= taipeiDate().slice(0, 7)}
+              disabled={visibleMonth <= minDay.slice(0, 7)}
               onClick={() => moveMonth(-1)}
             >
               <ChevronLeft />
@@ -120,16 +139,16 @@ export function Calendar({
         {!monthOpen && (
           <div className="book-date-picker">
             <DatePicker
-              label={t.date}
+              label={dateField === 'end' ? t.endDate : t.date}
               value={day}
-              minValue={taipeiDate()}
+              minValue={minDay}
               labels={{
                 calendar: t.calendar,
                 previous: t.previousMonth,
                 next: t.nextMonth,
               }}
               onChange={(date) => {
-                if (date && date >= taipeiDate()) select(date)
+                if (date && date >= minDay) select(date)
               }}
             />
           </div>
@@ -165,7 +184,7 @@ export function Calendar({
               <button
                 key={date}
                 type="button"
-                disabled={!current?.slots || date < taipeiDate()}
+                disabled={!current?.slots || date < minDay}
                 style={i === 0 ? { gridColumnStart: weekday + 1 } : undefined}
                 aria-label={current?.slots ? date + ' ' + (busy ? t.occupied : t.free) : date}
                 aria-pressed={date === day}
@@ -213,38 +232,38 @@ export function Calendar({
           <ul className="book-time-list" aria-label={t.daily}>
             {segments.map((part) => {
               const range = clockRange(day, part.start, part.end)
-              const suggestion = suggestedWindow(part, preferredStart, duration)
+              const choice = slotChoice(part, preferredStart, preferredEnd, dateField, spansDays)
+              const time = choice && (choice.field === 'window'
+                ? clockRange(day, choice.start, choice.end)
+                : clockOnDay(day, choice.at))
               return (
                 <li
                   key={part.start}
                   data-busy={part.busy}
                   data-selected={
                     !part.busy &&
-                    duration > 0 &&
-                    preferredStart >= part.start &&
-                    preferredStart + duration <= part.end
+                    preferredEnd > preferredStart &&
+                    preferredStart < part.end && preferredEnd > part.start
                   }
                 >
                   <span>
                     <strong>{range}</strong>
                     <small>{part.busy ? t.busy : t.available}</small>
                   </span>
-                  {!part.busy && (
+                  {choice && (
                     <button
                       type="button"
-                      aria-label={
-                        t.useSlot + ' ' + clockRange(day, suggestion.start, suggestion.end)
-                      }
+                      aria-label={t.useSlot + ' ' + time}
                       className="book-btn secondary"
                       onClick={() => {
                         const instant = Date.now()
-                        if (suggestion.start <= instant) {
+                        if ((choice.field === 'window' ? choice.start : choice.at) <= instant) {
                           setExpiredDay(day)
                           setNow(instant)
                           return
                         }
                         setExpiredDay('')
-                        onPickWindow(suggestion.start, suggestion.end)
+                        onPickSlot(choice)
                       }}
                     >
                       {t.useSlot}

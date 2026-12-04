@@ -57,6 +57,7 @@ export function ReservationForm({
   const [initial] = useState(() => selectedWindow || initialWindow(changing))
   const [start, setStart] = useState(initial.start)
   const [end, setEnd] = useState(initial.end)
+  const [dateField, setDateField] = useState<keyof LocalWindow>('start')
   const [visibleMonth, setMonth] = useState(initial.start.slice(0, 7))
   type Field = 'start' | 'end' | 'purpose'
   const form = useRef<HTMLFormElement>(null)
@@ -153,9 +154,18 @@ export function ReservationForm({
   function updateStart(value: string) {
     setStart(value)
     setSlotError('')
-    if (/^\d{4}-(0[1-9]|1[0-2])-/.test(value)) setMonth(value.slice(0, 7))
+    if (dateField === 'start' && value) setMonth(value.slice(0, 7))
+  }
+  function updateEnd(value: string) {
+    setEnd(value)
+    setSlotError('')
+    if (dateField === 'end' && value) setMonth(value.slice(0, 7))
   }
   function selectDay(day: string) {
+    if (dateField === 'end') {
+      updateEnd(day + 'T' + (end.slice(11) || start.slice(11) || '09:00'))
+      return
+    }
     const newStart = day + 'T' + (start.slice(11) || '09:00')
     const duration = endMs > startMs ? endMs - startMs : 3600000
     updateStart(newStart)
@@ -317,18 +327,30 @@ export function ReservationForm({
             locale={locale}
             t={t}
             loadFailed={text.retry}
-            day={start.slice(0, 10)}
+            startDay={start.slice(0, 10)}
+            endDay={end.slice(0, 10)}
+            dateField={dateField}
+            setDateField={(field) => {
+              setDateField(field)
+              const date = field === 'end' && end >= start ? end : start
+              if (date) setMonth(date.slice(0, 7))
+            }}
             visibleMonth={visibleMonth}
             setMonth={setMonth}
             select={selectDay}
             changing={!!changing}
             loading={text.loading}
             preferredStart={startMs}
-            duration={endMs - startMs}
-            onPickWindow={(from, to) => {
-              updateStart(taipeiInput(from))
-              setEnd(taipeiInput(to))
-              focusField({ field: 'start' })
+            preferredEnd={endMs}
+            onPickSlot={(choice) => {
+              if (choice.field === 'end') {
+                updateEnd(taipeiInput(choice.at))
+                focusField({ field: 'end' })
+              } else {
+                updateStart(taipeiInput(choice.field === 'window' ? choice.start : choice.at))
+                if (choice.field === 'window') setEnd(taipeiInput(choice.end))
+                focusField({ field: 'start' })
+              }
             }}
           />
           <form ref={form} noValidate onSubmit={preview} className="book-form">
@@ -352,10 +374,7 @@ export function ReservationForm({
                 {...fieldProps('end')}
                 type="datetime-local"
                 value={end}
-                onChange={(e) => {
-                  setEnd(e.target.value)
-                  setSlotError('')
-                }}
+                onChange={(e) => updateEnd(e.target.value)}
               />
             </label>
             {errorHint('end')}
@@ -371,10 +390,7 @@ export function ReservationForm({
                     unitDisplay: 'long',
                   }).format(hours)}
                   aria-pressed={endMs - startMs === hours * 3600000}
-                  onClick={() => {
-                    setEnd(taipeiInput(startMs + hours * 3600000))
-                    setSlotError('')
-                  }}
+                  onClick={() => updateEnd(taipeiInput(startMs + hours * 3600000))}
                 >
                   +{hours}h
                 </button>

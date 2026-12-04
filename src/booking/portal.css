@@ -123,6 +123,7 @@ textarea.book-input { resize: vertical; }
 .book-durations [aria-pressed=true], .book-segments label:has(:checked) { box-shadow: inset 0 0 0 1px var(--hhc-control-border); font-weight: 700; }
 .book-month-nav { display: flex; align-items: center; gap: .5rem; }
 .book-day-heading > span { margin-inline-start: auto; font-size: .8125rem; color: var(--hhc-text-muted); }
+.book-calendar > .book-tabs { margin-bottom: .65rem; border-bottom: 1px solid var(--hhc-border); }
 .book-day-heading { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .5rem; margin-bottom: .75rem; }
 .book-day-heading--month { display: flex; flex-wrap: wrap; }
 .book-date-picker { min-width: 0; }
