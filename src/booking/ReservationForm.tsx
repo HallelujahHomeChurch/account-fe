@@ -67,16 +67,14 @@ export function ReservationForm({
   useEffect(() => {
     if (focusRequest) {
       const input = form.current?.elements.namedItem(focusRequest.field)
-      if (input instanceof HTMLInputElement) {
+      if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
         input.focus()
-        input.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+        input.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       }
     }
   }, [focusRequest])
   const [purpose, setPurpose] = useState('')
-  const [review, setReview] = useState<{ draft: Draft; key: string } | null>(
-    null,
-  )
+  const [review, setReview] = useState<{ draft: Draft; key: string } | null>(null)
   const [proof, setProof] = useState<Proof | null>(null)
   const [recipient, setRecipient] = useState(maskedEmail || '')
   const [pending, setPending] = useState(false)
@@ -91,9 +89,7 @@ export function ReservationForm({
     !review,
   )
   const needsCode =
-    !changing &&
-    (client.identity.kind === 'guest' ||
-      resource.requiresEmailVerification === true)
+    !changing && (client.identity.kind === 'guest' || resource.requiresEmailVerification === true)
   useEffect(() => {
     setRecipient(maskedEmail || '')
   }, [maskedEmail])
@@ -123,13 +119,9 @@ export function ReservationForm({
       setCheckAddress(true)
     }
     if (matchesError(cause, 428, 'policy_acceptance_required')) setLegal(true)
-    if (
-      cause instanceof BookingError &&
-      [403, 404, 409, 412, 422].includes(cause.status)
-    ) {
+    if (cause instanceof BookingError && [403, 404, 409, 412, 422].includes(cause.status)) {
       forgetReview()
-      if (matchesError(cause, 409, 'policy_changed') || cause.status === 412)
-        refreshed()
+      if (matchesError(cause, 409, 'policy_changed') || cause.status === 412) refreshed()
     }
     setError(bookingFeedback(cause, t, text, text.requestFailed))
   }
@@ -140,8 +132,7 @@ export function ReservationForm({
     endMs > startMs &&
     availability.current?.slots?.some((slot) => overlaps(slot, startMs, endMs))
   // Compare the Taipei civil minutes displayed by the two datetime-local controls.
-  const originalWindow =
-    changing && start === initial.start && end === initial.end
+  const originalWindow = changing && start === initial.start && end === initial.end
   const trimmedPurpose = purpose.trim()
   const purposeLength = Array.from(trimmedPurpose).length
   const purposeLimit = 600
@@ -178,10 +169,7 @@ export function ReservationForm({
       required: true,
       'aria-invalid': invalid,
       'aria-describedby':
-        [
-          field === 'purpose' && 'booking-purpose-count',
-          invalid && 'booking-' + field + '-error',
-        ]
+        [field === 'purpose' && 'booking-purpose-count', invalid && 'booking-' + field + '-error']
           .filter(Boolean)
           .join(' ') || undefined,
     }
@@ -212,9 +200,7 @@ export function ReservationForm({
     if (pending) return
     setAttempted(true)
     const errors = validate()
-    const first = (['start', 'end', 'purpose'] as const).find(
-      (field) => errors[field],
-    )
+    const first = (['start', 'end', 'purpose'] as const).find((field) => errors[field])
     if (first) {
       focusField({ field: first })
       return
@@ -233,9 +219,7 @@ export function ReservationForm({
       const availability = await client.availability(resource, from, to)
       if (
         !changing &&
-        (availability.busyIntervals || []).some((s) =>
-          overlaps(s, startMs, endMs),
-        )
+        (availability.busyIntervals || []).some((s) => overlaps(s, startMs, endMs))
       ) {
         refreshAvailability((x) => x + 1)
         setSlotError(t.busySlot)
@@ -269,10 +253,7 @@ export function ReservationForm({
   }
   async function submit() {
     if (!review || pending) return
-    if (
-      (needsCode && !proof) ||
-      (changing && client.identity.kind === 'guest' && !manageProof)
-    )
+    if ((needsCode && !proof) || (changing && client.identity.kind === 'guest' && !manageProof))
       return
     setPending(true)
     setError('')
@@ -309,30 +290,26 @@ export function ReservationForm({
         </a>
       )}
       {checkAddress && accountOrigin() && (
-        <a
-          target="_blank"
-          rel="noopener noreferrer"
-          href={accountOrigin() + '/profile'}
-        >
+        <a target="_blank" rel="noopener noreferrer" href={accountOrigin() + '/profile'}>
           {t.verifyEmail}
         </a>
       )}
     </>
   )
   return (
-    <section className="book-detail">
-      <button className="book-back" onClick={close}>
+    <section className={review ? 'book-detail book-detail--review' : 'book-detail'}>
+      <button
+        className="book-btn ghost book-back"
+        disabled={pending}
+        onClick={review ? forgetReview : close}
+      >
         ← {t.close}
       </button>
-      <h1>{resource.name}</h1>
-      <p>
-        {resource.approvalMode === 'manual'
-          ? t.pendingPolicy
-          : resource.approvalMode === 'automatic'
-            ? text.instantPolicy
-            : t.unknown}
-      </p>
-      {changing && <p>{t.keep}</p>}
+      <div className="book-title-row">
+        <h1>{review ? t.review : resource.name}</h1>
+        {!review && resource.approvalMode === 'manual' && <span>{t.reviewRequired}</span>}
+      </div>
+      {changing && <p className="book-muted-note">{t.keep}</p>}
       {!review ? (
         <fieldset disabled={pending} className="book-columns">
           <Calendar
@@ -356,10 +333,11 @@ export function ReservationForm({
           />
           <form ref={form} noValidate onSubmit={preview} className="book-form">
             <h2>{changing ? t.reschedule : text.requestTitle}</h2>
-            <p>{t.timezone}</p>
+
             <label htmlFor="booking-start">
               {resource.kind === 'vehicle' ? t.pickup : text.start}
               <input
+                className="book-input"
                 {...fieldProps('start')}
                 type="datetime-local"
                 value={start}
@@ -370,6 +348,7 @@ export function ReservationForm({
             <label htmlFor="booking-end">
               {resource.kind === 'vehicle' ? t.dropoff : text.end}
               <input
+                className="book-input"
                 {...fieldProps('end')}
                 type="datetime-local"
                 value={end}
@@ -380,10 +359,33 @@ export function ReservationForm({
               />
             </label>
             {errorHint('end')}
+            <div className="book-durations">
+              {[1, 2, 3, 4].map((hours) => (
+                <button
+                  key={hours}
+                  type="button"
+                  disabled={!Number.isFinite(startMs)}
+                  aria-label={new Intl.NumberFormat(locale, {
+                    style: 'unit',
+                    unit: 'hour',
+                    unitDisplay: 'long',
+                  }).format(hours)}
+                  aria-pressed={endMs - startMs === hours * 3600000}
+                  onClick={() => {
+                    setEnd(taipeiInput(startMs + hours * 3600000))
+                    setSlotError('')
+                  }}
+                >
+                  +{hours}h
+                </button>
+              ))}
+            </div>
             {!changing && (
               <label htmlFor="booking-purpose">
                 {text.purpose}
-                <input
+                <textarea
+                  rows={3}
+                  className="book-input"
                   {...fieldProps('purpose')}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
@@ -397,26 +399,47 @@ export function ReservationForm({
             )}
             {errorHint('purpose')}
             {feedback}
-            <button disabled={pending || !resource.approvalMode}>
+            <button className="book-btn primary" disabled={pending || !resource.approvalMode}>
               {t.review}
             </button>
+            {resource.approvalMode === 'manual' && (
+              <small className="book-footnote">{t.pendingShort}</small>
+            )}
+            {!resource.approvalMode && <small>{t.unknown}</small>}
           </form>
         </fieldset>
       ) : (
         <div className="book-review">
-          <h2>{t.review}</h2>
-          <p>
-            {describe(review.draft.startsAt, review.draft.endsAt, locale)} ·{' '}
-            {t.timezone}
-          </p>
-          {review.draft.purpose && <p>{review.draft.purpose}</p>}
-          {resource.approvalMode === 'manual' && recipient && (
-            <p>
-              {t.recipient} <b>{recipient}</b>
-            </p>
-          )}
+          <dl className="book-summary-list">
+            <div>
+              <dt>{t.itemLabel}</dt>
+              <dd>
+                {resource.name}
+                {resource.approvalMode === 'manual' && <small> · {t.reviewRequired}</small>}
+              </dd>
+            </div>
+            <div>
+              <dt>{t.windowLabel}</dt>
+              <dd>
+                {describe(review.draft.startsAt, review.draft.endsAt, locale)} · {t.timezone}
+              </dd>
+            </div>
+            {review.draft.purpose && (
+              <div>
+                <dt>{t.purposeLabel}</dt>
+                <dd>{review.draft.purpose}</dd>
+              </div>
+            )}
+            {resource.approvalMode === 'manual' && recipient && (
+              <div>
+                <dt>{t.recipient}</dt>
+                <dd>{recipient}</dd>
+              </div>
+            )}
+          </dl>
           {changing && client.identity.kind === 'guest' && !manageProof && (
             <EmailCheck
+              embedded
               client={client}
               labels={t}
               text={text}
@@ -429,6 +452,7 @@ export function ReservationForm({
           )}
           {needsCode && !proof && (
             <EmailCheck
+              embedded
               client={client}
               labels={t}
               text={text}
@@ -447,6 +471,7 @@ export function ReservationForm({
           )}
           {proof && <p role="status">{t.proof}</p>}
           {feedback}
+          {resource.approvalMode === 'manual' && <small>{t.pendingShort}</small>}
           <div className="book-actions">
             <button
               type="button"
@@ -455,6 +480,7 @@ export function ReservationForm({
                 (needsCode && !proof) ||
                 (!!changing && client.identity.kind === 'guest' && !manageProof)
               }
+              className="book-btn primary"
               onClick={() => void submit()}
             >
               {changing
@@ -465,11 +491,7 @@ export function ReservationForm({
                   ? t.bookNow
                   : t.requestApproval}
             </button>
-            <button
-              className="secondary"
-              disabled={pending}
-              onClick={forgetReview}
-            >
+            <button className="book-btn secondary" disabled={pending} onClick={forgetReview}>
               {t.back}
             </button>
           </div>

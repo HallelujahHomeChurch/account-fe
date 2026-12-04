@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Paperclip, X } from 'lucide-react'
 import type { BookingLabels } from './messages'
 import {
   BookingClient,
@@ -32,6 +33,17 @@ export function VehicleReturn({
   const [condition, select] = useState<VehicleReturnInput['condition']>()
   const [note, setNote] = useState('')
   const [file, setFile] = useState<File>()
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  useEffect(() => {
+    if (!file || !editing || !URL.createObjectURL) {
+      setPreviewUrl('')
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file, editing])
   const [photoId, setPhotoId] = useState<string>()
   const [uploadFailed, setUploadFailed] = useState(false)
   const [error, setError] = useState('')
@@ -48,13 +60,14 @@ export function VehicleReturn({
   )
   const returned = row.vehicleReturn
   const isPersonal = client.identity.kind !== 'liff'
+  function updateFile(next: File | undefined) {
+    setFile(next)
+    setPhotoId(undefined)
+    setUploadFailed(false)
+    setError('')
+  }
   async function submit(skipPhoto: boolean) {
-    if (
-      running.current ||
-      !condition ||
-      (condition === 'issue' && !note.trim())
-    )
-      return
+    if (running.current || !condition || (condition === 'issue' && !note.trim())) return
     running.current = true
     setBusy(true)
     setError('')
@@ -71,8 +84,7 @@ export function VehicleReturn({
           return
         }
         try {
-          attachment = (await client.uploadReturnPhoto(row.id, file, proof))
-            .photoId
+          attachment = (await client.uploadReturnPhoto(row.id, file, proof)).photoId
           setPhotoId(attachment)
           setUploadFailed(false)
         } catch (error) {
@@ -126,10 +138,9 @@ export function VehicleReturn({
       timeStyle: 'short',
     }).format(new Date(returned.returnedAt))
     return (
-      <div className="book-return">
+      <div className="book-return-panel">
         <p>
-          {t.returnedAt} ·{' '}
-          <time dateTime={returned.returnedAt}>{timestamp}</time> · {t.timezone}
+          {t.returnedAt} · <time dateTime={returned.returnedAt}>{timestamp}</time> · {t.timezone}
         </p>
         <p>
           {t[returned.condition]}
@@ -138,11 +149,16 @@ export function VehicleReturn({
         {returned.photoId &&
           isPersonal &&
           (photoUrl ? (
-            <img src={photoUrl} alt={t.viewPhoto} />
+            <>
+              <button type="button" className="book-btn secondary" onClick={() => setPhotoUrl('')}>
+                {t.hidePhoto}
+              </button>
+              <img className="book-return-photo" src={photoUrl} alt={t.viewPhoto} />
+            </>
           ) : (
             <button
               type="button"
-              className="secondary"
+              className="book-btn secondary"
               disabled={busy}
               onClick={() => void openPhoto()}
             >
@@ -153,94 +169,124 @@ export function VehicleReturn({
       </div>
     )
   }
-  if (row.status !== 'approved' || Date.parse(row.startsAt) > Date.now())
-    return null
+  if (row.status !== 'approved' || Date.parse(row.startsAt) > Date.now()) return null
   if (!isPersonal)
-    return client.identity.kind === 'liff' &&
-      client.identity.profile === 'vehicle' ? (
+    return client.identity.kind === 'liff' && client.identity.profile === 'vehicle' ? (
       <a href="/reservations" target="_blank" rel="noopener noreferrer">
         {t.personalReturn}
       </a>
     ) : null
   if (!editing)
     return (
-      <button type="button" onClick={() => setEditing(true)}>
+      <button
+        type="button"
+        className="book-btn secondary book-return-trigger"
+        aria-expanded={false}
+        onClick={() => setEditing(true)}
+      >
         {t.returnVehicle}
       </button>
     )
   return (
-    <form
-      className="book-form book-return"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void submit(false)
-      }}
-    >
-      <fieldset disabled={busy}>
-        <legend>{t.condition}</legend>
-        {(['normal', 'issue'] as const).map((value) => (
-          <label key={value}>
-            <input
-              type="radio"
-              name={'condition-' + row.id}
-              value={value}
-              required
-              checked={condition === value}
-              onChange={() => select(value)}
-            />
-            {t[value]}
-          </label>
-        ))}
-        {condition === 'issue' && (
-          <label>
-            {t.issueNote}
-            <textarea
-              value={note}
-              required
-              maxLength={600}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </label>
-        )}
-        <label>
-          {t.attachPhoto}
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={(e) => {
-              setFile(e.target.files?.[0])
-              setPhotoId(undefined)
-              setUploadFailed(false)
-              setError('')
-            }}
-          />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <div className="book-actions">
-          <button
-            type="submit"
-            disabled={!condition || (condition === 'issue' && !note.trim())}
-          >
-            {uploadFailed ? t.photoRetry : t.confirmReturn}
-          </button>
-          {uploadFailed && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => void submit(true)}
-            >
-              {t.withoutPhoto}
-            </button>
+    <>
+      <button
+        type="button"
+        className="book-btn ghost book-return-trigger"
+        disabled={busy}
+        aria-expanded
+        onClick={() => setEditing(false)}
+      >
+        {t.collapse}
+      </button>
+      <form
+        className="book-return-panel"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit(false)
+        }}
+      >
+        <fieldset disabled={busy}>
+          <legend>{t.condition}</legend>
+          <div className="book-segments">
+            {(['normal', 'issue'] as const).map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name={'condition-' + row.id}
+                  value={value}
+                  required
+                  checked={condition === value}
+                  onChange={() => select(value)}
+                />
+                {t[value]}
+              </label>
+            ))}
+          </div>
+          {condition === 'issue' && (
+            <label>
+              {t.issueNote}
+              <textarea
+                className="book-input"
+                value={note}
+                required
+                maxLength={600}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
           )}
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setEditing(false)}
-          >
-            {t.close}
-          </button>
-        </div>
-      </fieldset>
-    </form>
+          <div className="book-photo-tools">
+            <label className="book-btn secondary book-file">
+              <Paperclip size={16} aria-hidden="true" />
+              {t.attachPhoto}
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => updateFile(e.target.files?.[0])}
+              />
+            </label>
+            {file && (
+              <div className="book-file-chip">
+                {previewUrl && <img src={previewUrl} alt="" width="28" height="28" />}
+                <span>{file.name}</span>
+                <button
+                  className="book-btn ghost"
+                  type="button"
+                  aria-label={t.removePhoto}
+                  onClick={() => {
+                    if (fileInput.current) fileInput.current.value = ''
+                    updateFile(undefined)
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <div className="book-actions">
+            <button
+              className="book-btn primary"
+              type="submit"
+              disabled={!condition || (condition === 'issue' && !note.trim())}
+            >
+              {uploadFailed ? t.photoRetry : t.confirmReturn}
+            </button>
+            {uploadFailed && (
+              <button
+                type="button"
+                className="book-btn secondary"
+                onClick={() => void submit(true)}
+              >
+                {t.withoutPhoto}
+              </button>
+            )}
+            <button type="button" className="book-btn secondary" onClick={() => setEditing(false)}>
+              {t.close}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </>
   )
 }

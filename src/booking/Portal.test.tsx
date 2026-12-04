@@ -745,7 +745,8 @@ it.each(['guest', 'liff'] as const)(
       http,
     )
     render(<Portal client={client} locale="en" />)
-    changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+    fireEvent.click(await screen.findByRole('button', { name: b.en.fleetTitle }))
+    changeTime(screen.getByLabelText(b.en.pickup), pickup)
     changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
     fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
     expect(await screen.findByText(b.en.fleetIncomplete)).toBeVisible()
@@ -794,7 +795,8 @@ it('cancels stale fleet searches before checking additional vehicles and disting
       }),
   )
   render(<Portal client={client} locale="en" />)
-  changeTime(await screen.findByLabelText(b.en.pickup), pickup)
+  fireEvent.click(await screen.findByRole('button', { name: b.en.fleetTitle }))
+  changeTime(screen.getByLabelText(b.en.pickup), pickup)
   changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
   fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
   await waitFor(() => expect(availability).toHaveBeenCalledTimes(4))
@@ -870,4 +872,126 @@ it('renews an expired visitor proof before another vehicle return attempt', asyn
     await user.click(screen.getByRole('button',{name:b.en.confirmReturn}))
   }
   expect(submit.mock.calls.map(call=>call[2])).toEqual(['first','renewed'])
+})
+
+it('filters the catalog by kind and keeps visible results while vehicle search times are edited', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  const van: Resource = { ...resource, key: 'van', name: 'Test van', kind: 'vehicle' }
+  vi.spyOn(client, 'resources').mockResolvedValue({
+    resources: [{ ...resource, kind: 'venue' }, van],
+  })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" />)
+  const toggle = await screen.findByRole('button', { name: b.en.fleetTitle })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('button', { name: b.en.fleetSearch })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Venues / }))
+  expect(screen.getByText(resource.name)).toBeVisible()
+  expect(screen.queryByText(van.name)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Vehicles / }))
+  expect(screen.queryByText(resource.name)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^All / }))
+  fireEvent.click(toggle)
+  changeTime(screen.getByLabelText(b.en.pickup), pickup)
+  changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
+  expect(screen.getByText(resource.name)).toBeVisible()
+  expect(screen.getByText(van.name)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
+  await screen.findByText(b.en.fleetMatches)
+  changeTime(screen.getByLabelText(b.en.dropoff), '2033-09-22T05:30')
+  expect(screen.getByText(b.en.searchAgain)).toBeVisible()
+  expect(screen.getByRole('button', { name: /Test van/ })).toBeDisabled()
+})
+
+it('applies each duration across Taipei midnight and focuses the invalid purpose textarea', async () => {
+  await openBookingDetail()
+  changeTime(screen.getByLabelText(t.start), '2033-09-20T23:30')
+  for (const hours of [1, 2, 3, 4]) {
+    const shortcut = screen.getByRole('button', { name: hours === 1 ? '1 hour' : hours + ' hours' })
+    fireEvent.click(shortcut)
+    expect(shortcut).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-21T0' + (hours - 1) + ':30')
+  }
+  fireEvent.click(screen.getByRole('button', { name: b.en.review }))
+  const purpose = screen.getByRole('textbox', { name: t.purpose })
+  expect(purpose.tagName).toBe('TEXTAREA')
+  expect(purpose).toHaveFocus()
+  expect(purpose).toHaveAttribute('aria-invalid', 'true')
+})
+
+it('filters requests and releases local previews and returned photos when dismissed', async () => {
+  const client = new BookingClient({
+    kind: 'member',
+    subject: 'driver',
+    runtime: createBrowserAccountAuthRuntime({
+      client: createAccountSessionClient({ baseUrl: '' }),
+    }),
+  })
+  const trip = {
+    id: 'trip',
+    resourceName: 'Van',
+    resourceKind: 'vehicle' as const,
+    status: 'approved' as const,
+    startsAt: '2025-01-01T00:00:00Z',
+    endsAt: '2033-01-01T00:00:00Z',
+    version: 1,
+  }
+  const finished = {
+    ...trip,
+    id: 'past',
+    resourceName: 'Old van',
+    endsAt: '2025-01-02T00:00:00Z',
+    vehicleReturn: {
+      returnedAt: '2025-01-02T00:00:00Z',
+      condition: 'normal' as const,
+      photoId: 'image',
+    },
+  }
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [] })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [trip, finished] })
+  vi.spyOn(client, 'getReturnPhoto').mockResolvedValue(new Blob(['photo']))
+  const urls = {
+    createObjectURL: vi
+      .fn()
+      .mockReturnValueOnce('blob:first')
+      .mockReturnValueOnce('blob:second')
+      .mockReturnValueOnce('blob:third')
+      .mockReturnValueOnce('blob:download'),
+    revokeObjectURL: vi.fn(),
+  }
+  const NativeURL = globalThis.URL
+  vi.stubGlobal('URL', Object.assign(class extends NativeURL {}, urls))
+  try {
+    const user = userEvent.setup()
+    render(<Portal client={client} locale="en" initialHistory />)
+    expect(await screen.findByRole('button', { name: 'All 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'Active 1' }))
+    expect(screen.queryByText('Old van')).toBeNull()
+    await user.click(screen.getByRole('button', { name: b.en.returnVehicle }))
+    const input = screen.getByLabelText(b.en.attachPhoto)
+    const select = (name: string) =>
+      user.upload(input, new File(['image'], name, { type: 'image/png' }))
+    await select('one.png')
+    await select('two.png')
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:first')
+    expect(screen.getByText('two.png')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: b.en.removePhoto }))
+    expect(screen.queryByText('two.png')).toBeNull()
+    expect(input).toHaveValue('')
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:second')
+    await select('two.png')
+    await user.click(screen.getByRole('button', { name: 'Past 1' }))
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:third')
+    expect(screen.queryByRole('heading', { name: 'Van' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: b.en.viewPhoto }))
+    expect(await screen.findByRole('img', { name: b.en.viewPhoto })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: b.en.hidePhoto }))
+    expect(screen.queryByRole('img', { name: b.en.viewPhoto })).toBeNull()
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:download')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
