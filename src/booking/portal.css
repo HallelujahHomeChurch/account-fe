@@ -135,14 +135,16 @@ textarea.book-input { resize: vertical; }
 .book-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); justify-items: center; text-align: center; row-gap: .15rem; }
 .book-days > span { color: var(--hhc-text-muted); font-size: .8125rem; }
 .book-days { user-select: none; }
-.book-days button { width: 100%; padding: 0; display: grid; place-items: center; }
+.book-days button { position: relative; width: 100%; padding: 0; display: grid; place-items: center; }
 .book-days button > span {
   position: relative; display: grid; place-items: center; width: min(100%,44px); height: 44px; border-radius: 50%;
 }
-.book-days [aria-pressed=true] { background: var(--hhc-primary-soft); }
-.book-days [data-first=true] { border-start-start-radius: 99px; border-end-start-radius: 99px; }
-.book-days [data-last=true] { border-start-end-radius: 99px; border-end-end-radius: 99px; }
-.book-days [data-first=true][data-last=true] { background: transparent; }
+.book-days [aria-pressed=true]::before {
+  content: ''; position: absolute; inset: 0; background: var(--hhc-primary-soft); pointer-events: none;
+}
+.book-days [data-first=true]::before { inset-inline-start: 50%; }
+.book-days [data-last=true]::before { inset-inline-end: 50%; }
+.book-days [data-first=true][data-last=true]::before { content: none; }
 .book-days :is([data-first=true],[data-last=true]) > span { color: var(--hhc-on-primary); background: var(--hhc-primary-solid); }
 .book-days button:hover:enabled:not([aria-pressed=true]) > span { background: var(--hhc-surface-well); }
 .book-days i { position: absolute; bottom: 4px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
