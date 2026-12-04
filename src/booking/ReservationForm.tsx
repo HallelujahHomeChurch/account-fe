@@ -57,6 +57,7 @@ export function ReservationForm({
   const [initial] = useState(() => selectedWindow || initialWindow(changing))
   const [start, setStart] = useState(initial.start)
   const [end, setEnd] = useState(initial.end)
+  const [rangeAnchor, setRangeAnchor] = useState('')
   const [dateField, setDateField] = useState<keyof LocalWindow>('start')
   const [visibleMonth, setMonth] = useState(initial.start.slice(0, 7))
   type Field = 'start' | 'end' | 'purpose'
@@ -154,22 +155,25 @@ export function ReservationForm({
   function updateStart(value: string) {
     setStart(value)
     setSlotError('')
-    if (dateField === 'start' && value) setMonth(value.slice(0, 7))
+    setRangeAnchor('')
+    setDateField('start')
+    if (value) setMonth(value.slice(0, 7))
   }
   function updateEnd(value: string) {
     setEnd(value)
     setSlotError('')
-    if (dateField === 'end' && value) setMonth(value.slice(0, 7))
+    setRangeAnchor('')
+    const showEndDay = value.slice(0, 10) > start.slice(0, 10)
+    setDateField(showEndDay ? 'end' : 'start')
+    const day = showEndDay ? value : start
+    if (day) setMonth(day.slice(0, 7))
   }
-  function selectDay(day: string) {
-    if (dateField === 'end') {
-      updateEnd(day + 'T' + (end.slice(11) || start.slice(11) || '09:00'))
-      return
-    }
-    const newStart = day + 'T' + (start.slice(11) || '09:00')
-    const duration = endMs > startMs ? endMs - startMs : 3600000
-    updateStart(newStart)
-    setEnd(taipeiInput(Date.parse(iso(newStart)) + duration))
+  function selectRange(first: string, last: string) {
+    setStart(first + 'T' + (start.slice(11) || '09:00'))
+    setEnd(last + 'T' + (end.slice(11) || '10:00'))
+    setSlotError('')
+    setDateField(first === last ? 'start' : 'end')
+    setMonth(last.slice(0, 7))
   }
   function fieldProps(field: Field) {
     const invalid = !!fieldError(field)
@@ -207,7 +211,7 @@ export function ReservationForm({
   }
   async function preview(e: FormEvent) {
     e.preventDefault()
-    if (pending) return
+    if (pending || rangeAnchor) return
     setAttempted(true)
     const errors = validate()
     const first = (['start', 'end', 'purpose'] as const).find((field) => errors[field])
@@ -330,14 +334,11 @@ export function ReservationForm({
             startDay={start.slice(0, 10)}
             endDay={end.slice(0, 10)}
             dateField={dateField}
-            setDateField={(field) => {
-              setDateField(field)
-              const date = field === 'end' && end >= start ? end : start
-              if (date) setMonth(date.slice(0, 7))
-            }}
+            anchor={rangeAnchor}
+            setAnchor={setRangeAnchor}
             visibleMonth={visibleMonth}
             setMonth={setMonth}
-            select={selectDay}
+            select={selectRange}
             changing={!!changing}
             loading={text.loading}
             preferredStart={startMs}
@@ -415,7 +416,7 @@ export function ReservationForm({
             )}
             {errorHint('purpose')}
             {feedback}
-            <button className="book-btn primary" disabled={pending || !resource.approvalMode}>
+            <button className="book-btn primary" disabled={pending || !!rangeAnchor || !resource.approvalMode}>
               {t.review}
             </button>
             {resource.approvalMode === 'manual' && (

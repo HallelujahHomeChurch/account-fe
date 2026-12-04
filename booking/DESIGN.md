@@ -72,6 +72,7 @@ Always consume `--hhc-*` tokens from `@hallelujahhomechurch/ui/styles.css` rathe
 ### C. Resource Detail & Availability (`Calendar.tsx` + `ReservationForm.tsx`)
 - Quiet back link + title row (`<h1>{resource.name}</h1>` with sibling quiet `需審核` span for manual resources).
 - Asymmetric 2-column desktop layout (`minmax(0, 1.25fr) minmax(300px, 0.95fr)`) with sticky right form (`top: 96px`).
+- **Date range selection:** Use one calendar for both endpoints. A mouse drag previews the entire range and commits on release. Two clicks, taps, or keyboard selections can span months. Preserve the clock times and validate the full interval at review.
 - **Left Availability Card:** Single flat surface containing borderless month calendar (selected day filled circle, `4px` occupied indicator dots) + `1px` divider + hairline-divided daily time-slot rows (`2px` left accent indicator on active range, anonymous `已占用` with zero leaked event titles, clean `帶入` action buttons).
 - **Right Booking Form Card:** Crisp `datetime-local` inputs, compact `+1h / +2h / +3h / +4h` quick-duration chips below End Time, multi-line `<textarea>` for Purpose with right-aligned `N / 600` counter, full-width primary CTA, and a single quiet `待審期間不保留時段` footnote only for manual-approval resources.
 

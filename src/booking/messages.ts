@@ -4,6 +4,8 @@ export const bookingMessages = {
   'zh-Hant': {
     startDate: '開始日',
     endDate: '結束日',
+    rangePrompt: '拖曳或依序點選起訖日期',
+    rangeEndPrompt: '請選擇結束日期',
     filterAll: '全部',
     filterVenues: '場地',
     filterVehicles: '車輛',
@@ -108,6 +110,8 @@ export const bookingMessages = {
   'zh-Hans': {
     startDate: '开始日',
     endDate: '结束日',
+    rangePrompt: '拖动或依次点选起止日期',
+    rangeEndPrompt: '请选择结束日期',
     filterAll: '全部',
     filterVenues: '场地',
     filterVehicles: '车辆',
@@ -212,6 +216,8 @@ export const bookingMessages = {
   en: {
     startDate: 'Start date',
     endDate: 'End date',
+    rangePrompt: 'Drag or select two dates',
+    rangeEndPrompt: 'Select the end date',
     filterAll: 'All',
     filterVenues: 'Venues',
     filterVehicles: 'Vehicles',
@@ -322,6 +328,8 @@ export const bookingMessages = {
   ja: {
     startDate: '開始日',
     endDate: '終了日',
+    rangePrompt: 'ドラッグするか、開始日と終了日を順に選択',
+    rangeEndPrompt: '終了日を選んでください',
     filterAll: 'すべて',
     filterVenues: '施設',
     filterVehicles: '車両',
@@ -432,6 +440,8 @@ export const bookingMessages = {
   ko: {
     startDate: '시작일',
     endDate: '종료일',
+    rangePrompt: '드래그하거나 시작일과 종료일을 차례로 선택하세요',
+    rangeEndPrompt: '종료일을 선택하세요',
     filterAll: '전체',
     filterVenues: '공간',
     filterVehicles: '차량',
