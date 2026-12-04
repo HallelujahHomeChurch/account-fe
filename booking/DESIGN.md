@@ -89,7 +89,9 @@ Always consume `--hhc-*` tokens from `@hallelujahhomechurch/ui/styles.css` rathe
 
 ---
 
-## 5. Reference Screens (`.stitch/booking-metadata.json`)
+## 5. Reference Screens
+
+Stitch project `3854704364226203294` uses design system `445359979831726513`.
 
 1. `resource-catalog` (`6acdcbd4aec14026a26e7c50129c7b69`) — Desktop
 2. `booking-detail` (`a7914d1bf8084ef1994e87738d0261ad`) — Desktop
