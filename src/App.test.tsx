@@ -1,6 +1,6 @@
 import { createNavigationPresentation } from '@hallelujahhomechurch/account-client'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -58,6 +58,7 @@ describe('App layout', () => {
     expect(screen.queryByRole('link', {name: 'Small group management'})).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('Ray')).not.toBeInTheDocument()
     expect(screen.queryByText('previous-user')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument()
     expect(me).not.toHaveBeenCalled()
     expect(operationsApi.listMyResources).not.toHaveBeenCalled()
     expect(operationsApi.getMyAccess).not.toHaveBeenCalled()
@@ -356,9 +357,13 @@ describe('App layout', () => {
     const productLinks = await screen.findAllByRole('menuitem')
     expect(productLinks.map((item) => item.textContent)).toEqual([
       'Official site',
+      'Account',
+      'Booking',
       'Sign out',
     ])
-    expect(productLinks[0]).toHaveAttribute('href', 'https://www.alive.org.tw/en')
+    expect(productLinks[0]).toHaveAttribute('href', 'https://www-test.alive.org.tw/en')
+    expect(productLinks[1]).toHaveAttribute('href', 'https://account-test.alive.org.tw/profile')
+    expect(productLinks[2]).toHaveAttribute('href', 'https://booking-test.alive.org.tw/')
     expect(screen.queryByRole('menuitem', { name: /Projection system/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument()
     expect(
@@ -378,6 +383,23 @@ describe('App layout', () => {
     expect(
       document.querySelector('.hhc-account-menu__identity-text[title="ray@example.com"]'),
     ).not.toBeInTheDocument()
+  })
+
+  it('keeps the signed-in session on a failed menu sign-out and closes it after retry', async () => {
+    const logout = vi.fn().mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(undefined)
+    const navigateAfterLogout = vi.fn()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/profile']}><AuthProvider api={{ ...signedInApi, logout }} navigateAfterLogout={navigateAfterLogout}><App /></AuthProvider></MemoryRouter>)
+    const signOut = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Account menu' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }))
+    }
+    await signOut()
+    expect(await screen.findByText('Unable to sign out. Try again.')).toBeInTheDocument()
+    expect(navigateAfterLogout).not.toHaveBeenCalled()
+    await signOut()
+    await waitFor(() => expect(navigateAfterLogout).toHaveBeenCalledExactlyOnceWith('/login?signed_out=1'))
+    expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument()
   })
 
   it.each(['dsr:read', 'dsr:manage'])('does not expose Admin for retired %s grants', async (permission) => {
@@ -415,13 +437,69 @@ describe('App layout', () => {
     const productLinks = await screen.findAllByRole('menuitem')
     expect(productLinks.map((item) => item.textContent)).toEqual([
       'Official site',
+      'Account',
+      'Booking',
       'Admin',
       'Sign out',
     ])
     expect(screen.getByRole('menuitem', { name: 'Admin' })).toHaveAttribute(
       'href',
-      'https://admin.alive.org.tw/',
+      'https://admin-test.alive.org.tw/',
     )
+  })
+
+  it.each([
+    ['revoked', false],
+    ['unavailable', false],
+    ['unavailable', true],
+  ] as const)('clears Admin for the same production session when permissions become %s (scoped grant: %s)', async (result, scoped) => {
+    const permission = 'cms:bulletins:read'
+    const user = { id: 'u1', email: 'ray@example.test', display_name: 'Ray', avatar_url: null }
+    let initial = true
+    const getSession = vi.fn(() => ({
+      authenticated: true,
+      user,
+      permissions: !scoped && (initial || result === 'unavailable') ? [permission] : [],
+      permission_availability: initial || result === 'revoked'
+        ? { status: 'available' }
+        : { status: 'unavailable', code: 'permission_unavailable' },
+    }))
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async request => {
+      const path = request instanceof Request ? new URL(request.url).pathname : String(request)
+      if (path.endsWith('/session')) return Response.json(getSession())
+      if (path.endsWith('/csrf-token')) return Response.json({ csrf_token: 'fixture' })
+      if (path.endsWith('/session/access-token')) return Response.json({ access_token: 'fixture', expires_in: 3600 })
+      if (path.endsWith('/me')) return Response.json({ ...user, permissions: [permission] })
+      return Response.json({}, { status: 404 })
+    }))
+    const snapshot = {
+      memberDetailsEligible: false,
+      memberships: [],
+      responsibilities: [],
+      orgRoles: [{ role: 'resource_manager', assignmentId: 'grant', orgUnit: { id: 'unit', kind: 'family', name: 'Family' } }],
+      entitlements: [],
+      version: 'fixture',
+    }
+    let finishScopedRecheck: ((value: typeof snapshot) => void) | undefined
+    const getMyAccess = scoped
+      ? vi.fn<() => Promise<typeof snapshot>>()
+        .mockResolvedValueOnce(snapshot)
+        .mockImplementation(() => new Promise(resolve => { finishScopedRecheck = resolve }))
+      : vi.fn().mockRejectedValue(new Error('Operations unavailable'))
+    const operationsApi = { listMyResources: vi.fn().mockResolvedValue([]), getMyAccess }
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }))
+    expect(await screen.findByRole('menuitem', { name: 'Admin' })).toBeInTheDocument()
+    const priorChecks = getSession.mock.calls.length
+    initial = false
+    fireEvent.focus(window)
+    await waitFor(() => expect(getSession.mock.calls.length).toBeGreaterThan(priorChecks))
+    if (scoped) {
+      await waitFor(() => expect(finishScopedRecheck).toBeDefined())
+      await act(() => finishScopedRecheck?.(snapshot))
+    }
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument())
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument()
   })
 
   it.each([false, true])('always keeps four Account mobile destinations with organization permission %s', async allowed => {
@@ -567,13 +645,45 @@ it('waits on a direct private-page visit when capabilities arrive after church a
  } finally { load.mockRestore() }
 })
 
-it('includes authorized small groups before Admin without an Account self-link', async()=>{
- const operationsApi={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockResolvedValue({churchMembership:{id:'church-member'},responsibilities:[{responsibilityId:'r1'}]})};
- const adminApi={...signedInApi,me:async()=>({id:'u1',email:'ray@example.com',permissions:['*']})};
- render(<MemoryRouter initialEntries={['/profile']}><AuthProvider api={adminApi} operationsApi={operationsApi as never}><App/></AuthProvider></MemoryRouter>);
- await userEvent.click(await screen.findByLabelText(/account menu/i));
- await waitFor(()=>expect(screen.getAllByRole('menuitem').map(item=>item.textContent)).toEqual(['Official site','Admin','Sign out']));
-});
+it.each(['resource_manager', 'reservation_approver'])('refreshes %s access on a visible tab and page restore without restoring a late grant', async role => {
+  const scoped = {
+    memberDetailsEligible: false,
+    memberships: [],
+    responsibilities: [],
+    orgRoles: [{ role, assignmentId: 'grant', orgUnit: { id: 'unit', kind: 'family', name: 'Family' } }],
+    entitlements: [],
+    version: 'fixture',
+  }
+  const requests: { signal: AbortSignal; resolve: (value: typeof scoped) => void; reject: (error: Error) => void }[] = []
+  const getMyAccess = vi.fn<(signal: AbortSignal) => Promise<typeof scoped>>()
+    .mockResolvedValueOnce(scoped)
+    .mockImplementation(signal => new Promise((resolve, reject) => requests.push({ signal, resolve, reject })))
+  const operationsApi = { listMyResources: vi.fn().mockResolvedValue([]), getMyAccess }
+  const visibility = vi.spyOn(document, 'visibilityState', 'get')
+  try {
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }))
+    expect(await screen.findByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', 'https://admin-test.alive.org.tw/')
+
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(requests).toHaveLength(0)
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(requests).toHaveLength(1)
+    expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument()
+
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+    expect(requests).toHaveLength(2)
+    expect(requests[0].signal.aborted).toBe(true)
+    await act(() => requests[0].resolve(scoped))
+    expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument()
+    await act(() => requests[1].reject(new Error('Operations unavailable')))
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Official site', 'Account', 'Booking', 'Sign out'])
+  } finally {
+    visibility.mockRestore()
+  }
+})
 
 it('does not show cached small group avatar access while the current lookup fails',async()=>{
  const cached=createNavigationPresentation({key:'hhc:navigation:account-web',allowedIds:['shell','admin','organizations','resources']});
@@ -582,7 +692,7 @@ it('does not show cached small group avatar access while the current lookup fail
  render(<MemoryRouter initialEntries={['/profile']}><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App/></AuthProvider></MemoryRouter>);
  await userEvent.click(await screen.findByLabelText(/account menu/i));
  expect(await screen.findByRole('menuitem',{name:'Official site'})).toBeInTheDocument();
- expect(screen.queryByRole('menuitem',{name:'Small group'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('menuitem',{name:'Admin'})).not.toBeInTheDocument();
 });
 
 
