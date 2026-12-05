@@ -71,6 +71,7 @@ type AuthContextValue = {
   status: AuthStatus
   accessToken: string | null
   profile: Profile | null
+  staffPermissions: readonly string[] | null
   mfaChallenge: MfaChallenge | null
   isBootstrapping: boolean
   bootstrapError: string | null
@@ -112,6 +113,9 @@ const emptyAuthState: AuthState = {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+const subscribeWithoutRuntime = () => () => {}
+const noRuntimeSnapshot = () => null
+const emptyStaffPermissions: readonly string[] = []
 
 export type AuthErrorLabels = {
   sessionCheckFailed: string
@@ -208,6 +212,11 @@ export function AuthProvider({
   const authRuntime = useMemo(
     () => sessionClient ? createBrowserAccountAuthRuntime({ client: sessionClient, onEvent: recordAccountAuthEvent, presentation }) : null,
     [sessionClient, presentation],
+  )
+
+  const runtimeSession = useSyncExternalStore(
+    authRuntime?.subscribe ?? subscribeWithoutRuntime,
+    authRuntime?.getSnapshot ?? noRuntimeSnapshot,
   )
 
   const api = useMemo<AuthApi>(() => {
@@ -669,11 +678,25 @@ export function AuthProvider({
     }
   }, [authRuntime, restoreSession, revalidateSession])
 
+  let staffPermissions: readonly string[] | null = null
+  if (state.status === 'authenticated' && state.profile) {
+    if (!authRuntime) {
+      staffPermissions = state.profile.permissions ?? emptyStaffPermissions
+    } else if (
+      runtimeSession?.status === 'authenticated'
+      && runtimeSession.session.user.id === state.profile.id
+      && runtimeSession.session.permissionAvailability.status === 'available'
+    ) {
+      staffPermissions = runtimeSession.session.permissions
+    }
+  }
+
   const value = useMemo(
     () => ({
       ...state,
       navigation,
       presentation,
+      staffPermissions,
       isBootstrapping: state.status === 'loading',
       api,
       operationsApi,
@@ -688,7 +711,7 @@ export function AuthProvider({
       clearLocalSession,
       navigateExternal,
     }),
-    [navigation, presentation, api, beginAuthorization, clearLocalSession, completeLogin, completeOAuthCallback, login, logout, navigateExternal, operationsApi, refreshProfile, revalidateSession, state, verifyMfa],
+    [navigation, presentation, api, beginAuthorization, clearLocalSession, completeLogin, completeOAuthCallback, login, logout, navigateExternal, operationsApi, refreshProfile, revalidateSession, staffPermissions, state, verifyMfa],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

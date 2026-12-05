@@ -21,6 +21,7 @@
 .account-search-results a:hover { background: var(--color-primary-soft); }
 .account-search-results span { color: var(--color-muted); font-size: 14px; }
 .account-mobile-tabs { display: none; }
+.account-avatar-placeholder { width: 40px; height: 40px; border-radius: 50%; }
 .newsletter-preference-control, .newsletter-preference-control > .hhc-switch { width: 100%; }
 /* Keep the accessible hidden input inside the content scroll container. */
 .newsletter-preference-control > .hhc-switch { position: relative; }
@@ -63,7 +64,7 @@
   .account-mobile-avatar { position: relative; display: grid; grid-template-rows: 26px 11px; gap: 3px; align-content: center; justify-items: center; min-height: 52px; font-size: 11px; font-weight: 600; line-height: 1; color: var(--color-muted); }
   .account-mobile-avatar > span { grid-row: 2; z-index: 1; pointer-events: none; }
   .account-mobile-avatar .hhc-account-menu__trigger { position: absolute; inset: 0; display: grid; grid-template-rows: 26px 11px; gap: 3px; align-content: center; justify-items: center; width: 100%; height: 100%; padding: 0; }
-  .account-mobile-avatar .hhc-avatar { width: 26px; height: 26px; min-width: 26px; min-height: 26px; }
+  .account-mobile-avatar .hhc-avatar, .account-mobile-avatar .account-avatar-placeholder { width: 26px; height: 26px; min-width: 26px; min-height: 26px; }
   .account-mobile-tabs[data-mobile-hidden="true"] { transform: translateY(100%); }
   .account-app[data-iphone-standalone] .account-mobile-tabs { inset: auto max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); width: min(calc(100vw - 24px), 420px); min-height: 64px; margin-inline: auto; padding: 6px; border: 1px solid var(--color-line); border-radius: 999px; }
   .account-app[data-iphone-standalone] .account-mobile-tabs[data-mobile-hidden="true"] { transform: translateY(calc(100% + max(10px, env(safe-area-inset-bottom)) + 12px)); }

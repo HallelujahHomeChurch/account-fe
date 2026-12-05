@@ -1,6 +1,7 @@
 import type {
   components,
   operations,
+  OperationsAccessSnapshot,
 } from '@hallelujahhomechurch/operations-client'
 import { occupiedBounds } from './time'
 import { accountOrigin } from '../lib/booking-destination'
@@ -164,6 +165,10 @@ export class BookingClient {
       )
     }
     return (options.readImage ? response.blob() : response.json()) as Promise<T>
+  }
+  async getMyAccess(signal: AbortSignal) {
+    if (this.identity.kind !== 'member') throw new BookingError(401, 'session_changed')
+    return this.request<OperationsAccessSnapshot>(api + '/me/access', { signal })
   }
   private linePath(action: string) {
     if (this.identity.kind !== 'liff') throw new Error('LINE context required')

@@ -19,6 +19,7 @@ import {
   validBookingPath,
 } from '../lib/booking-destination'
 import { messages } from '../i18n/messages'
+import { hasProductAdminAccess, subscribeToProductAccessRefresh } from '../lib/product-account-menu'
 import { getInitialLocale } from '../i18n/locales'
 import { bookingMessages } from './messages'
 import { Portal } from './Portal'
@@ -221,6 +222,32 @@ export function WebsitePortal() {
       window.removeEventListener('focus', recheck)
     }
   }, [subject, runtime, email])
+  const [operationsAdmin, setOperationsAdmin] = useState<{ subject: string; allowed: boolean } | null>(null)
+  useEffect(() => {
+    setOperationsAdmin(null)
+    if (callback || !subject) return
+    const memberClient = new BookingClient({ kind: 'member', subject, runtime })
+    let current: AbortController | undefined
+    const check = () => {
+      current?.abort()
+      const controller = new AbortController()
+      current = controller
+      setOperationsAdmin(null)
+      void memberClient.getMyAccess(controller.signal)
+        .then(access => {
+          if (!controller.signal.aborted) setOperationsAdmin({ subject, allowed: hasProductAdminAccess([], access) })
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setOperationsAdmin(null)
+        })
+    }
+    check()
+    const unsubscribe = subscribeToProductAccessRefresh(check)
+    return () => {
+      current?.abort()
+      unsubscribe()
+    }
+  }, [callback, runtime, subject])
   const verifiedEmail =
     subject && verified?.id === subject && verified.email === email
       ? verified.email
@@ -261,7 +288,11 @@ export function WebsitePortal() {
   return (
     <Portal
       key={subject || 'guest'}
-      account={state.status === 'authenticated' ? { session: state.session, signOut: runtime.signOut } : undefined}
+      account={state.status === 'authenticated' ? {
+        session: state.session,
+        scopedAdmin: operationsAdmin?.subject === subject && operationsAdmin?.allowed === true,
+        signOut: runtime.signOut,
+      } : undefined}
       client={client}
       locale={locale}
       onSignIn={oauth ? () => beginSignIn() : undefined}

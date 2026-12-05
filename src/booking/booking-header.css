@@ -50,7 +50,7 @@
 }
 .booking-site-links svg, .booking-account-caption { display: none; }
 .booking-site-account { justify-self: end; display: grid; place-items: center; position: relative; }
-.booking-site-account button { min-width: 44px; min-height: 44px; }
+.booking-site-account > button, .booking-site-account .hhc-account-menu__trigger { min-width: 44px; min-height: 44px; }
 .book-header-alert { margin: 0; padding: .5rem 1.5rem; color: var(--hhc-danger); }
 
 @media (max-width: 767px) {
@@ -62,7 +62,8 @@
     position: fixed;
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     min-height: calc(62px + env(safe-area-inset-bottom));
     padding: 5px max(12px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
     background: color-mix(in srgb, var(--hhc-surface) 94%, transparent);
@@ -92,7 +93,7 @@
   .booking-site-account { justify-self: stretch; }
   .booking-site-links [aria-current] svg { color: var(--hhc-primary); stroke-width: 2.4; }
   .booking-site-links a:is(:hover,[aria-current])::after { display: none; }
-  .booking-site-account button { position: absolute; inset: 0; width: 100%; height: 100%; display: grid; place-content: center; padding: 0 0 14px; border-radius: inherit; }
+  .booking-site-account > button, .booking-site-account .hhc-account-menu__trigger { position: absolute; inset: 0; width: 100%; height: 100%; display: grid; place-content: center; padding: 0 0 14px; border-radius: inherit; }
   .booking-site-account .hhc-avatar { width: 26px; height: 26px; min-width: 26px; }
   .booking-account-caption { display: block; grid-row: 2; pointer-events: none; }
   body:has(.booking-site-account [aria-expanded="true"]) .hhc-menu__popover {

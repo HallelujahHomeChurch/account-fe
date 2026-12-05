@@ -1,11 +1,9 @@
 import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
-import { AccountMenu, BrandLoadingScreen, Button, Menu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
+import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
 import { CalendarDays, Ellipsis, ShieldCheck, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-
-import { canAccessAdmin } from '@hallelujahhomechurch/account-client/admin-access'
 
 import { useAuth } from './auth/auth-context'
 import { consumePostLoginReturnTo, hasPostLoginReturnTo, isAuthRoutePath, loginPath } from './auth/auth-routes'
@@ -37,6 +35,7 @@ import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { NativeAuthCompletePage } from './pages/NativeAuthCompletePage'
 import { PolicyAcceptancePage } from './pages/PolicyAcceptancePage'
 import { bookingDestination } from './lib/booking-destination'
+import { hasProductAdminAccess, productAccountDestinations, subscribeToProductAccessRefresh } from './lib/product-account-menu'
 import { useAuthCapabilitiesState } from './auth/use-auth-capabilities'
 
 function LayoutContent() {
@@ -55,10 +54,13 @@ function LayoutContent() {
   const publicSiteUrl = readRuntimeConfig().publicSiteUrl
   const { capabilities, error: capabilitiesError } = useAuthCapabilitiesState(!isAuthRoute)
   const [resourceLookupFailed, setResourceLookupFailed] = useState(false)
-  const [memberAccess, setMemberAccess] = useState<{ owner: string; allowed: boolean }>({ owner: '', allowed: false })
+  const [memberAccess, setMemberAccess] = useState<{
+    owner: string; allowed: boolean; scopedAdmin: boolean
+  } | null>(null)
   const owner = verified ? auth.profile?.id : undefined
   const [memberTransportAccess, setMemberTransportAccess] = useState<{ owner: string; allowed: boolean }>({ owner: '', allowed: false })
-  const memberEligible = memberAccess.owner === owner && memberAccess.allowed
+  const currentMemberAccess = memberAccess?.owner === owner ? memberAccess : null
+  const memberEligible = currentMemberAccess?.allowed === true
   const memberAllowed = capabilities?.memberDetailsEnabled === true && memberEligible && memberTransportAccess.owner === owner && memberTransportAccess.allowed
   const memberAuthorizationPending = capabilities?.memberDetailsEnabled === true && memberEligible && memberTransportAccess.owner !== owner
 
@@ -88,17 +90,33 @@ function LayoutContent() {
   }, [auth.operationsApi, auth.presentation, auth.profile, isAuthRoute, isResourceRoute, verified])
 
   useEffect(() => {
-    setMemberAccess({ owner: '', allowed: false })
+    setMemberAccess(null)
     if (isAuthRoute || !owner || !auth.operationsApi.getMyAccess) return
-    let active = true
-    const controller = new AbortController()
-    const check = () => auth.operationsApi.getMyAccess(controller.signal)
-      .then((access) => { if (active) setMemberAccess({ owner, allowed: access.memberDetailsEligible === true }) })
-      .catch(() => { if (active) setMemberAccess({ owner, allowed: false }) })
-    void check()
-    window.addEventListener('focus', check)
-    return () => { active = false; controller.abort(); window.removeEventListener('focus', check) }
-  }, [auth.operationsApi, auth.presentation, owner, isAuthRoute])
+    let current: AbortController | undefined
+    const check = () => {
+      current?.abort()
+      const controller = new AbortController()
+      current = controller
+      setMemberAccess(previous => previous?.owner === owner && previous.scopedAdmin
+        ? { ...previous, scopedAdmin: false }
+        : previous)
+      void auth.operationsApi.getMyAccess(controller.signal)
+        .then(access => {
+          if (controller.signal.aborted) return
+          setMemberAccess({
+            owner,
+            allowed: access.memberDetailsEligible === true,
+            scopedAdmin: hasProductAdminAccess([], access),
+          })
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setMemberAccess({ owner, allowed: false, scopedAdmin: false })
+        })
+    }
+    check()
+    const unsubscribe = subscribeToProductAccessRefresh(check)
+    return () => { current?.abort(); unsubscribe() }
+  }, [auth.operationsApi, owner, isAuthRoute])
 
   const navigation = [
     { icon: UserRound, label: t.nav.personalInfo, path: '/profile' },
@@ -182,27 +200,23 @@ function LayoutContent() {
     return <Navigate replace to="/line/bind" />
   }
 
-  const accountMenu = (
-    <AccountMenu
-              labels={{
-                greeting: verified && auth.profile ? `Hi ${accountGreetingName(auth.profile, t.profile.fallbackName)}` : t.nav.accountMenu,
-                menu: mobile ? t.nav.my : t.nav.accountMenu,
-                signOut: t.nav.signOut,
-              }}
-              links={[
-                { id: 'official-site', label: t.nav.churchSite, href: `${publicSiteUrl}/${locale}` },
-                ...(verified && canAccessAdmin(auth.profile?.permissions ?? [])
-                  ? [{ id: 'admin', label: t.nav.adminManagement, href: 'https://admin.alive.org.tw/' }]
-                  : []),
-              ]}
-              user={{
-                avatarUrl: verified ? auth.profile?.avatar_url : '/assets/brand/account-placeholder.svg',
-                email: verified ? auth.profile?.email ?? '' : '',
-                name: verified && auth.profile ? accountGreetingName(auth.profile, t.profile.fallbackName) : '',
-              }}
-              onSignOut={() => void auth.logout()}
-            />
-  )
+  const adminAllowed = auth.staffPermissions !== null
+    && (currentMemberAccess?.scopedAdmin === true || hasProductAdminAccess(auth.staffPermissions))
+  const destinations = productAccountDestinations('account', locale, adminAllowed)
+  let accountMenu = null
+  if (verified && auth.profile) {
+    const name = accountGreetingName(auth.profile, t.profile.fallbackName)
+    accountMenu = destinations ? (
+      <ProductAccountMenu
+        labels={{ greeting: name, menu: mobile ? t.nav.my : t.nav.accountMenu, signOut: t.nav.signOut }}
+        destinations={destinations}
+        user={{ avatarUrl: auth.profile.avatar_url, email: auth.profile.email, name }}
+        onSignOut={() => void auth.logout()}
+      />
+    ) : <Button variant="ghost" onPress={() => void auth.logout()}>{t.nav.signOut}</Button>
+  } else if (cachedShell) {
+    accountMenu = <img className="account-avatar-placeholder" src="/assets/brand/account-placeholder.svg" alt="" />
+  }
   const legalLinks = <nav className="account-legal-links" aria-label={`${t.nav.privacy} / ${t.nav.terms}`}>
     <a href={`${publicSiteUrl}/${locale}/privacy-policy`} rel="noopener noreferrer" target="_blank">{t.nav.privacy}</a>
     <span aria-hidden="true">/</span>
@@ -241,7 +255,7 @@ function LayoutContent() {
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
               <Route element={<ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />} path="/profile" />
-              <Route element={memberAllowed ? <MemberDetailsPage key={auth.profile?.id} /> : memberAccess.owner !== owner || memberAuthorizationPending || !capabilities && !capabilitiesError ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
+              <Route element={memberAllowed ? <MemberDetailsPage key={auth.profile?.id} /> : !currentMemberAccess || memberAuthorizationPending || !capabilities && !capabilitiesError ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
               <Route element={<LegalReviewPage key={`${auth.profile?.id}:${locale}`} />} path="/legal" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />
@@ -263,7 +277,7 @@ function LayoutContent() {
           onAction={id => { if (moreItems.some(item => item.path === id)) navigate(id) }}
           trigger={<Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} data-active={moreItems.some(item => active(item.path)) || undefined}><Ellipsis aria-hidden="true" /><span>{t.search.more}</span></Button>} /> :
           <Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} aria-describedby="account-more-unavailable" isDisabled><Ellipsis aria-hidden="true" /><span>{t.search.more}</span><span className="sr-only" id="account-more-unavailable">{t.search.emptyMore}</span></Button>}
-        <div className="account-mobile-avatar">{accountMenu}<span aria-hidden="true">{t.nav.my}</span></div>
+        <div className="account-mobile-avatar">{accountMenu}{verified && destinations && <span aria-hidden="true">{t.nav.my}</span>}</div>
       </nav> : null}
     </div>
   )

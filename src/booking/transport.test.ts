@@ -81,6 +81,31 @@ describe('booking browser transport', () => {
       new Headers(http.mock.calls[3][1]?.headers).get('Idempotency-Key'),
     ).toBe('client-key')
   })
+  it('reads the Operations projection only through an active member transport', async () => {
+    const subject = 'member'
+    const getSnapshot = vi.fn().mockReturnValue({ status: 'authenticated', session: { user: { id: subject } } })
+    const getAccessToken = vi.fn().mockResolvedValue('current-token')
+    const runtime = { getSnapshot, getAccessToken } as unknown as Extract<ConstructorParameters<typeof BookingClient>[0], { kind: 'member' }>['runtime']
+    const snapshot = { responsibilities: [], orgRoles: [] }
+    const http = vi.fn<typeof fetch>().mockResolvedValue(Response.json(snapshot))
+    const member = new BookingClient({ kind: 'member', subject, runtime }, http)
+    const signal = new AbortController().signal
+
+    await expect(new BookingClient({ kind: 'guest' }, http).getMyAccess(signal)).rejects.toMatchObject({ status: 401 })
+    await expect(member.getMyAccess(signal)).resolves.toEqual(snapshot)
+    expect(http).toHaveBeenCalledExactlyOnceWith('/api/operations/me/access', expect.objectContaining({
+      method: 'GET', signal, cache: 'no-store', redirect: 'error',
+    }))
+    expect(new Headers(http.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer current-token')
+
+    getAccessToken.mockImplementationOnce(async () => {
+      getSnapshot.mockReturnValue({ status: 'authenticated', session: { user: { id: 'different-member' } } })
+      return 'different-token'
+    })
+    await expect(member.getMyAccess(signal)).rejects.toMatchObject({ code: 'session_changed' })
+    expect(http).toHaveBeenCalledOnce()
+  })
+
   it('reports an invalid availability response without showing free time', async () => {
     const client = new BookingClient({ kind: 'guest' }, fetcher())
     await expect(
