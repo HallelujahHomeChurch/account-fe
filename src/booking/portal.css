@@ -309,3 +309,12 @@ body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-listbox__ite
   body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-select__popover { min-width: 24rem; }
   body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-listbox { grid-template-columns: repeat(6,minmax(0,1fr)); }
 }
+@media (max-width: 767px) {
+  body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-select__popover {
+    position: fixed !important;
+    inset: auto 12px calc(76px + env(safe-area-inset-bottom)) !important;
+    width: auto;
+    min-width: 0;
+    max-height: calc(100dvh - 9rem) !important;
+  }
+}
