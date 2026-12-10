@@ -1,3 +1,6 @@
+import { BookingTimeField } from './BookingTimeField'
+import { ResourceGallery } from './ResourcePhotos'
+import { PurposeField } from './PurposeField'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Messages } from '../i18n/messages'
 import { accountOrigin, legalReviewUrl } from '../lib/booking-destination'
@@ -369,61 +372,49 @@ export function ReservationForm({
       {changing && <p className="book-muted-note">{t.keep}</p>}
       {!review ? (
         <fieldset disabled={pending} className="book-columns">
-          <Calendar
-            availability={availability}
-            locale={locale}
-            t={t}
-            loadFailed={text.retry}
-            startDay={start.slice(0, 10)}
-            endDay={end.slice(0, 10)}
-            dateField={dateField}
-            anchor={rangeAnchor}
-            setAnchor={setRangeAnchor}
-            visibleMonth={visibleMonth}
-            setMonth={setMonth}
-            select={selectRange}
-            changing={!!changing}
-            loading={text.loading}
-            preferredStart={startMs}
-            preferredEnd={endMs}
-            onPickSlot={(choice) => {
-              if (choice.field === 'end') {
-                updateEnd(taipeiInput(choice.at))
-                focusField({ field: 'end' })
-              } else {
-                if (choice.field === 'window') updateStart(taipeiInput(choice.start), taipeiInput(choice.end))
-                else updateStart(taipeiInput(choice.at))
-                focusField({ field: 'start' })
-              }
-            }}
-          />
+          <div className="book-detail-media">
+            <ResourceGallery resource={resource} client={client} label={t.photo} />
+            <Calendar
+              client={client} resource={resource}
+              availability={availability}
+              locale={locale}
+              t={t}
+              loadFailed={text.retry}
+              startDay={start.slice(0, 10)}
+              endDay={end.slice(0, 10)}
+              dateField={dateField}
+              anchor={rangeAnchor}
+              setAnchor={setRangeAnchor}
+              visibleMonth={visibleMonth}
+              setMonth={setMonth}
+              select={selectRange}
+              changing={!!changing}
+              loading={text.loading}
+              preferredStart={startMs}
+              preferredEnd={endMs}
+              onPickSlot={(choice) => {
+                if (choice.field === 'end') {
+                  updateEnd(taipeiInput(choice.at))
+                  focusField({ field: 'end' })
+                } else {
+                  if (choice.field === 'window') updateStart(taipeiInput(choice.start), taipeiInput(choice.end))
+                  else updateStart(taipeiInput(choice.at))
+                  focusField({ field: 'start' })
+                }
+              }}
+            />
+          </div>
           <form ref={form} noValidate onSubmit={preview} className="book-form">
             <h2>{changing ? t.reschedule : text.requestTitle}</h2>
 
-            <label htmlFor="booking-start">
-              {resource.kind === 'vehicle' ? t.pickup : text.start}
-              <input
-                className="book-input"
-                {...fieldProps('start')}
-                type="datetime-local"
-                value={start}
-                onChange={(e) => updateStart(e.target.value)}
-              />
-            </label>
+            <BookingTimeField {...fieldProps('start')} value={start} onChange={updateStart} t={t}
+              label={resource.kind === 'vehicle' ? t.pickup : text.start} />
             {errorHint('start')}
-            <label htmlFor="booking-end">
-              {resource.kind === 'vehicle' ? t.dropoff : text.end}
-              <input
-                className="book-input"
-                {...fieldProps('end')}
-                type="datetime-local"
-                value={end}
-                onChange={(e) => updateEnd(e.target.value)}
-              />
-            </label>
+            <BookingTimeField {...fieldProps('end')} value={end} onChange={updateEnd} t={t}
+              label={resource.kind === 'vehicle' ? t.dropoff : text.end} />
             {errorHint('end')}
             <div className="book-durations">
-              {[1, 2, 3, 4].map((hours) => (
+              {[1, 2, 4, 6, 12].map((hours) => (
                 <button
                   key={hours}
                   type="button"
@@ -441,16 +432,16 @@ export function ReservationForm({
               ))}
             </div>
             {!changing && (
-              <label htmlFor="booking-purpose">
-                {text.purpose}
-                <textarea
+              <div>
+                <label htmlFor="booking-purpose">{text.purpose}</label>
+                <PurposeField client={client} acceptLabel={t.usePurpose}
                   rows={3}
                   className="book-input"
                   {...fieldProps('purpose')}
                   value={purpose}
-                  onChange={(e) => setPurpose(e.target.value)}
+                  update={setPurpose}
                 />
-              </label>
+              </div>
             )}
             {!changing && (
               <small id="booking-purpose-count">

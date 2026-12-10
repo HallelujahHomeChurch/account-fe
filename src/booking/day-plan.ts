@@ -66,6 +66,12 @@ export function slotChoice(
   spansDays: boolean,
 ): SlotChoice | null {
   if (gap.busy) return null
+  // Keep occupied display bounds exact; only offer selections on the clock's quarter-hour grid.
+  const quarter = 15 * minute
+  gap = { ...gap, start: Math.ceil(gap.start / quarter) * quarter, end: Math.floor(gap.end / quarter) * quarter }
+  if (gap.start >= gap.end) return null
+  start = Math.ceil(start / quarter) * quarter
+  end = Math.ceil(end / quarter) * quarter
   if (field === 'end') {
     if (gap.end <= start) return null
     const keepEnd = end > gap.start && end <= gap.end && end > start

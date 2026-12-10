@@ -67,14 +67,15 @@ Always consume `--hhc-*` tokens from `@hallelujahhomechurch/ui/styles.css` rathe
 - Clean `<h1>` (`場地與車輛`) with no filler subtitle.
 - Single horizontal toolbar with `1px` bottom divider: left underline tabs (`全部`, `場地`, `車輛` when both kinds exist) + right collapsed-by-default `依時段找車` toggle button.
 - Expanding `依時段找車` reveals a compact single-row horizontal filter strip; editing start/end inputs must **not** clear the visible list before submitting the search.
-- Grouped `場地` and `車輛` 3-column grid of compact single-row cards: naked monochrome icon + bold name + quiet muted `需審核` text (manual-approval items only) + subtle right chevron.
+- Group venues and vehicles in a three-column catalog. Use a 16:9 cover on desktop and a compact leading thumbnail on mobile, with a monochrome type icon when the resource has no available image. Keep manual approval visible beside the resource name.
 
 ### C. Resource Detail & Availability (`Calendar.tsx` + `ReservationForm.tsx`)
 - Quiet back link + title row (`<h1>{resource.name}</h1>` with sibling quiet `需審核` span for manual resources).
 - Asymmetric 2-column desktop layout (`minmax(0, 1.25fr) minmax(300px, 0.95fr)`) with sticky right form (`top: 96px`).
 - **Date range selection:** Use one calendar for both endpoints. A mouse drag previews the entire range and commits on release. Two clicks, taps, or keyboard selections can span months. Preserve the clock times and validate the full interval at review.
-- **Left Availability Card:** Single flat surface containing borderless month calendar (selected day filled circle, `4px` occupied indicator dots) + `1px` divider + hairline-divided daily time-slot rows (`2px` left accent indicator on active range, anonymous `已占用` with zero leaked event titles, clean `帶入` action buttons).
-- **Right Booking Form Card:** Crisp `datetime-local` inputs, compact `+1h / +2h / +3h / +4h` quick-duration chips below End Time, multi-line `<textarea>` for Purpose with right-aligned `N / 600` counter, full-width primary CTA, and a single quiet `待審期間不保留時段` footnote only for manual-approval resources.
+- **Left column:** Show the resource gallery above availability. Open with the cover and let thumbnail buttons switch the main photo. Selected date ranges show daily slots, paginated by week for long ranges.
+- **Availability Card:** Single flat surface containing borderless month calendar (selected day filled circle, `4px` occupied indicator dots) + `1px` divider + hairline-divided daily time-slot rows (`2px` left accent indicator on active range, anonymous `已占用` with zero leaked event titles, clean `帶入` action buttons).
+- **Right Booking Form Card:** Separate date, 24-hour and quarter-hour controls shared with the vehicle finder, compact `+1h / +2h / +4h / +6h / +12h` duration buttons, and a multi-line purpose field with a right-aligned `N / 600` counter. Signed-in members can click or press Tab to accept an inline suggestion from their own previous purposes, full-width primary CTA, and a single quiet `待審期間不保留時段` footnote only for manual-approval resources.
 
 ### D. Review & Email Verification (`ReservationForm.tsx` + `EmailCheck.tsx`)
 - Constrained narrow single card (`max-width: 38rem`, centered).
@@ -91,7 +92,7 @@ Always consume `--hhc-*` tokens from `@hallelujahhomechurch/ui/styles.css` rathe
 
 ## 5. Reference Screens
 
-Stitch project `3854704364226203294` uses design system `445359979831726513`.
+The catalog and detail updates use Stitch project `8772597159835418609`, screens `b0dffd54d4f44bff94a4865d369795b8` and `986c3bcb3c874a20b38fab239d8223c1`. The earlier project `3854704364226203294` uses design system `445359979831726513`.
 
 1. `resource-catalog` (`6acdcbd4aec14026a26e7c50129c7b69`) — Desktop
 2. `booking-detail` (`a7914d1bf8084ef1994e87738d0261ad`) — Desktop

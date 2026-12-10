@@ -3,10 +3,13 @@ import { DateRangeCalendar } from './DateRangeCalendar'
 import type { useMonthAvailability } from './useMonthAvailability'
 import { dayShift, iso, occupiedBounds } from './time'
 import { clockOnDay, clockRange, dayPlan, slotChoice, type SlotChoice } from './day-plan'
+import type { BookingClient, Resource, Times } from './transport'
 import type { BookingLabels } from './messages'
 
 export function Calendar({
   availability,
+  client,
+  resource,
   locale,
   t,
   loadFailed,
@@ -24,6 +27,8 @@ export function Calendar({
   changing,
   loading,
 }: {
+  client: BookingClient
+  resource: Resource
   availability: ReturnType<typeof useMonthAvailability>
   locale: string
   t: BookingLabels
@@ -69,24 +74,100 @@ export function Calendar({
     return occupied.some((slot) => !slot || (slot.start < end && slot.end > start))
   }
   const actions = { start: t.useStart, end: t.useEnd, window: t.useSlot }
-  const segments =
-    current?.slots && day && day.slice(0, 7) === visibleMonth
-      ? dayPlan(day, current.slots, now)
-      : null
+  const selectedDays =
+    spansDays && !anchor ? Math.round((Date.parse(endDay) - Date.parse(startDay)) / 86400000) + 1 : 1
+  const showRange = selectedDays > 1 && selectedDays <= 367 && day.slice(0, 7) === visibleMonth
+  const [paging, setPaging] = useState({ range: '', index: 0 })
+  const rangeKey = [startDay, endDay, dateField].join('/')
+  const pages = Math.ceil(selectedDays / 7)
+  const page = paging.range === rangeKey ? paging.index : dateField === 'end' ? pages - 1 : 0
+  const firstDay = showRange ? dayShift(startDay, page * 7) : day
+  const days = Array.from(
+    { length: showRange ? Math.min(7, selectedDays - page * 7) : 1 },
+    (_, offset) => firstDay && dayShift(firstDay, offset),
+  )
+  const lastDay = days.at(-1) || ''
+  const missing = showRange && days.some((date) => !availability.months?.has(date.slice(0, 7)))
+  const [extra, setExtra] = useState<{
+    key: string
+    client: BookingClient
+    resource: Resource
+    monthData: Times[]
+    slots?: Times[]
+  }>()
+  const [rangeRetry, setRangeRetry] = useState(0)
+  const extraKey = firstDay + '/' + lastDay + '/' + rangeRetry
+  useEffect(() => {
+    const monthData = current?.slots
+    if (!missing || !monthData) return
+    const ctl = new AbortController()
+    const key = extraKey
+    client
+      .availability(resource, iso(firstDay + 'T00:00'), iso(dayShift(lastDay, 1) + 'T00:00'), ctl.signal)
+      .then((result) => {
+        if (!ctl.signal.aborted)
+          setExtra({ key, client, resource, monthData, slots: result.busyIntervals })
+      })
+      .catch(() => {
+        if (!ctl.signal.aborted) setExtra({ key, client, resource, monthData })
+      })
+    return () => ctl.abort()
+  }, [missing, current?.slots, client, resource, extraKey, firstDay, lastDay])
+  const loadedExtra =
+    extra?.key === extraKey &&
+    extra.client === client &&
+    extra.resource === resource &&
+    extra.monthData === current?.slots
+      ? extra
+      : undefined
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+    timeZone: 'UTC',
+  })
   return (
     <section className="book-calendar" aria-label={t.daily}>
-      <DateRangeCalendar start={startDay} end={endDay} month={visibleMonth} setMonth={setMonth}
-        anchor={anchor} setAnchor={setAnchor} select={select} loaded={!!current?.slots}
-        busyOnDate={busyOnDate} locale={locale} t={t} />
-      {day && (
-        <h3 className="book-day-title">
-          {new Intl.DateTimeFormat(locale, {
-            month: 'long',
-            day: 'numeric',
-            weekday: 'short',
-            timeZone: 'UTC',
-          }).format(new Date(day + 'T00:00Z'))}
-        </h3>
+      <DateRangeCalendar
+        start={startDay}
+        end={endDay}
+        month={visibleMonth}
+        setMonth={setMonth}
+        anchor={anchor}
+        setAnchor={setAnchor}
+        select={select}
+        loaded={!!current?.slots}
+        busyOnDate={busyOnDate}
+        locale={locale}
+        t={t}
+      />
+      {showRange && (
+        <div className="book-range-heading">
+          <h3>
+            {dateFormat.formatRange(new Date(startDay + 'T00:00Z'), new Date(endDay + 'T00:00Z'))} ·{' '}
+            {t.daily}
+          </h3>
+          {pages > 1 && (
+            <div className="book-actions">
+              <button
+                type="button"
+                className="book-btn secondary"
+                disabled={page === 0}
+                onClick={() => setPaging({ range: rangeKey, index: page - 1 })}
+              >
+                {t.previousPage}
+              </button>
+              <button
+                type="button"
+                className="book-btn secondary"
+                disabled={page + 1 >= pages}
+                onClick={() => setPaging({ range: rangeKey, index: page + 1 })}
+              >
+                {t.nextPage}
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {current?.error ? (
         <>
@@ -97,56 +178,92 @@ export function Calendar({
         </>
       ) : !current ? (
         <p role="status">{loading}</p>
-      ) : !segments ? (
+      ) : !day || (!showRange && day.slice(0, 7) !== visibleMonth) ? (
         <p role="status">{day ? t.browsing + ' ' + day : t.startRequired}</p>
       ) : (
         <>
-          {expiredDay === day && <p role="status">{t.elapsed}</p>}
           {changing && <p>{t.heldTime}</p>}
-          {!segments.some((part) => !part.busy) && <p role="status">{t.noFree}</p>}
-          <ul className="book-time-list" aria-label={t.daily}>
-            {segments.map((part) => {
-              const range = clockRange(day, part.start, part.end)
-              const choice = anchor ? null : slotChoice(part, preferredStart, preferredEnd, dateField, spansDays)
-              const time = choice && (choice.field === 'window'
-                ? clockRange(day, choice.start, choice.end)
-                : clockOnDay(day, choice.at))
-              return (
-                <li
-                  key={part.start}
-                  data-busy={part.busy}
-                  data-selected={
-                    !!choice && (choice.field === 'window'
-                      ? choice.start === preferredStart && choice.end === preferredEnd
-                      : choice.at === (choice.field === 'end' ? preferredEnd : preferredStart))
-                  }
-                >
-                  <span>
-                    <strong>{range}</strong>
-                    <small>{part.busy ? t.busy : t.available}</small>
-                  </span>
-                  {choice && (
-                    <button
-                      type="button"
-                      className="book-btn secondary"
-                      onClick={() => {
-                        const instant = Date.now()
-                        if ((choice.field === 'window' ? choice.start : choice.at) <= instant) {
-                          setExpiredDay(day)
-                          setNow(instant)
-                          return
-                        }
-                        setExpiredDay('')
-                        onPickSlot(choice)
-                      }}
-                    >
-                      {actions[choice.field]} {time}
-                    </button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+          {days.map((displayDay) => {
+            const slots = availability.months?.get(displayDay.slice(0, 7)) ?? loadedExtra?.slots
+            const segments = slots && dayPlan(displayDay, slots, now)
+            const field = showRange ? (displayDay === endDay ? 'end' : 'start') : dateField
+            return (
+              <div key={displayDay}>
+                <h3 className="book-day-title">{dateFormat.format(new Date(displayDay + 'T00:00Z'))}</h3>
+                {expiredDay === displayDay && <p role="status">{t.elapsed}</p>}
+                {!segments ? (
+                  loadedExtra ? (
+                    <div role="alert">
+                      {t.timesUnavailable}
+                      <button
+                        type="button"
+                        className="book-btn secondary"
+                        onClick={() => setRangeRetry((value) => value + 1)}
+                      >
+                        {loadFailed}
+                      </button>
+                    </div>
+                  ) : (
+                    <p role="status">{loading}</p>
+                  )
+                ) : (
+                  <>
+                    {!segments.some((part) => !part.busy) && <p role="status">{t.noFree}</p>}
+                    <ul className="book-time-list" aria-label={t.daily}>
+                      {segments.map((part) => {
+                        const range = clockRange(displayDay, part.start, part.end)
+                        const choice = anchor
+                          ? null
+                          : slotChoice(part, preferredStart, preferredEnd, field, spansDays)
+                        const time =
+                          choice &&
+                          (choice.field === 'window'
+                            ? clockRange(displayDay, choice.start, choice.end)
+                            : clockOnDay(displayDay, choice.at))
+                        return (
+                          <li
+                            key={part.start}
+                            data-busy={part.busy}
+                            data-selected={
+                              !!choice &&
+                              (choice.field === 'window'
+                                ? choice.start === preferredStart && choice.end === preferredEnd
+                                : choice.at === (choice.field === 'end' ? preferredEnd : preferredStart))
+                            }
+                          >
+                            <span>
+                              <strong>{range}</strong>
+                              <small>{part.busy ? t.busy : t.available}</small>
+                            </span>
+                            {choice && (
+                              <button
+                                type="button"
+                                className="book-btn secondary"
+                                onClick={() => {
+                                  const instant = Date.now()
+                                  if (
+                                    (choice.field === 'window' ? choice.start : choice.at) <= instant
+                                  ) {
+                                    setExpiredDay(displayDay)
+                                    setNow(instant)
+                                    return
+                                  }
+                                  setExpiredDay('')
+                                  onPickSlot(choice)
+                                }}
+                              >
+                                {actions[choice.field]} {time}
+                              </button>
+                            )}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )
+          })}
         </>
       )}
     </section>

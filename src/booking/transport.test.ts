@@ -205,3 +205,18 @@ it('sends a private return image and records its attachment using the current vi
   }
   expect(JSON.parse(String(http.mock.calls[1][1]?.body))).toEqual({ condition: 'normal', photoId: 'photo' })
 })
+
+it('only reads the projected image for this resource through its own transport', async () => {
+  const http = vi.fn<typeof fetch>().mockResolvedValue(new Response(new Blob(['image'], { type: 'image/png' })))
+  const client = new BookingClient({ kind: 'guest' }, http)
+  const signal = new AbortController().signal
+  const resource = { key: 'room', name: 'Room', id: '00000000-0000-4000-8000-000000000101' }
+  const id = 'a'.repeat(32)
+  const url = '/api/operations/booking/resources/' + resource.id + '/photos/' + id
+  for (const invalid of ['https://example.test' + url, url + '?token=test', url.replace('/booking/', '/me/')]) {
+    await expect(client.resourcePhoto(resource, { id, url: invalid }, signal)).rejects.toMatchObject({ code: 'invalid_photo_url' })
+  }
+  expect(http).not.toHaveBeenCalled()
+  await expect(client.resourcePhoto(resource, { id, url }, signal)).resolves.toBeInstanceOf(Blob)
+  expect(http).toHaveBeenCalledWith(url, expect.objectContaining({ credentials: 'omit', signal }))
+})

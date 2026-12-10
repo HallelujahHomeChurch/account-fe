@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Building2, CalendarSearch, Car, ChevronRight } from 'lucide-react'
+import { CalendarSearch, ChevronRight } from 'lucide-react'
+import { BookingTimeField } from './BookingTimeField'
+import { ResourceCover } from './ResourcePhotos'
 import type { Messages } from '../i18n/messages'
 import type { BookingLabels } from './messages'
 import type { BookingClient, Resource } from './transport'
@@ -120,7 +122,6 @@ export function ResourceList({ resources, client, t, text, open }: Props) {
     return (
       <div className="book-grid">
         {items.map((resource) => {
-          const Icon = resource.kind === 'vehicle' ? Car : Building2
           return (
             <button
               key={resource.key}
@@ -130,11 +131,14 @@ export function ResourceList({ resources, client, t, text, open }: Props) {
                 if (!matches || validWindow()) open(resource, matches?.query)
               }}
             >
-              <Icon aria-hidden="true" size={18} strokeWidth={1.75} />
-              <strong>{resource.name}</strong>
-              {resource.approvalMode === 'manual' && <small>{t.reviewRequired}</small>}
-              {!resource.approvalMode && <small>{t.unknown}</small>}
-              <ChevronRight aria-hidden="true" size={16} />
+              <ResourceCover client={client} resource={resource} />
+              <span className="book-resource-caption">
+                <span><strong>{resource.name}</strong>
+                  {resource.approvalMode === 'manual' && <small>{t.reviewRequired}</small>}
+                  {!resource.approvalMode && <small>{t.unknown}</small>}
+                </span>
+                <ChevronRight aria-hidden="true" size={16} />
+              </span>
             </button>
           )
         })}
@@ -178,23 +182,13 @@ export function ResourceList({ resources, client, t, text, open }: Props) {
               const error = attempted && errors[field]
               return (
                 <div key={field}>
-                  <label htmlFor={'fleet-' + field}>
-                    {field === 'start' ? t.pickup : t.dropoff}
-                  </label>
-                  <input
-                    className="book-input"
-                    id={'fleet-' + field}
-                    name={field}
-                    type="datetime-local"
-                    required
-                    aria-invalid={!!error}
-                    aria-describedby={error ? 'fleet-' + field + '-error' : undefined}
-                    value={window[field]}
-                    onChange={(event) => {
-                      setWindow({ ...window, [field]: event.target.value })
+                  <BookingTimeField id={'fleet-' + field} name={field} t={t}
+                    label={field === 'start' ? t.pickup : t.dropoff}
+                    aria-invalid={!!error} aria-describedby={error ? 'fleet-' + field + '-error' : undefined}
+                    value={window[field]} onChange={value => {
+                      setWindow({ ...window, [field]: value })
                       setQuery(undefined)
-                    }}
-                  />
+                    }} />
                   {error && (
                     <p className="book-field-error" id={'fleet-' + field + '-error'}>
                       {error}

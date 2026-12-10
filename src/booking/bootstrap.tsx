@@ -222,7 +222,7 @@ export function WebsitePortal() {
       window.removeEventListener('focus', recheck)
     }
   }, [subject, runtime, email])
-  const [operationsAdmin, setOperationsAdmin] = useState<{ subject: string; allowed: boolean } | null>(null)
+  const [operationsAdmin, setOperationsAdmin] = useState<{ subject: string; allowed: boolean; resources: boolean } | null>(null)
   useEffect(() => {
     setOperationsAdmin(null)
     if (callback || !subject) return
@@ -235,7 +235,7 @@ export function WebsitePortal() {
       setOperationsAdmin(null)
       void memberClient.getMyAccess(controller.signal)
         .then(access => {
-          if (!controller.signal.aborted) setOperationsAdmin({ subject, allowed: hasProductAdminAccess([], access) })
+          if (!controller.signal.aborted) setOperationsAdmin({ subject, allowed: hasProductAdminAccess([], access), resources: hasProductAdminAccess([], access, 'resources') })
         })
         .catch(() => {
           if (!controller.signal.aborted) setOperationsAdmin(null)
@@ -291,6 +291,7 @@ export function WebsitePortal() {
       account={state.status === 'authenticated' ? {
         session: state.session,
         scopedAdmin: operationsAdmin?.subject === subject && operationsAdmin?.allowed === true,
+        scopedResources: operationsAdmin?.subject === subject && operationsAdmin?.resources === true,
         signOut: runtime.signOut,
       } : undefined}
       client={client}

@@ -7,7 +7,7 @@ import churchLogo from '../../public/assets/brand/logo.png?url'
 import { useMobileLayout } from '../components/useMobileLayout'
 import type { Locale } from '../i18n/locales'
 import { messages } from '../i18n/messages'
-import { churchSiteOrigin } from '../lib/booking-destination'
+import { adminOrigin, churchSiteOrigin } from '../lib/booking-destination'
 import { hasProductAdminAccess, productAccountDestinations } from '../lib/product-account-menu'
 import { bookingMessages } from './messages'
 import './booking-header.css'
@@ -16,6 +16,7 @@ type Destination = 'resources' | 'history'
 export interface BookingAccount {
   session: AccountIdentitySession
   scopedAdmin?: boolean
+  scopedResources?: boolean
   signOut: () => Promise<void>
 }
 interface Props {
@@ -47,6 +48,8 @@ export function BookingHeader({ locale, active, navigate, account, onSignIn }: P
   const name = user?.display_name || user?.email.split('@')[0] || ''
   const adminAllowed = session?.permissionAvailability.status === 'available'
     && (account?.scopedAdmin === true || hasProductAdminAccess(session.permissions))
+  const resourceAdmin = session?.permissionAvailability.status === 'available' && adminOrigin() &&
+    (account?.scopedResources || hasProductAdminAccess(session.permissions, undefined, 'resources'))
   const destinations = productAccountDestinations('booking', locale, adminAllowed)
 
   function signOut() {
@@ -73,6 +76,7 @@ export function BookingHeader({ locale, active, navigate, account, onSignIn }: P
         <a href="/reservations" aria-current={active === 'history' ? 'page' : undefined} onClick={event => follow(event, 'history')}>
           <ClipboardList aria-hidden="true" />{resources.myReservations}
         </a>
+        {!mobile && resourceAdmin && <a href={adminOrigin() + '/operations/resources'}>{bookingMessages[locale].manageResources}</a>}
       </div>
       {user || onSignIn ? <div className="booking-site-account"
         onErrorCapture={event => {
