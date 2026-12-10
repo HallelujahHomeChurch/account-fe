@@ -271,7 +271,7 @@ textarea.book-input { resize: vertical; }
 .book-time-field legend { padding: 0; font-size: .8125rem; font-weight: 600; }
 .book-clock { display: grid; gap: .35rem; margin-top: .35rem; align-items: end; grid-template-columns: minmax(0,1.9fr) repeat(2,minmax(0,1fr)); }
 .book-clock > * { min-width: 0; }
-.book-clock .hhc-date-picker > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.book-clock .hhc-date-picker > .react-aria-Label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .book-clock .hhc-date-picker__input { min-width: 0; gap: 0; padding-inline: .3rem; }
 .book-clock .hhc-date-picker__trigger { min-width: 2rem; padding-inline: .25rem; }
 .book-clock .hhc-select__trigger { padding-inline: .4rem; min-height: 44px; gap: .15rem; }
