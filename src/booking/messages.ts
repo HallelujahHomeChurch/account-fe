@@ -2,6 +2,11 @@ import type { Locale } from '../i18n/locales'
 
 export const bookingMessages = {
   'zh-Hant': {
+    manageResources: '資產管理',
+    hour: '時',
+    minute: '分',
+    usePurpose: '套用上次用途',
+    photo: '照片',
     startDate: '開始日',
     endDate: '結束日',
     rangePrompt: '拖曳或依序點選起訖日期',
@@ -112,6 +117,11 @@ export const bookingMessages = {
     email: 'Email',
   },
   'zh-Hans': {
+    manageResources: '资产管理',
+    hour: '时',
+    minute: '分',
+    usePurpose: '应用上次用途',
+    photo: '照片',
     startDate: '开始日',
     endDate: '结束日',
     rangePrompt: '拖动或依次点选起止日期',
@@ -222,6 +232,11 @@ export const bookingMessages = {
     email: 'Email',
   },
   en: {
+    manageResources: 'Manage resources',
+    hour: 'hr',
+    minute: 'min',
+    usePurpose: 'Use previous purpose',
+    photo: 'Photo',
     startDate: 'Start date',
     endDate: 'End date',
     rangePrompt: 'Drag or select two dates',
@@ -338,6 +353,11 @@ export const bookingMessages = {
     email: 'Email',
   },
   ja: {
+    manageResources: '資産管理',
+    hour: '時',
+    minute: '分',
+    usePurpose: '前回の用途を使用',
+    photo: '写真',
     startDate: '開始日',
     endDate: '終了日',
     rangePrompt: 'ドラッグするか、開始日と終了日を順に選択',
@@ -454,6 +474,11 @@ export const bookingMessages = {
     email: 'メール',
   },
   ko: {
+    manageResources: '자산 관리',
+    hour: '시',
+    minute: '분',
+    usePurpose: '이전 용도 사용',
+    photo: '사진',
     startDate: '시작일',
     endDate: '종료일',
     rangePrompt: '드래그하거나 시작일과 종료일을 차례로 선택하세요',

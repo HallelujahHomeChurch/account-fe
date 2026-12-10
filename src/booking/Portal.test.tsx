@@ -4,7 +4,6 @@ import {
 } from '@hallelujahhomechurch/account-client'
 import {
   act,
-  createEvent,
   fireEvent,
   render,
   screen,
@@ -13,9 +12,23 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Portal } from './Portal'
+import type { ComponentProps } from 'react'
+import type { DatePicker, Select } from '@hallelujahhomechurch/ui'
 import { BookingClient, BookingError, type Resource } from './transport'
 import { messages } from '../i18n/messages'
 import { bookingMessages as b } from './messages'
+
+// Exercise form state, API and navigation independently of calendar-segment event sequences.
+// The shared widgets and their keyboard bounds are exercised in BookingTimeField.test.tsx.
+vi.mock('@hallelujahhomechurch/ui', async importOriginal => ({
+  ...await importOriginal<typeof import('@hallelujahhomechurch/ui')>(),
+  DatePicker: ({ value, label, onChange }: ComponentProps<typeof DatePicker>) =>
+    <input aria-label={label} type="date" value={value || ''} onChange={event => onChange(event.target.value)} />,
+  Select: ({ selectedKey, label, items, onSelectionChange }: ComponentProps<typeof Select>) =>
+    <select aria-label={label} value={selectedKey} onChange={event => onSelectionChange?.(event.target.value)}>
+      {items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+    </select>,
+}))
 
 const t = messages.en.resources
 const resource: Resource = {
@@ -28,7 +41,20 @@ const resource: Resource = {
 const from = '2033-09-20T09:00',
   to = '2033-09-20T10:00'
 function changeTime(input: HTMLElement, value: string) {
-  fireEvent(input, createEvent.change(input, { target: { value } }))
+  if (!value.includes('T')) {
+    fireEvent.change(input, { target: { value } })
+    return
+  }
+  const [day, clock] = value.split('T')
+  const [hour, minute] = clock.split(':')
+  const [hours, minutes] = input.querySelectorAll('select')
+  fireEvent.change(input.querySelector('input')!, { target: { value: day } })
+  fireEvent.change(hours, { target: { value: hour } })
+  fireEvent.change(minutes, { target: { value: minute } })
+}
+function civilTime(input: HTMLElement) {
+  const [hours, minutes] = input.querySelectorAll('select')
+  return input.querySelector('input')!.value + 'T' + hours.value + ':' + minutes.value
 }
 afterEach(() => window.history.replaceState(null, '', '/'))
 it.each([false, true])(
@@ -550,11 +576,11 @@ it('keeps month browsing, an overnight draft, and the selection on return consis
   changeTime(screen.getByLabelText(b.en.month), '2033-10')
   const date = await screen.findByRole('button', { name: /^2033-10-03 / })
   expect(date).toHaveAttribute('aria-pressed', 'false')
-  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T23:00')
+  expect(civilTime(screen.getByLabelText(t.start))).toBe('2033-09-20T23:00')
   await user.click(date)
-  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T23:00')
+  expect(civilTime(screen.getByLabelText(t.start))).toBe('2033-09-20T23:00')
   await user.click(screen.getByRole('button', { name: /^2033-10-04 / }))
-  expect(screen.getByLabelText(t.end)).toHaveValue('2033-10-04T01:00')
+  expect(civilTime(screen.getByLabelText(t.end))).toBe('2033-10-04T01:00')
   await user.type(screen.getByLabelText(t.purpose), 'Choir')
   await user.click(screen.getByRole('button', { name: b.en.review }))
   await user.click(await screen.findByRole('button', { name: b.en.back }))
@@ -567,7 +593,7 @@ it('keeps month browsing, an overnight draft, and the selection on return consis
 it('opens with a future start and identifies the first invalid field with its correction', async () => {
   await openBookingDetail()
   const start = screen.getByLabelText(t.start) as HTMLInputElement
-  expect(Date.parse(start.value + ':00+08:00')).toBeGreaterThan(Date.now())
+  expect(Date.parse(civilTime(start) + ':00+08:00')).toBeGreaterThan(Date.now())
   const end = screen.getByLabelText(t.end)
   changeTime(start, from)
   changeTime(end, from)
@@ -608,8 +634,8 @@ it('fills a free interval after a meeting without submitting, then previews the 
     await screen.findByRole('button', { name: 'Use 12:00–13:00' }),
   )
   expect(screen.queryByText(b.en.busySlot)).not.toBeInTheDocument()
-  expect(screen.getByLabelText(t.start)).toHaveValue('2033-09-20T12:00')
-  expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-20T13:00')
+  expect(civilTime(screen.getByLabelText(t.start))).toBe('2033-09-20T12:00')
+  expect(civilTime(screen.getByLabelText(t.end))).toBe('2033-09-20T13:00')
   expect(screen.getByLabelText(t.start)).toHaveFocus()
   await userEvent.type(screen.getByLabelText(t.purpose), 'Choir')
   await userEvent.click(screen.getByRole('button', { name: b.en.review }))
@@ -656,7 +682,7 @@ it('keeps a known conflict blocked while browsing and checks the exact draft aga
   await selectSameDay()
   expect(availability).toHaveBeenCalledWith(resource, '2033-09-20T01:00:00.000Z', '2033-09-20T02:00:00.000Z', expect.any(AbortSignal))
   await waitFor(() => expect(review).toBeEnabled())
-  expect(start).toHaveValue(from)
+  expect(civilTime(start)).toBe(from)
   expect(screen.queryByText(b.en.busySlot)).toBeNull()
 })
 
@@ -727,20 +753,20 @@ it('explains a slot that elapsed before activation without changing the draft', 
   try {
     await openBookingDetail()
     const start = screen.getByLabelText(t.start)
-    changeTime(start, '2033-09-20T10:01')
-    changeTime(screen.getByLabelText(t.end), '2033-09-20T11:01')
-    const pick = await screen.findByRole('button', { name: 'Use 10:01–11:01' })
-    now.mockReturnValue(Date.parse('2033-09-20T02:01:01Z'))
+    changeTime(start, '2033-09-20T10:15')
+    changeTime(screen.getByLabelText(t.end), '2033-09-20T11:15')
+    const pick = await screen.findByRole('button', { name: 'Use 10:15–11:15' })
+    now.mockReturnValue(Date.parse('2033-09-20T02:15:01Z'))
     fireEvent.click(pick)
     expect(await screen.findByText(b.en.elapsed)).toHaveAttribute(
       'role',
       'status',
     )
-    expect(start).toHaveValue('2033-09-20T10:01')
+    expect(civilTime(start)).toBe('2033-09-20T10:15')
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Use 10:02–11:02' }),
+      await screen.findByRole('button', { name: 'Use 10:30–11:30' }),
     )
-    expect(start).toHaveValue('2033-09-20T10:02')
+    expect(civilTime(start)).toBe('2033-09-20T10:30')
     expect(screen.queryByText(b.en.elapsed)).not.toBeInTheDocument()
   } finally {
     now.mockRestore()
@@ -828,8 +854,8 @@ it.each(['guest', 'liff'] as const)(
     expect(screen.queryByText(resource.name)).toBeNull()
     expect(screen.queryByText(b.en.fleetEmpty)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /sedan/ }))
-    expect(screen.getByLabelText(b.en.pickup)).toHaveValue(pickup)
-    expect(screen.getByLabelText(b.en.dropoff)).toHaveValue(dropoff)
+    expect(civilTime(screen.getByLabelText(b.en.pickup))).toBe(pickup)
+    expect(civilTime(screen.getByLabelText(b.en.dropoff))).toBe(dropoff)
     const purpose = screen.getByLabelText(t.purpose)
     const exact = '祈'.repeat(300) + '🚐'.repeat(300)
     fireEvent.change(purpose, { target: { value: exact + '🚐' } })
@@ -978,11 +1004,11 @@ it('filters the catalog by kind and keeps visible results while vehicle search t
 it('applies each duration across Taipei midnight and focuses the invalid purpose textarea', async () => {
   await openBookingDetail()
   changeTime(screen.getByLabelText(t.start), '2033-09-20T23:30')
-  for (const hours of [1, 2, 3, 4]) {
+  for (const hours of [1, 2, 4, 6, 12]) {
     const shortcut = screen.getByRole('button', { name: hours === 1 ? '1 hour' : hours + ' hours' })
     fireEvent.click(shortcut)
     expect(shortcut).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-21T0' + (hours - 1) + ':30')
+    expect(civilTime(screen.getByLabelText(t.end))).toBe('2033-09-21T' + String(hours - 1).padStart(2, '0') + ':30')
   }
   fireEvent.click(screen.getByRole('button', { name: b.en.review }))
   const purpose = screen.getByRole('textbox', { name: t.purpose })
@@ -1097,8 +1123,10 @@ it('chooses a separate end date across months and keeps the overnight draft when
   const monthStart = await screen.findByRole('button', { name: /^2033-10-01 / })
   await waitFor(() => expect(monthStart).toHaveFocus())
   await userEvent.click(await screen.findByRole('button', { name: /^2033-10-02 / }))
-  expect(start).toHaveValue('2033-09-30T22:00')
-  expect(end).toHaveValue('2033-10-02T23:00')
+  expect(civilTime(start)).toBe('2033-09-30T22:00')
+  expect(civilTime(end)).toBe('2033-10-02T23:00')
+  const shownDays = screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)
+  expect(shownDays).toEqual(expect.arrayContaining(['Fri, September 30', 'Sat, October 1', 'Sun, October 2']))
   changeTime(end, '2033-10-02T08:00')
   await userEvent.click(screen.getByRole('button', { name: 'Set end to 08:00' }))
   expect(end).toHaveFocus()
@@ -1106,8 +1134,8 @@ it('chooses a separate end date across months and keeps the overnight draft when
   await userEvent.click(await screen.findByRole('button', { name: 'Set start to 21:30' }))
   expect(start).toHaveFocus()
   changeTime(start, '2033-09-30T22:00')
-  expect(start).toHaveValue('2033-09-30T22:00')
-  expect(end).toHaveValue('2033-10-02T08:00')
+  expect(civilTime(start)).toBe('2033-09-30T22:00')
+  expect(civilTime(end)).toBe('2033-10-02T08:00')
   await userEvent.type(screen.getByLabelText(t.purpose), 'Retreat')
   availability.mockResolvedValueOnce({ busyIntervals: [{
     startsAt: '2033-10-01T10:00:00+08:00', endsAt: '2033-10-01T12:00:00+08:00',
@@ -1139,10 +1167,10 @@ it('previews a reverse mouse drag and commits only on release, preserving the ti
   fireEvent.pointerOut(last, { ...pointer, relatedTarget: first })
   fireEvent.pointerOver(first, { ...pointer, relatedTarget: last })
   expect(middle).toHaveAttribute('aria-pressed', 'true')
-  expect(start).toHaveValue('2033-09-08T16:00')
+  expect(civilTime(start)).toBe('2033-09-08T16:00')
   fireEvent.pointerUp(first, { ...pointer, buttons: 0 })
-  expect(start).toHaveValue('2033-09-10T16:00')
-  expect(end).toHaveValue('2033-09-12T18:30')
+  expect(civilTime(start)).toBe('2033-09-10T16:00')
+  expect(civilTime(end)).toBe('2033-09-12T18:30')
 })
 
 it('cancels an unfinished range with Escape or an outside release and accepts a same-day keyboard selection', async () => {
@@ -1155,13 +1183,13 @@ it('cancels an unfinished range with Escape or an outside release and accepts a 
   const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 }
   fireEvent.pointerDown(date, pointer)
   fireEvent.pointerUp(document.body, { ...pointer, buttons: 0 })
-  expect(start).toHaveValue('2033-09-08T09:00')
+  expect(civilTime(start)).toBe('2033-09-08T09:00')
   date.focus()
   await userEvent.keyboard('{Enter}{Escape}')
-  expect(start).toHaveValue('2033-09-08T09:00')
+  expect(civilTime(start)).toBe('2033-09-08T09:00')
   expect(screen.getByRole('button', { name: b.en.review })).toBeEnabled()
   date.focus()
   await userEvent.keyboard('{Enter}{Enter}')
-  expect(start).toHaveValue('2033-09-12T09:00')
-  expect(screen.getByLabelText(t.end)).toHaveValue('2033-09-12T10:00')
+  expect(civilTime(start)).toBe('2033-09-12T09:00')
+  expect(civilTime(screen.getByLabelText(t.end))).toBe('2033-09-12T10:00')
 })

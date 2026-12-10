@@ -58,3 +58,13 @@ it.each(['available', 'unavailable'] as const)('uses current %s permissions for 
   await user.click(screen.getByRole('menuitem', { name: '登出' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('目前無法登出')
 })
+
+it('links directly to resource administration only for resource readers on desktop', () => {
+  const session = { user: member, permissions: ['operations:resources:read'], permissionAvailability: { status: 'available' as const } }
+  const { rerender } = render(<BookingHeader locale="zh-Hant" active="resources" navigate={vi.fn()}
+    account={{ session, signOut: vi.fn() }} />)
+  expect(screen.getByRole('link', { name: '資產管理' })).toHaveAttribute('href', 'https://admin-test.alive.org.tw/operations/resources')
+  rerender(<BookingHeader locale="zh-Hant" active="resources" navigate={vi.fn()}
+    account={{ session: { ...session, permissions: ['cms:bulletins:read'] }, signOut: vi.fn() }} />)
+  expect(screen.queryByRole('link', { name: '資產管理' })).toBeNull()
+})

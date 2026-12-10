@@ -9,7 +9,7 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-export function hasProductAdminAccess(permissions: readonly string[], snapshot?: OperationsAccessSnapshot) {
+export function hasProductAdminAccess(permissions: readonly string[], snapshot?: OperationsAccessSnapshot, destination?: 'resources') {
   const operations = Array.isArray(snapshot?.responsibilities)
     && snapshot.responsibilities.every(entry =>
       isNonEmptyString(entry?.responsibilityId) && isNonEmptyString(entry.orgUnit?.id),
@@ -21,7 +21,7 @@ export function hasProductAdminAccess(permissions: readonly string[], snapshot?:
     ? { status: 'available' as const, snapshot }
     : { status: 'unavailable' as const }
   const access = resolveAdminAccess(permissions, operations)
-  return access.status === 'available' && access.destinations.length > 0
+  return access.status === 'available' && access.destinations.some(item => !destination || item.id === destination)
 }
 
 export function subscribeToProductAccessRefresh(refresh: () => void) {

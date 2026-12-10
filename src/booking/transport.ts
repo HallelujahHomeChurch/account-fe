@@ -13,6 +13,8 @@ export interface Resource {
   id?: string
   key: string
   name: string
+  photos?: { id: string; url: string }[]
+  coverPhotoId?: string | null
   timezone?: string
   kind?: 'vehicle' | 'venue'
   approvalMode?: Mode
@@ -22,6 +24,8 @@ export interface Resource {
 export type VehicleReturnInput =
   operations['returnMyVehicleReturn']['requestBody']['content']['application/json']
 export interface Reservation extends Times {
+  purpose?: string
+  createdAt?: string
   resourceKind?: Resource['kind']
   resourceName?: string
   vehicleReturn?: components['schemas']['VehicleReturn']
@@ -206,6 +210,13 @@ export class BookingClient {
     )
       throw new BookingError(502, 'invalid_resources')
     return data
+  }
+  async resourcePhoto(resource: Resource, photo: { id: string; url: string }, signal: AbortSignal) {
+    const expected = this.resourceBase() + '/' + encodeURIComponent(resource.id || '') + '/photos/' + encodeURIComponent(photo.id)
+    if (this.identity.kind === 'liff' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(resource.id ?? '') ||
+      !/^[a-f0-9]{32}$/.test(photo.id) || photo.url !== expected)
+      throw new BookingError(400, 'invalid_photo_url')
+    return this.request<Blob>(expected, { readImage: true, signal })
   }
   async availability(
     resource: Resource,
