@@ -250,8 +250,6 @@ textarea.book-input { resize: vertical; }
 .book-thumbnails { display: flex; gap: .6rem; padding: .75rem; overflow-x: auto; }
 .book-thumbnails button { flex: 0 0 5rem; height: 3.5rem; padding: 0; border: 1px solid var(--hhc-border); border-radius: .5rem; cursor: pointer; }
 .book-thumbnails button[aria-pressed=true] { border: 2px solid var(--hhc-primary); }
-.book-clock { display: grid; grid-template-columns: minmax(0,1.55fr) repeat(2,minmax(0,1fr)); gap: .35rem; }
-.book-clock > .book-input { min-width: 0; padding-inline: .4rem; }
 .book-purpose-field { position: relative; }
 .book-purpose-field textarea { display: block; }
 .book-purpose-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -271,7 +269,7 @@ textarea.book-input { resize: vertical; }
 .book-range-heading { margin-top: 1rem; display: grid; gap: .45rem; }
 .book-time-field { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
 .book-time-field legend { padding: 0; font-size: .8125rem; font-weight: 600; }
-.book-clock { margin-top: .35rem; align-items: end; grid-template-columns: minmax(0,1.9fr) repeat(2,minmax(0,1fr)); }
+.book-clock { display: grid; gap: .35rem; margin-top: .35rem; align-items: end; grid-template-columns: minmax(0,1.9fr) repeat(2,minmax(0,1fr)); }
 .book-clock > * { min-width: 0; }
 .book-clock .hhc-date-picker > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .book-clock .hhc-date-picker__input { min-width: 0; gap: 0; padding-inline: .3rem; }
@@ -281,4 +279,33 @@ textarea.book-input { resize: vertical; }
 @media (max-width: 400px) {
   .book-clock { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .book-clock .hhc-date-picker { grid-column: 1 / -1; }
+}
+
+/* Focus stays within the clock's scrollable popover while its options move.
+   A document scroll would dismiss it before a touch or key can select a value. */
+html:has(.book-clock .hhc-select__trigger[aria-expanded=true]) {
+  overflow: clip;
+  scroll-padding: 0;
+}
+body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-select__popover {
+  min-width: min(18rem, calc(100vw - 2rem));
+}
+body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-listbox {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+}
+body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-listbox__item {
+  display: flex;
+  justify-content: center;
+  padding-inline: .25rem;
+  white-space: nowrap;
+}
+body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-select__check { display: none; }
+body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-listbox__item[data-selected] {
+  border-color: var(--hhc-control-border);
+  font-weight: 700;
+}
+@media (max-height: 430px) and (min-width: 540px) {
+  body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-select__popover { min-width: 24rem; }
+  body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-listbox { grid-template-columns: repeat(6,minmax(0,1fr)); }
 }
