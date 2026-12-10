@@ -75,7 +75,7 @@ export function ReservationForm({
   useEffect(() => {
     if (focusRequest) {
       const input = form.current?.elements.namedItem(focusRequest.field)
-      if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
+      if (input instanceof HTMLElement) {
         input.focus()
         input.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       }
@@ -146,7 +146,7 @@ export function ReservationForm({
   }
   const knownOverlap = cachedOverlap(start, end)
   const blocked = !!knownOverlap || (!changing && slotError === 'busySlot')
-  // Compare the Taipei civil minutes displayed by the two datetime-local controls.
+  // Compare the Taipei civil minutes displayed by the booking controls.
   const originalWindow = changing && start === initial.start && end === initial.end
   const trimmedPurpose = purpose.trim()
   const purposeLength = Array.from(trimmedPurpose).length

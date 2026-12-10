@@ -207,7 +207,7 @@ it('sends a private return image and records its attachment using the current vi
 })
 
 it('only reads the projected image for this resource through its own transport', async () => {
-  const http = vi.fn<typeof fetch>().mockResolvedValue(new Response(new Blob(['image'], { type: 'image/png' })))
+  const http = vi.fn<typeof fetch>().mockResolvedValue(new Response('image', { headers: { 'Content-Type': 'image/png' } }))
   const client = new BookingClient({ kind: 'guest' }, http)
   const signal = new AbortController().signal
   const resource = { key: 'room', name: 'Room', id: '00000000-0000-4000-8000-000000000101' }
@@ -217,6 +217,6 @@ it('only reads the projected image for this resource through its own transport',
     await expect(client.resourcePhoto(resource, { id, url: invalid }, signal)).rejects.toMatchObject({ code: 'invalid_photo_url' })
   }
   expect(http).not.toHaveBeenCalled()
-  await expect(client.resourcePhoto(resource, { id, url }, signal)).resolves.toBeInstanceOf(Blob)
+  await expect(client.resourcePhoto(resource, { id, url }, signal)).resolves.toMatchObject({ type: 'image/png', size: 5 })
   expect(http).toHaveBeenCalledWith(url, expect.objectContaining({ credentials: 'omit', signal }))
 })

@@ -269,3 +269,16 @@ textarea.book-input { resize: vertical; }
 }
 .book-photo-frame { display: grid; width: 100%; height: 100%; min-height: 0; min-width: 0; place-items: center; }
 .book-range-heading { margin-top: 1rem; display: grid; gap: .45rem; }
+.book-time-field { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
+.book-time-field legend { padding: 0; font-size: .8125rem; font-weight: 600; }
+.book-clock { margin-top: .35rem; align-items: end; grid-template-columns: minmax(0,1.9fr) repeat(2,minmax(0,1fr)); }
+.book-clock > * { min-width: 0; }
+.book-clock .hhc-date-picker > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.book-clock .hhc-date-picker__input { min-width: 0; gap: 0; padding-inline: .3rem; }
+.book-clock .hhc-date-picker__trigger { min-width: 2rem; padding-inline: .25rem; }
+.book-clock .hhc-select__trigger { padding-inline: .4rem; min-height: 44px; gap: .15rem; }
+.book-time-field[aria-invalid=true] .hhc-date-picker__group { border-color: var(--hhc-danger); }
+@media (max-width: 400px) {
+  .book-clock { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .book-clock .hhc-date-picker { grid-column: 1 / -1; }
+}

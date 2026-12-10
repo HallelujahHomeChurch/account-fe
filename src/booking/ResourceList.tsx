@@ -105,7 +105,7 @@ export function ResourceList({ resources, client, t, text, open }: Props) {
     setAttempted(true)
     setExpanded(true)
     const invalid = form.current?.elements.namedItem(latest.start ? 'start' : 'end')
-    if (invalid instanceof HTMLInputElement) {
+    if (invalid instanceof HTMLElement) {
       if (expanded) invalid.focus()
       else requestAnimationFrame(() => invalid.focus())
     }

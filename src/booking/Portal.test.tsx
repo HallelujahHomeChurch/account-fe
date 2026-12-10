@@ -12,9 +12,23 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Portal } from './Portal'
+import type { ComponentProps } from 'react'
+import type { DatePicker, Select } from '@hallelujahhomechurch/ui'
 import { BookingClient, BookingError, type Resource } from './transport'
 import { messages } from '../i18n/messages'
 import { bookingMessages as b } from './messages'
+
+// Exercise form state, API and navigation independently of calendar-segment event sequences.
+// The shared widgets and their keyboard bounds are exercised in BookingTimeField.test.tsx.
+vi.mock('@hallelujahhomechurch/ui', async importOriginal => ({
+  ...await importOriginal<typeof import('@hallelujahhomechurch/ui')>(),
+  DatePicker: ({ value, label, onChange }: ComponentProps<typeof DatePicker>) =>
+    <input aria-label={label} type="date" value={value || ''} onChange={event => onChange(event.target.value)} />,
+  Select: ({ selectedKey, label, items, onSelectionChange }: ComponentProps<typeof Select>) =>
+    <select aria-label={label} value={selectedKey} onChange={event => onSelectionChange?.(event.target.value)}>
+      {items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+    </select>,
+}))
 
 const t = messages.en.resources
 const resource: Resource = {
@@ -33,14 +47,14 @@ function changeTime(input: HTMLElement, value: string) {
   }
   const [day, clock] = value.split('T')
   const [hour, minute] = clock.split(':')
-  const [hours, minutes] = input.parentElement!.querySelectorAll('select')
-  fireEvent.change(input, { target: { value: day } })
+  const [hours, minutes] = input.querySelectorAll('select')
+  fireEvent.change(input.querySelector('input')!, { target: { value: day } })
   fireEvent.change(hours, { target: { value: hour } })
   fireEvent.change(minutes, { target: { value: minute } })
 }
 function civilTime(input: HTMLElement) {
-  const [hours, minutes] = input.parentElement!.querySelectorAll('select')
-  return (input as HTMLInputElement).value + 'T' + hours.value + ':' + minutes.value
+  const [hours, minutes] = input.querySelectorAll('select')
+  return input.querySelector('input')!.value + 'T' + hours.value + ':' + minutes.value
 }
 afterEach(() => window.history.replaceState(null, '', '/'))
 it.each([false, true])(
