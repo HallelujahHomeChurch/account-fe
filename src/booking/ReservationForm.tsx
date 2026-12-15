@@ -2,7 +2,7 @@ import { BookingTimeField } from './BookingTimeField'
 import { ResourceGallery } from './ResourcePhotos'
 import { ResourceFacilities } from './ResourceFacilities'
 import { PurposeField } from './PurposeField'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { Messages } from '../i18n/messages'
 import { accountOrigin, legalReviewUrl } from '../lib/booking-destination'
 import { bookingFeedback, matchesError } from './feedback'
@@ -162,7 +162,8 @@ export function ReservationForm({
   const suspended = !!availability.current?.suspended || unavailable
   const blocked = suspended || !!knownOverlap || (!changing && slotError === 'busySlot')
   const offerAlternatives = (blocked || !!slotError) && !!rememberConflict
-  useEffect(() => {
+  // Publish the recovery window before either back control becomes interactive.
+  useLayoutEffect(() => {
     if (offerAlternatives && start && end) rememberConflict({ start, end })
   }, [offerAlternatives, start, end, rememberConflict])
   // Compare the Taipei civil minutes displayed by the booking controls.

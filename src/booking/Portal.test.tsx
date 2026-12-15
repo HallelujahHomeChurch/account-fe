@@ -564,7 +564,6 @@ async function openBookingDetail() {
   vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
   render(<Portal client={client} locale="en" initialResource="room" />)
   await screen.findByLabelText(t.start)
-  return client
 }
 
 it('keeps month browsing, an overnight draft, and the selection on return consistent', async () => {
@@ -748,9 +747,11 @@ it('shows no suggested time on failed reads or on a fully occupied day', async (
 })
 
 it('explains a slot that elapsed on the server before activation without changing the draft', async () => {
-  const client = await openBookingDetail()
-  const now = vi.spyOn(client, 'serverTime').mockReturnValue(Date.parse('2033-09-20T02:00:50Z'))
+  const initialTime = Date.parse('2033-09-20T02:00:50Z')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(initialTime)
+  const now = vi.spyOn(BookingClient.prototype, 'serverTime').mockReturnValue(initialTime)
   try {
+    await openBookingDetail()
     const start = screen.getByLabelText(t.start)
     changeTime(start, '2033-09-20T10:15')
     changeTime(screen.getByLabelText(t.end), '2033-09-20T11:15')
@@ -769,6 +770,7 @@ it('explains a slot that elapsed on the server before activation without changin
     expect(screen.queryByText(b.en.elapsed)).not.toBeInTheDocument()
   } finally {
     now.mockRestore()
+    clock.mockRestore()
   }
 })
 
