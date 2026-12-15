@@ -1409,3 +1409,31 @@ it('uses newer search details when a venue was absent from an earlier catalog', 
   expect(screen.getByText(alternate.usageNotes!)).toBeVisible()
   expect(civilTime(screen.getByLabelText(t.start))).toBe(from)
 })
+
+it('shows LINE handoff outcomes without exposing a private receipt or inviting a second return', async () => {
+  const client = new BookingClient({ kind: 'liff', profile: 'vehicle', context: 'issued', token: () => 'fixture' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: eligibleVehicles })
+  const states = ['returned', 'issue', 'resolved', 'confirmed_by_staff'] as const
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: states.map((handoffState) => ({
+    ...ownerRow, id: handoffState, startsAt: '2025-01-01T00:00:00Z', endsAt: '2025-01-01T02:00:00Z',
+    resourceKind: 'vehicle', resourceKey: 'sedan', handoffState,
+  })) })
+  render(<Portal client={client} locale="zh-Hant" initialHistory />)
+  await screen.findByText('異常已解除')
+  for (const label of ['已歸還', '已回報異常', '同工已確認交接']) {
+    expect(screen.getByText(label)).toBeVisible()
+  }
+  expect(screen.queryByRole('link', { name: b['zh-Hant'].personalReturn })).toBeNull()
+  expect(screen.queryByText(b['zh-Hant'].viewPhoto)).toBeNull()
+})
+
+it('retains the LINE personal handoff link for a missing return outside the current catalog', async () => {
+  const client = new BookingClient({ kind: 'liff', profile: 'vehicle', context: 'issued', token: () => 'fixture' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [] })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [{
+    ...ownerRow, resourceKey: 'old-van', handoffState: 'return_unconfirmed', availableActions: [],
+  }] })
+  render(<Portal client={client} locale="en" initialHistory />)
+  await screen.findByText(b.en.returnUnconfirmed)
+  expect(screen.getByRole('link', { name: b.en.personalReturn })).toHaveAttribute('href', '/reservations')
+})

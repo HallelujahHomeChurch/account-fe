@@ -501,7 +501,9 @@ export function Portal({
                 <div className="book-history-list">
                   {!visibleRows?.length && <p>{t.noMatches}</p>}
                   {visibleRows?.map((r) => {
-                    const isVehicle = (r.resourceKind ?? resourceOf(r)?.kind) === 'vehicle'
+                    const kind = r.resourceKind ?? resourceOf(r)?.kind ??
+                      (client.identity.kind === 'liff' ? client.identity.profile : undefined)
+                    const isVehicle = kind === 'vehicle'
                     const expired = r.reviewOutcome === 'expired'
                     const canCancel = permits(r, 'cancel')
                     const target = permits(r, 'reschedule') && resourceOf(r)
@@ -524,6 +526,8 @@ export function Portal({
                               {describe(r.startsAt, r.endsAt, locale)} · {t.timezone}
                             </p>
                             {r.handoffState === 'return_unconfirmed' && <strong>{t.returnUnconfirmed}</strong>}
+                            {r.handoffState === 'returned' && !r.vehicleReturn && <strong>{t.returned}</strong>}
+                            {r.handoffState === 'issue' && !r.vehicleReturn && <strong>{t.issueReported}</strong>}
                             {r.handoffState === 'confirmed_by_staff' && <strong>{t.staffConfirmed}</strong>}
                             {r.handoffState === 'resolved' && <strong>{t.issueResolved}</strong>}
                             {r.reviewOutcome === 'change_expired' && r.status === 'approved' && <p>{t.changeExpired}</p>}
