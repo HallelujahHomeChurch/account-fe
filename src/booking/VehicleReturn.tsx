@@ -17,7 +17,10 @@ interface Props {
   onProofError: (error: unknown) => boolean
   editing: boolean
   setEditing: (open: boolean) => void
-  onReturned: () => void
+  locked: boolean
+  onReturned: (receipt: Reservation) => void
+  onConflict: () => void
+  conflictMessage: string
   retryMessage: string
 }
 
@@ -30,7 +33,10 @@ export function VehicleReturn({
   onProofError,
   editing,
   setEditing,
+  locked,
   onReturned,
+  onConflict,
+  conflictMessage,
   retryMessage,
 }: Props) {
   const firstChoice = useRef<HTMLInputElement>(null)
@@ -79,8 +85,15 @@ export function VehicleReturn({
     setError('')
   }
   const missingCondition = !condition || (condition === 'issue' && !note.trim())
+  function needsRecheck(error: unknown) {
+    if (onProofError(error)) return true
+    if (!(error instanceof BookingError) || error.status !== 409) return false
+    setError(conflictMessage)
+    onConflict()
+    return true
+  }
   async function submit(skipPhoto: boolean) {
-    if (running.current || missingCondition || (invalidFile && !skipPhoto)) return
+    if (locked || running.current || missingCondition || (invalidFile && !skipPhoto)) return
     running.current = true
     setBusy(true)
     setError('')
@@ -92,13 +105,13 @@ export function VehicleReturn({
           setPhotoId(attachment)
           setUploadFailed(false)
         } catch (error) {
-          if (onProofError(error)) return
+          if (needsRecheck(error)) return
           setUploadFailed(true)
           setError(t.uploadFailed)
           return
         }
       }
-      await client.returnVehicle(
+      const receipt = await client.returnVehicle(
         row.id,
         {
           condition,
@@ -107,9 +120,9 @@ export function VehicleReturn({
         },
         proof,
       )
-      onReturned()
+      onReturned(receipt)
     } catch (error) {
-      if (!onProofError(error)) setError(retryMessage)
+      if (!needsRecheck(error)) setError(retryMessage)
     } finally {
       running.current = false
       setBusy(false)
@@ -163,7 +176,7 @@ export function VehicleReturn({
             <button
               type="button"
               className="book-btn secondary"
-              disabled={busy}
+              disabled={busy || locked}
               onClick={() => void openPhoto()}
             >
               {t.viewPhoto}
@@ -188,6 +201,7 @@ export function VehicleReturn({
       <button
         type="button"
         className="book-btn secondary book-return-trigger"
+        disabled={locked}
         aria-expanded={false}
         onClick={() => setEditing(true)}
       >
@@ -212,7 +226,7 @@ export function VehicleReturn({
           void submit(false)
         }}
       >
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy || locked}>
           <legend>{t.condition}</legend>
           <div className="book-segments">
             {(['normal', 'issue'] as const).map((value) => (

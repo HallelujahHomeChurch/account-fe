@@ -1490,3 +1490,81 @@ it.each(['alternative', 'close', 'browser'])('keeps a direct booking draft after
   expect(screen.getByLabelText(t.purpose)).toHaveValue('Direct choir')
   expect(civilTime(screen.getByLabelText(t.start))).toBe(from)
 })
+
+const unconfirmed = {
+  ...ownerRow, id: 'missing', resourceKind: 'vehicle' as const, resourceName: 'Van 4',
+  canReturn: true, handoffState: 'return_unconfirmed' as const, availableActions: [],
+  startsAt: '2025-01-01T02:00:00Z', endsAt: '2025-01-01T03:00:00Z',
+}
+async function openReturnDraft() {
+  const client = ownerClient()
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [] })
+  const history = vi.spyOn(client, 'history').mockResolvedValue({ reservations: [unconfirmed] })
+  const submit = vi.spyOn(client, 'returnVehicle')
+  render(<Portal client={client} locale="en" initialHistory />)
+  fireEvent.click(await screen.findByText(b.en.returnVehicle))
+  fireEvent.click(screen.getByLabelText(b.en.issue))
+  fireEvent.change(screen.getByLabelText(b.en.issueNote), { target: { value: 'Mirror' } })
+  return { history, submit }
+}
+
+it.each([new Error('offline'), new BookingError(503, 'unavailable')])(
+  'retains an interrupted return draft on %s until successful revalidation', async (failure) => {
+    const { history, submit } = await openReturnDraft()
+    await userEvent.upload(screen.getByLabelText(b.en.attachPhoto), new File(['data'], 'mirror.jpg', { type: 'image/jpeg' }))
+    history.mockRejectedValueOnce(failure)
+    fireEvent.focus(window)
+    expect(await screen.findByRole('alert')).toHaveTextContent(b.en.historyUnavailable)
+    expect(screen.getByLabelText(b.en.issueNote)).toHaveValue('Mirror')
+    expect(screen.getByText('mirror.jpg')).toBeVisible()
+    const confirm = screen.getByText(b.en.confirmReturn)
+    expect(confirm).toBeDisabled()
+    fireEvent.submit(confirm.closest('form')!)
+    expect(submit).not.toHaveBeenCalled()
+    let resolve!: () => void
+    history.mockImplementationOnce(() => new Promise(done => {
+      resolve = () => done({ reservations: [unconfirmed] })
+    }))
+    fireEvent.click(screen.getByText(t.retry))
+    expect(confirm).toBeDisabled()
+    await act(async () => resolve())
+    expect(confirm).toBeEnabled()
+    expect(screen.getByLabelText(b.en.issueNote)).toHaveValue('Mirror')
+    expect(screen.getByText('mirror.jpg')).toBeVisible()
+  },
+)
+
+it('rechecks a 409 return conflict and shows staff confirmation without another submission', async () => {
+  const { history, submit } = await openReturnDraft()
+  history.mockResolvedValue({ reservations: [{ ...unconfirmed, canReturn: false, handoffState: 'confirmed_by_staff' }] })
+  submit.mockRejectedValue(new BookingError(409, 'resource_time_conflict'))
+  fireEvent.click(screen.getByText(b.en.confirmReturn))
+  expect(await screen.findByText(b.en.staffConfirmed)).toBeVisible()
+  expect(screen.queryByText(b.en.returnVehicle)).toBeNull()
+  expect(submit).toHaveBeenCalledOnce()
+})
+
+it('preserves a successful return receipt when the following status request fails', async () => {
+  const { history, submit } = await openReturnDraft()
+  const completed = { ...unconfirmed, canReturn: false, handoffState: 'issue' as const,
+    vehicleReturn: { returnedAt: '2025-01-01T03:30:00Z', condition: 'issue' as const, note: 'Mirror' } }
+  history.mockRejectedValueOnce(new BookingError(503, 'unavailable')).mockResolvedValue({ reservations: [completed] })
+  submit.mockResolvedValue(completed)
+  fireEvent.click(screen.getByText(b.en.confirmReturn))
+  await screen.findByRole('alert')
+  expect(screen.getByText(/Returned at/)).toBeVisible()
+  expect(screen.getByText(/Mirror/)).toBeVisible()
+  expect(screen.queryByText(b.en.returnVehicle)).toBeNull()
+  fireEvent.click(screen.getByText(t.retry))
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  expect(submit).toHaveBeenCalledOnce()
+})
+
+it.each([401, 403])('removes return data on an authorization failure (%s)', async status => {
+  const { history } = await openReturnDraft()
+  history.mockRejectedValueOnce(new BookingError(status, 'denied'))
+  fireEvent.focus(window)
+  await screen.findByRole('alert')
+  expect(screen.queryByText(unconfirmed.resourceName)).toBeNull()
+  expect(screen.queryByDisplayValue('Mirror')).toBeNull()
+})

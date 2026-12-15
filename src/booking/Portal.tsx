@@ -82,12 +82,16 @@ export function Portal({
   const [receipt, setReceipt] = useState('')
   const [proof, setProof] = useState<Proof | null>(null)
   const [guestEmail, setGuestEmail] = useState('')
-  const [rows, setRows] = useState<Reservation[] | null>(null)
+  const [historyClient, setHistoryClient] = useState<BookingClient>()
+  const [loadedRows, setRows] = useState<Reservation[] | null>(null)
+  const rows = historyClient === client ? loadedRows : null
+  const [checkingHistory, setCheckingHistory] = useState(false)
   const [returning, setReturning] = useState<string>()
   const [foreground, recheck] = useState(0)
   const [historyFilter, setHistoryFilter] = useState<'all' | 'active' | 'past'>('all')
   const [names, setNames] = useState<Record<string, string>>({})
   const [historyError, setHistoryError] = useState('')
+  const historyLocked = checkingHistory || !!historyError
   const [actionError, setActionError] = useState('')
   const [historyCursors, setHistoryCursors] = useState<string[]>([])
   const cursor = historyCursors.at(-1)
@@ -149,11 +153,14 @@ export function Portal({
     if (page !== 'history' || (guest && !proof)) return
     const ctl = new AbortController()
     setHistoryError('')
+    setCheckingHistory(true)
     setNextCursor(null)
     client
       .history(proof?.proof, ctl.signal, cursor)
       .then((r) => {
         if (!ctl.signal.aborted) {
+          setCheckingHistory(false)
+          setHistoryClient(client)
           const loaded = r.reservations || []
           setRows(loaded.toSorted((a, b) =>
             Number(b.handoffState === 'return_unconfirmed') - Number(a.handoffState === 'return_unconfirmed'),
@@ -172,15 +179,14 @@ export function Portal({
       })
       .catch((err) => {
         if (!ctl.signal.aborted) {
-          setRows(null)
-          if (
-            guest &&
-            err instanceof BookingError &&
-            ([401, 403].includes(err.status) ||
-              matchesError(err, 428, 'booking_email_verification_required'))
-          ) {
-            setProof(null)
+          setCheckingHistory(false)
+          // A temporary outage should leave the current owner's mounted return draft intact.
+          if (err instanceof BookingError && err.status < 500 && err.status !== 429) {
+            setRows(null)
             setNames({})
+            cancel(null)
+            if (guest && ([401, 403].includes(err.status) ||
+              matchesError(err, 428, 'booking_email_verification_required'))) setProof(null)
           }
           setHistoryError(bookingFeedback(err, t, text, text.loadFailed))
         }
@@ -251,6 +257,26 @@ export function Portal({
     )
     renewed()
   }
+  function returnAccessLost(error: unknown) {
+    if (renewGuestProof(error)) return true
+    if (!(error instanceof BookingError) || ![401, 403].includes(error.status)) return false
+    setRows(null)
+    setNames({})
+    setReturning(undefined)
+    cancel(null)
+    if (guest) setProof(null)
+    setHistoryError(bookingFeedback(error, t, text, text.loadFailed))
+    return true
+  }
+  function reconcileReturn(receipt?: Reservation) {
+    setHistoryFilter('all')
+    setCheckingHistory(true)
+    if (receipt) {
+      setReturning(undefined)
+      setRows((previous) => previous?.map((row) => row.id === receipt.id ? receipt : row) ?? null)
+    }
+    recheck((value) => value + 1)
+  }
   function renewGuestProof(error: unknown) {
     if (!guest || !matchesError(error, 428, 'booking_email_verification_required')) return false
     setProof(null)
@@ -260,7 +286,7 @@ export function Portal({
     return true
   }
   async function cancelNow() {
-    if (!cancelling || busy) return
+    if (!cancelling || busy || historyLocked) return
     setBusy(true)
     setActionError('')
     try {
@@ -467,7 +493,7 @@ export function Portal({
             )}
             {(actionError || historyError) && (
               <p role="alert">
-                {actionError || historyError}{' '}
+                {actionError || (rows ? t.historyUnavailable : historyError)}{' '}
                 <button
                   className="book-btn secondary"
                   onClick={() => {
@@ -510,8 +536,8 @@ export function Portal({
                       (client.identity.kind === 'liff' ? client.identity.profile : undefined)
                     const isVehicle = kind === 'vehicle'
                     const expired = r.reviewOutcome === 'expired'
-                    const canCancel = permits(r, 'cancel')
-                    const target = permits(r, 'reschedule') && resourceOf(r)
+                    const canCancel = !historyLocked && permits(r, 'cancel')
+                    const target = !historyLocked && permits(r, 'reschedule') && resourceOf(r)
                     const Icon = isVehicle ? Car : Building2
                     return (
                       <article
@@ -609,15 +635,13 @@ export function Portal({
                             locale={locale}
                             t={t}
                             proof={proof?.proof}
-                            onProofError={renewGuestProof}
+                            onProofError={returnAccessLost}
+                            locked={historyLocked}
                             editing={returning === r.id}
                             setEditing={(open) => setReturning(open ? r.id : undefined)}
-                            onReturned={() => {
-                              setHistoryFilter('all')
-                              setRows(null)
-                              setReturning(undefined)
-                              renewed()
-                            }}
+                            onReturned={reconcileReturn}
+                            onConflict={() => reconcileReturn()}
+                            conflictMessage={text.stale}
                             retryMessage={text.requestFailed}
                           />
                         )}
