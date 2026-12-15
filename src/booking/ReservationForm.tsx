@@ -369,7 +369,9 @@ export function ReservationForm({
         <h1>{review ? t.review : resource.name}</h1>
         {!review && resource.approvalMode === 'manual' && <span>{t.reviewRequired}</span>}
       </div>
-      {changing && <p className="book-muted-note">{t.keep}</p>}
+      {changing && <p className="book-muted-note">
+        {describe(changing.startsAt, changing.endsAt, locale)} · {t.timezone} · <span>{t.keep}</span>
+      </p>}
       {!review ? (
         <fieldset disabled={pending} className="book-columns">
           <div className="book-detail-media">

@@ -15,6 +15,8 @@ interface Props {
   locale: string
   proof?: string
   onProofError: (error: unknown) => boolean
+  editing: boolean
+  setEditing: (open: boolean) => void
   onReturned: () => void
   retryMessage: string
 }
@@ -26,10 +28,15 @@ export function VehicleReturn({
   locale,
   proof,
   onProofError,
+  editing,
+  setEditing,
   onReturned,
   retryMessage,
 }: Props) {
-  const [editing, setEditing] = useState(false)
+  const firstChoice = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (editing) firstChoice.current?.focus()
+  }, [editing])
   const [condition, select] = useState<VehicleReturnInput['condition']>()
   const [note, setNote] = useState('')
   const [file, setFile] = useState<File>()
@@ -166,7 +173,10 @@ export function VehicleReturn({
       </div>
     )
   }
-  if (row.status !== 'approved' || Date.parse(row.startsAt) > Date.now()) return null
+  const allowed = row.canReturn ?? (row.handoffState === 'return_unconfirmed' || (
+    (!row.handoffState || row.handoffState === 'not_due') && Date.parse(row.startsAt) <= Date.now()
+  ))
+  if (row.status !== 'approved' || !allowed) return null
   if (!isPersonal)
     return client.identity.kind === 'liff' && client.identity.profile === 'vehicle' ? (
       <a href="/reservations" target="_blank" rel="noopener noreferrer">
@@ -208,6 +218,7 @@ export function VehicleReturn({
             {(['normal', 'issue'] as const).map((value) => (
               <label key={value}>
                 <input
+                  ref={value === 'normal' ? firstChoice : undefined}
                   type="radio"
                   name={'condition-' + row.id}
                   value={value}

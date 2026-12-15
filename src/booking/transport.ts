@@ -35,6 +35,11 @@ export interface Reservation extends Times {
   version: number
   status: 'requested' | 'approved' | 'rejected' | 'cancelled'
   pendingReschedule?: Times
+  reviewDeadline?: string
+  reviewOutcome?: 'pending' | 'expired' | 'change_expired'
+  availableActions?: string[]
+  handoffState?: 'not_due' | 'return_unconfirmed' | 'returned' | 'confirmed_by_staff' | 'issue' | 'resolved'
+  canReturn?: boolean
 }
 export interface Draft extends Times {
   purpose: string
@@ -260,12 +265,12 @@ export class BookingClient {
         body: cursor ? { cursor } : {},
         signal,
       })
-    return {
-      reservations: await this.request<Reservation[]>(this.reservationBase(), {
-        proof,
-        signal,
-      }),
-    }
+    const reservations = await this.request<Reservation[]>(this.reservationBase(), { proof, signal })
+    if (!Array.isArray(reservations) || !reservations.every((row) =>
+      row && typeof row.id === 'string' && occupiedBounds(row) &&
+      (row.availableActions === undefined || Array.isArray(row.availableActions)),
+    )) throw new BookingError(502, 'invalid_history')
+    return { reservations }
   }
   emailChallenge(email: string, draft?: EmailDraft): Promise<Challenge> {
     if (this.identity.kind === 'liff') {

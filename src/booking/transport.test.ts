@@ -220,3 +220,12 @@ it('only reads the projected image for this resource through its own transport',
   await expect(client.resourcePhoto(resource, { id, url }, signal)).resolves.toMatchObject({ type: 'image/png', size: 5 })
   expect(http).toHaveBeenCalledWith(url, expect.objectContaining({ credentials: 'omit', signal }))
 })
+
+it('preserves owner decisions including explicit empty actions and rejects a malformed owner list', async () => {
+  const projection = { ...row, availableActions: [], handoffState: 'return_unconfirmed', canReturn: true }
+  const http = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([projection]))
+    .mockResolvedValueOnce(Response.json({ reservations: [] }))
+  const client = new BookingClient({ kind: 'guest' }, http)
+  await expect(client.history('proof')).resolves.toEqual({ reservations: [projection] })
+  await expect(client.history('proof')).rejects.toMatchObject({ code: 'invalid_history' })
+})

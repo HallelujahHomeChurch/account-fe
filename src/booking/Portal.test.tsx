@@ -965,7 +965,8 @@ it('renews an expired visitor proof before another vehicle return attempt', asyn
     await user.click(screen.getByRole('button',{name:b.en.send}))
     await user.type(await screen.findByLabelText(b.en.code),'123456')
     await user.click(screen.getByRole('button',{name:b.en.check}))
-    await user.click(await screen.findByRole('button',{name:b.en.returnVehicle}))
+    if (proof === 'first') await user.click(await screen.findByRole('button',{name:b.en.returnVehicle}))
+    else expect(await screen.findByLabelText(b.en.normal)).not.toBeChecked()
     await user.click(screen.getByLabelText(b.en.normal))
     await user.click(screen.getByRole('button',{name:b.en.confirmReturn}))
   }
@@ -1192,4 +1193,85 @@ it('cancels an unfinished range with Escape or an outside release and accepts a 
   await userEvent.keyboard('{Enter}{Enter}')
   expect(civilTime(start)).toBe('2033-09-12T09:00')
   expect(civilTime(screen.getByLabelText(t.end))).toBe('2033-09-12T10:00')
+})
+
+const ownerClient = () => new BookingClient({
+  kind: 'member', subject: 'driver',
+  runtime: createBrowserAccountAuthRuntime({ client: createAccountSessionClient({ baseUrl: '' }) }),
+})
+const ownerRow = {
+  id: 'original', resourceId: resource.id, version: 2,
+  startsAt: '2033-09-20T01:00:00Z', endsAt: '2033-09-20T02:00:00Z',
+  status: 'approved' as const,
+}
+it('uses server expiry, deadline and actions and refreshes history on return to the foreground', async () => {
+  const client = ownerClient()
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const pending = { ...ownerRow, id: 'pending', status: 'requested' as const, resourceName: 'Chapel',
+    reviewOutcome: 'pending' as const, reviewDeadline: ownerRow.startsAt, availableActions: [] }
+  const history = vi.spyOn(client, 'history').mockResolvedValueOnce({ reservations: [pending] })
+    .mockResolvedValue({ reservations: [
+      { ...pending, reviewOutcome: 'expired' },
+      { ...ownerRow, reviewOutcome: 'change_expired', availableActions: ['reschedule'] },
+    ] })
+  render(<Portal client={client} initialHistory locale="en" />)
+  await screen.findByText('Chapel')
+  expect(screen.getByText(/Review deadline/)).toHaveTextContent('09:00')
+  expect(screen.queryByText(t.cancel)).toBeNull()
+  fireEvent.focus(window)
+  await waitFor(() => expect(history).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText(b.en.reviewExpired)).toBeVisible()
+  expect(screen.queryByText(t.cancel)).toBeNull()
+  expect(screen.queryByText(b.en.pendingShort)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Active 1' }))
+  expect(screen.queryByText('Chapel')).toBeNull()
+  expect(screen.getByText(b.en.changeExpired)).toBeVisible()
+  expect(screen.getByText(b.en.reschedule)).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Past 1' }))
+  expect(screen.getByText('Chapel')).toBeVisible()
+})
+
+it('pins unconfirmed returns and keeps a mobile draft on refresh, then records a normal return once', async () => {
+  const client = ownerClient()
+  const van = { ...ownerRow, id: 'trip', resourceKind: 'vehicle' as const, resourceName: 'Van',
+    handoffState: 'return_unconfirmed' as const, canReturn: true, availableActions: [],
+    startsAt: '2025-09-20T01:00:00Z', endsAt: '2025-09-20T02:00:00Z' }
+  const done = { ...van, handoffState: 'returned' as const, canReturn: false,
+    vehicleReturn: { returnedAt: '2025-09-20T02:05:00Z', condition: 'normal' as const } }
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [resource] })
+  const history = vi.spyOn(client, 'history').mockResolvedValue({ reservations: [ownerRow,
+    { ...van, id: 'old', resourceName: 'Old', handoffState: 'confirmed_by_staff', canReturn: false }, van] })
+  const submit = vi.spyOn(client, 'returnVehicle').mockResolvedValue(done)
+  render(<Portal client={client} initialHistory locale="en" />)
+  await screen.findByText('Van')
+  expect(screen.getAllByRole('article')[0]).toHaveTextContent('Van')
+  expect(screen.getByText(b.en.returnUnconfirmed)).toBeVisible()
+  expect(screen.getByText(b.en.staffConfirmed)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Active 2' }))
+  fireEvent.click(screen.getByText(b.en.returnVehicle))
+  fireEvent.click(screen.getByLabelText(b.en.normal))
+  fireEvent(document, new Event('visibilitychange'))
+  await waitFor(() => expect(history).toHaveBeenCalledTimes(2))
+  expect(screen.getByLabelText(b.en.normal)).toBeChecked()
+  history.mockResolvedValue({ reservations: [ownerRow, done] })
+  const form = screen.getByText(b.en.confirmReturn).closest('form')!
+  fireEvent.submit(form)
+  fireEvent.submit(form)
+  expect(await screen.findByText(/Returned at/)).toBeVisible()
+  expect(submit).toHaveBeenCalledOnce()
+  expect(submit).toHaveBeenCalledWith('trip', { condition: 'normal' }, undefined)
+  expect(screen.queryByText(b.en.returnVehicle)).toBeNull()
+})
+
+it('rechecks an already selected history tab and follows server return eligibility despite local time', async () => {
+  const client = ownerClient()
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [] })
+  const history = vi.spyOn(client, 'history').mockResolvedValue({ reservations: [
+    { ...ownerRow, resourceName: 'Van', resourceKind: 'vehicle', canReturn: true, availableActions: [] },
+  ] })
+  render(<Portal client={client} locale="en" initialHistory />)
+  await screen.findByText('Van')
+  fireEvent.click(screen.getByRole('link', { name: t.myReservations }))
+  await waitFor(() => expect(history).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText(b.en.returnVehicle)).toBeEnabled()
 })
