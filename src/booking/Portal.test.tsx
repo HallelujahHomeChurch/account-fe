@@ -1683,7 +1683,7 @@ it.each([
     fireEvent.click(await screen.findByText(labels.checkRequests))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(group))
     expect(screen.getByRole('alert')).toHaveTextContent(warning)
-    expect(screen.getByRole('alert')).toHaveTextContent('@預約助手 我的預約')
+    expect(screen.getByRole('alert')).toHaveTextContent('小哈 我的預約')
     expect(screen.queryByText(text.noLongerEligible)).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByText('Previous booking')).toBeNull()
