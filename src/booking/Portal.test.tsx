@@ -1510,7 +1510,7 @@ async function openReturnDraft() {
   return { history, submit }
 }
 
-it.each([new Error('offline'), new BookingError(503, 'unavailable')])(
+it.each([new Error('offline'), new BookingError(503, 'unavailable'), new BookingError(408, 'timeout')])(
   'retains an interrupted return draft on %s until successful revalidation', async (failure) => {
     const { history, submit } = await openReturnDraft()
     await userEvent.upload(screen.getByLabelText(b.en.attachPhoto), new File(['data'], 'mirror.jpg', { type: 'image/jpeg' }))
@@ -1546,11 +1546,11 @@ it('rechecks a 409 return conflict and shows staff confirmation without another 
   expect(submit).toHaveBeenCalledOnce()
 })
 
-it('preserves a successful return receipt when the following status request fails', async () => {
+it.each([503, 408])('preserves a successful return receipt when the following status request fails (%s)', async status => {
   const { history, submit } = await openReturnDraft()
   const completed = { ...unconfirmed, canReturn: false, handoffState: 'issue' as const,
     vehicleReturn: { returnedAt: '2025-01-01T03:30:00Z', condition: 'issue' as const, note: 'Mirror' } }
-  history.mockRejectedValueOnce(new BookingError(503, 'unavailable')).mockResolvedValue({ reservations: [completed] })
+  history.mockRejectedValueOnce(new BookingError(status, 'unavailable')).mockResolvedValue({ reservations: [completed] })
   submit.mockResolvedValue(completed)
   fireEvent.click(screen.getByText(b.en.confirmReturn))
   await screen.findByRole('alert')
@@ -1569,4 +1569,27 @@ it.each([401, 403])('removes return data on an authorization failure (%s)', asyn
   await screen.findByRole('alert')
   expect(screen.queryByText(unconfirmed.resourceName)).toBeNull()
   expect(screen.queryByDisplayValue('Mirror')).toBeNull()
+})
+
+it('does not carry a previous return draft into a new runtime for the same member', async () => {
+  const first = ownerClient()
+  const second = ownerClient()
+  vi.spyOn(first, 'resources').mockResolvedValue({ resources: [] })
+  vi.spyOn(second, 'resources').mockResolvedValue({ resources: [] })
+  vi.spyOn(first, 'history').mockResolvedValue({ reservations: [unconfirmed] })
+  vi.spyOn(second, 'history').mockRejectedValueOnce(new BookingError(503, 'unavailable'))
+    .mockResolvedValue({ reservations: [unconfirmed] })
+  const view = render(<Portal client={first} locale="en" initialHistory />)
+  fireEvent.click(await screen.findByText(b.en.returnVehicle))
+  fireEvent.click(screen.getByLabelText(b.en.issue))
+  fireEvent.change(screen.getByLabelText(b.en.issueNote), { target: { value: 'Old draft' } })
+  view.rerender(<Portal client={second} locale="en" initialHistory />)
+  await screen.findByRole('alert')
+  expect(screen.queryByText(unconfirmed.resourceName)).toBeNull()
+  expect(screen.queryByDisplayValue('Old draft')).toBeNull()
+  fireEvent.click(screen.getByText(t.retry))
+  await screen.findByText(unconfirmed.resourceName)
+  expect(screen.queryByDisplayValue('Old draft')).toBeNull()
+  expect(screen.queryByLabelText(b.en.issue)).toBeNull()
+  expect(screen.getByText(b.en.returnVehicle)).toBeEnabled()
 })

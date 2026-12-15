@@ -37,6 +37,16 @@ function LoadingRows({ label }: { label: string }) {
   </div>
 }
 
+// Verification can change the member client without changing the signed-in session.
+// Guest proofs and scoped LINE sessions must never cross client instances.
+function sameHistoryOwner(previous: BookingClient | undefined, client: BookingClient) {
+  return previous === client || (
+    previous?.identity.kind === 'member' && client.identity.kind === 'member' &&
+    previous.identity.subject === client.identity.subject &&
+    previous.identity.runtime === client.identity.runtime
+  )
+}
+
 function activeReservation(row: Reservation) {
   if (row.reviewOutcome === 'expired') return false
   if (row.status === 'requested') return true
@@ -84,7 +94,7 @@ export function Portal({
   const [guestEmail, setGuestEmail] = useState('')
   const [historyClient, setHistoryClient] = useState<BookingClient>()
   const [loadedRows, setRows] = useState<Reservation[] | null>(null)
-  const rows = historyClient === client ? loadedRows : null
+  const rows = sameHistoryOwner(historyClient, client) ? loadedRows : null
   const [checkingHistory, setCheckingHistory] = useState(false)
   const [returning, setReturning] = useState<string>()
   const [foreground, recheck] = useState(0)
@@ -138,6 +148,14 @@ export function Portal({
     return () => ctl.abort()
   }, [client, revision, t, text])
   useEffect(() => {
+    if (!historyClient || sameHistoryOwner(historyClient, client)) return
+    setHistoryClient(undefined)
+    setRows(null)
+    setReturning(undefined)
+    setNames({})
+    cancel(null)
+  }, [client, historyClient])
+  useEffect(() => {
     if (page !== 'history' || (guest && !proof)) return
     const check = () => {
       if (!document.hidden) recheck((value) => value + 1)
@@ -181,7 +199,7 @@ export function Portal({
         if (!ctl.signal.aborted) {
           setCheckingHistory(false)
           // A temporary outage should leave the current owner's mounted return draft intact.
-          if (err instanceof BookingError && err.status < 500 && err.status !== 429) {
+          if (err instanceof BookingError && err.status < 500 && ![408, 429].includes(err.status)) {
             setRows(null)
             setNames({})
             cancel(null)
