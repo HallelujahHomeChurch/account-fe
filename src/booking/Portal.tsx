@@ -75,7 +75,7 @@ export function Portal({
 }: Props) {
   const t = bookingMessages[locale],
     text = messages[locale].resources
-  const [page, setPage] = useState<'resources' | 'detail' | 'history'>(
+  const [page, setPage] = useState<'resources' | 'detail' | 'history' | 'unknown'>(
     initialHistory ? 'history' : initialResource ? 'detail' : 'resources',
   )
   const [selected, select] = useState(initialResource || '')
@@ -89,6 +89,8 @@ export function Portal({
   const [revision, refresh] = useState(0)
   const [selectedWindow, setSelectedWindow] = useState<SearchFilters>()
   const [draftPurpose, setDraftPurpose] = useState('')
+  // Keep only the submitted key while the latest LINE receipt cannot be verified.
+  const [unknownKey, setUnknownKey] = useState<string>()
   const [receipt, setReceipt] = useState('')
   const [proof, setProof] = useState<Proof | null>(null)
   const [guestEmail, setGuestEmail] = useState('')
@@ -127,6 +129,7 @@ export function Portal({
     document.title = t.name + ' · HHC'
   }, [locale, t.name])
   useEffect(() => {
+    if (unknownKey) return
     const ctl = new AbortController()
     setListError('')
     setNeedsLegal(false)
@@ -146,7 +149,7 @@ export function Portal({
         }
       })
     return () => ctl.abort()
-  }, [client, revision, t, text])
+  }, [client, revision, t, text, unknownKey])
   useEffect(() => {
     if (!historyClient || sameHistoryOwner(historyClient, client)) return
     setHistoryClient(undefined)
@@ -193,6 +196,7 @@ export function Portal({
           )
           setNextCursor(typeof r.nextCursor === 'string' && r.nextCursor ? r.nextCursor : null)
           setNames(Object.fromEntries((r.resources || []).map((x) => [x.key, x.name])))
+          setUnknownKey(undefined)
         }
       })
       .catch((err) => {
@@ -259,6 +263,14 @@ export function Portal({
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
   }, [isLine])
+  function showUnknownResult(key: string) {
+    navigate('unknown')
+    setUnknownKey(key)
+    setCheckingHistory(false)
+    setNames({})
+    setData(null)
+    setBindingUrl('')
+  }
   const success = (r: Reservation) => {
     navigate('history')
     if (r.reviewOutcome === 'expired' || r.reviewOutcome === 'change_expired') {
@@ -314,6 +326,10 @@ export function Portal({
       setReceipt(text.cancelled)
       renewed()
     } catch (err) {
+      if (isLine && matchesError(err, 503, 'booking_result_unknown')) {
+        showUnknownResult(cancelling.key)
+        return
+      }
       if (
         !renewGuestProof(err) &&
         err instanceof BookingError &&
@@ -349,6 +365,18 @@ export function Portal({
     names[r.resourceKey || ''] ||
     r.resourceKey ||
     r.resourceId
+  if (isLine && unknownKey) {
+    return (
+      <main className="book-main book-main--history">
+        <h1>{text.reservationHistory}</h1>
+        <p role="alert">{t.resultUnknown}</p>
+        {historyError && <p>{historyError}</p>}
+        <button className="book-btn primary" disabled={checkingHistory} onClick={() => navigate('history')}>
+          {t.checkRequests}
+        </button>
+      </main>
+    )
+  }
   return (
     <>
       {isLine ? (
@@ -489,6 +517,7 @@ export function Portal({
             maskedEmail={data?.maskedEmail || (email ? mask(email) : guestEmail || undefined)}
             refreshed={renewed}
             success={success}
+            onUnknownResult={showUnknownResult}
             close={() => navigate(changing ? 'history' : 'resources', '', selectedWindow)}
           />
         )}

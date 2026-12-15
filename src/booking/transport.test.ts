@@ -286,3 +286,28 @@ it('uses server timestamps for suggestions even when the device is days ahead', 
     fast.mockRestore()
   }
 })
+
+it.each(['requests', 'reschedule', 'cancel'] as const)(
+  'distinguishes a LINE %s receipt failure from a 403 and uses only scoped status reads',
+  async action => {
+    const http = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ error: 'booking_result_unknown' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ error: 'forbidden' }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ reservations: [] }))
+    const client = new BookingClient({ kind: 'liff', profile: 'venue', context: 'issued', token: () => 'fixture' }, http)
+    const submit = () => action === 'requests' ? client.reserve(resource, draft, 'original') :
+      client.change(row, 'original', undefined, action === 'reschedule' ? draft : undefined)
+    await expect(submit()).rejects.toMatchObject({ status: 503, code: 'booking_result_unknown' })
+    expect(http).toHaveBeenCalledOnce()
+    await expect(submit()).rejects.toMatchObject({ status: 403, code: 'forbidden' })
+    await expect(client.history()).rejects.toMatchObject({ code: 'invalid_history' })
+    await expect(client.history()).resolves.toEqual({ reservations: [] })
+    for (const [i, [url, options]] of http.mock.calls.entries()) {
+      expect(url).toBe('/api/line/booking/venue/liff/' + (i < 2 ? action : 'status'))
+      const headers = new Headers(options?.headers)
+      expect(headers.get('Idempotency-Key')).toBe(i < 2 ? 'original' : null)
+      expect(headers.get('X-HHC-Booking-Context')).toBe('issued')
+    }
+  },
+)

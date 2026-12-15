@@ -61,6 +61,11 @@ export interface Reservation extends Times {
   handoffState?: 'not_due' | 'return_unconfirmed' | 'returned' | 'confirmed_by_staff' | 'issue' | 'resolved'
   canReturn?: boolean
 }
+interface HistoryPage {
+  reservations: Reservation[]
+  nextCursor?: string
+  resources?: Pick<Resource, 'key' | 'name'>[]
+}
 export interface Draft extends Times {
   purpose: string
   expectedApprovalMode: Mode
@@ -304,22 +309,19 @@ export class BookingClient {
     proof?: string,
     signal?: AbortSignal,
     cursor?: string,
-  ): Promise<{
-    reservations: Reservation[]
-    nextCursor?: string
-    resources?: Pick<Resource, 'key' | 'name'>[]
-  }> {
-    if (this.identity.kind === 'liff')
-      return this.request(this.linePath('status'), {
-        body: cursor ? { cursor } : {},
-        signal,
-      })
-    const reservations = await this.request<Reservation[]>(this.reservationBase(), { proof, signal })
+  ): Promise<HistoryPage> {
+    const page = this.identity.kind === 'liff'
+      ? await this.request<HistoryPage>(this.linePath('status'), {
+          body: cursor ? { cursor } : {},
+          signal,
+        })
+      : { reservations: await this.request<Reservation[]>(this.reservationBase(), { proof, signal }) }
+    const reservations = page?.reservations
     if (!Array.isArray(reservations) || !reservations.every((row) =>
       row && typeof row.id === 'string' && occupiedBounds(row) &&
       (row.availableActions === undefined || Array.isArray(row.availableActions)),
     )) throw new BookingError(502, 'invalid_history')
-    return { reservations }
+    return page
   }
   emailChallenge(email: string, draft?: EmailDraft): Promise<Challenge> {
     if (this.identity.kind === 'liff') {

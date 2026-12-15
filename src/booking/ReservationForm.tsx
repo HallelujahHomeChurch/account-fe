@@ -44,6 +44,7 @@ interface Props {
   setManageProof: (proof: Proof | null) => void
   refreshed: () => void
   success: (r: Reservation) => void
+  onUnknownResult: (key: string) => void
   close: () => void
 }
 export function ReservationForm({
@@ -62,6 +63,7 @@ export function ReservationForm({
   setManageProof,
   refreshed,
   success,
+  onUnknownResult,
   close,
 }: Props) {
   const [initial] = useState(() => selectedWindow || initialWindow(changing))
@@ -348,6 +350,10 @@ export function ReservationForm({
         : await client.reserve(resource, review.draft, review.key, proof?.proof)
       success(r)
     } catch (cause) {
+      if (client.identity.kind === 'liff' && matchesError(cause, 503, 'booking_result_unknown')) {
+        onUnknownResult(review.key)
+        return
+      }
       fail(cause)
     } finally {
       setPending(false)

@@ -1593,3 +1593,70 @@ it('does not carry a previous return draft into a new runtime for the same membe
   expect(screen.queryByLabelText(b.en.issue)).toBeNull()
   expect(screen.getByText(b.en.returnVehicle)).toBeEnabled()
 })
+
+it.each(['requests', 'reschedule', 'cancel'] as const)(
+  'checks private LINE history without repeating a %s write after an unknown result',
+  async (action) => {
+    const client = new BookingClient({ kind: 'liff', profile: 'venue', context: 'issued', token: () => 'fixture' })
+    const resources = vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall], maskedEmail: 'old@example.test' })
+    vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+    const history = vi.spyOn(client, 'history')
+    if (action !== 'requests') history.mockResolvedValueOnce({ reservations: [{
+      ...ownerRow, resourceKey: hall.key, resourceName: 'Old private booking',
+    }] })
+    history.mockRejectedValueOnce(new BookingError(503, 'unavailable'))
+      .mockResolvedValue({ reservations: [{ ...ownerRow, resourceName: 'Current booking' }] })
+    const failure = new BookingError(503, 'booking_result_unknown')
+    const reserve = vi.spyOn(client, 'reserve').mockRejectedValue(failure)
+    const change = vi.spyOn(client, 'change').mockRejectedValue(failure)
+    render(<Portal client={client} locale="en" initialResource={hall.key} initialHistory={action !== 'requests'} />)
+    if (action === 'cancel') {
+      fireEvent.click(await screen.findByText(t.cancel))
+      fireEvent.click(screen.getByText(b.en.confirm + ' · ' + t.cancel))
+    } else {
+      if (action === 'reschedule') fireEvent.click(await screen.findByText(b.en.reschedule))
+      changeTime(await screen.findByLabelText(t.start), '2033-09-20T11:00')
+      changeTime(screen.getByLabelText(t.end), '2033-09-20T12:00')
+      if (action === 'requests') fireEvent.change(screen.getByLabelText(t.purpose), { target: { value: 'Old purpose' } })
+      fireEvent.click(screen.getByText(b.en.review))
+      fireEvent.click(await screen.findByText(action === 'requests' ? b.en.bookNow : b.en.moveNow))
+    }
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Do not submit again')
+    expect(screen.queryByText(t.noLongerEligible)).toBeNull()
+    expect(screen.queryByText(t.retry)).toBeNull()
+    expect(screen.queryByText(/Old private booking|Old purpose|old@example/)).toBeNull()
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    const oldCount = action === 'requests' ? 0 : 1
+    expect(history).toHaveBeenCalledTimes(oldCount)
+    fireEvent.click(screen.getByText('Check my requests'))
+    expect(await screen.findByText(t.loadFailed)).toBeVisible()
+    expect(resources).toHaveBeenCalledOnce()
+    expect(screen.getByRole('alert')).toHaveTextContent('Do not submit again')
+    fireEvent.click(screen.getByText('Check my requests'))
+    expect(await screen.findByText('Current booking')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(history).toHaveBeenCalledTimes(oldCount + 2)
+    expect(reserve.mock.calls.length + change.mock.calls.length).toBe(1)
+    expect(action === 'requests' ? reserve.mock.calls[0][2] : change.mock.calls[0][1]).toBeTruthy()
+  },
+)
+
+it('retains the same LINE request key on an ordinary service error and preserves a real rejection', async () => {
+  const client = new BookingClient({ kind: 'liff', profile: 'venue', context: 'issued', token: () => 'fixture' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall] })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  const reserve = vi.spyOn(client, 'reserve').mockRejectedValueOnce(new BookingError(503, 'unavailable'))
+    .mockRejectedValueOnce(new BookingError(403, 'forbidden'))
+  render(<Portal client={client} locale="en" initialResource={hall.key} />)
+  changeTime(await screen.findByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  fireEvent.change(screen.getByLabelText(t.purpose), { target: { value: 'Choir' } })
+  fireEvent.click(screen.getByText(b.en.review))
+  fireEvent.click(await screen.findByText(b.en.bookNow))
+  expect(await screen.findByRole('alert')).toHaveTextContent(t.requestFailed)
+  fireEvent.click(screen.getByText(b.en.bookNow))
+  expect(await screen.findByText(t.noLongerEligible)).toBeVisible()
+  expect(screen.queryByText('Check my requests')).toBeNull()
+  expect(reserve.mock.calls[1][2]).toBe(reserve.mock.calls[0][2])
+})
