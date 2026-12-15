@@ -58,11 +58,8 @@ export function windowErrors({ start, end }: LocalWindow, t: BookingLabels) {
   const from = Date.parse(start + ':00+08:00')
   const to = Date.parse(end + ':00+08:00')
   return {
-    start: !Number.isFinite(from)
-      ? t.startRequired
-      : from <= Date.now()
-        ? t.elapsed
-        : '',
+    // The browser can check the interval, but only Operations can reject an elapsed start.
+    start: !Number.isFinite(from) ? t.startRequired : '',
     end: !Number.isFinite(to)
       ? t.endRequired
       : to <= from

@@ -9,7 +9,27 @@ import type { BrowserAccountAuthRuntime } from '@hallelujahhomechurch/account-cl
 
 export type Mode = 'manual' | 'automatic'
 export type Times = { startsAt: string; endsAt: string }
+export const equipmentCodes = ['projector', 'microphone', 'display', 'whiteboard', 'audio'] as const
+export type Equipment = typeof equipmentCodes[number]
+export interface SearchParams {
+  kind: 'venue' | 'vehicle'
+  from: string
+  to: string
+  minCapacity?: number
+  equipment?: readonly Equipment[]
+  cursor?: string
+}
+interface SearchPage {
+  items: Resource[]
+  nextCursor?: string
+  asOf: string
+}
 export interface Resource {
+  capacity?: number
+  equipmentCodes?: string[]
+  locationLabel?: string
+  usageNotes?: string
+  temporaryUnavailable?: boolean
   id?: string
   key: string
   name: string
@@ -35,6 +55,16 @@ export interface Reservation extends Times {
   version: number
   status: 'requested' | 'approved' | 'rejected' | 'cancelled'
   pendingReschedule?: Times
+  reviewDeadline?: string
+  reviewOutcome?: 'pending' | 'expired' | 'change_expired'
+  availableActions?: string[]
+  handoffState?: 'not_due' | 'return_unconfirmed' | 'returned' | 'confirmed_by_staff' | 'issue' | 'resolved'
+  canReturn?: boolean
+}
+interface HistoryPage {
+  reservations: Reservation[]
+  nextCursor?: string
+  resources?: Pick<Resource, 'key' | 'name'>[]
 }
 export interface Draft extends Times {
   purpose: string
@@ -89,6 +119,12 @@ const publicApi = api + '/booking'
 export class BookingClient {
   readonly identity: Identity
   private readonly fetcher: typeof fetch
+  private clock?: { timestamp: number; measuredAt: number }
+
+  /** Use only a server clock for calendar suggestions. Writes are always rechecked. */
+  serverTime() {
+    return this.clock && this.clock.timestamp + (performance.now() - this.clock.measuredAt)
+  }
   constructor(identity: Identity, fetcher = globalThis.fetch.bind(globalThis)) {
     this.identity = identity
     this.fetcher = fetcher
@@ -168,6 +204,10 @@ export class BookingClient {
         String(body.error_code || body.error || 'request_failed'),
       )
     }
+    if (!options.readImage && !options.signal?.aborted) {
+      const timestamp = Date.parse(response.headers.get('Date') || '')
+      if (Number.isFinite(timestamp)) this.clock = { timestamp, measuredAt: performance.now() }
+    }
     return (options.readImage ? response.blob() : response.json()) as Promise<T>
   }
   async getMyAccess(signal: AbortSignal) {
@@ -211,6 +251,24 @@ export class BookingClient {
       throw new BookingError(502, 'invalid_resources')
     return data
   }
+  async searchResources(params: SearchParams, signal?: AbortSignal): Promise<SearchPage> {
+    if (this.identity.kind === 'liff') throw new BookingError(403, 'personal_page_required')
+    const base = this.identity.kind === 'member' ? api + '/me' : publicApi
+    const { kind, from, to, minCapacity, equipment, cursor } = params
+    const query = new URLSearchParams({ kind, from, to })
+    if (minCapacity !== undefined) query.set('minCapacity', String(minCapacity))
+    if (equipment?.length) query.set('equipment', equipment.join(','))
+    if (cursor) query.set('cursor', cursor)
+    const page = await this.request<SearchPage>(base + '/resource-search?' + query, { signal })
+    if (!Array.isArray(page?.items) || !page.items.every((item) =>
+      item && typeof item.key === 'string' && typeof item.name === 'string' && item.kind === kind &&
+      !item.temporaryUnavailable,
+    ) || !Number.isFinite(Date.parse(page.asOf)) ||
+      (page.nextCursor != null && typeof page.nextCursor !== 'string'))
+      throw new BookingError(502, 'invalid_search')
+    if (!signal?.aborted) this.clock = { timestamp: Date.parse(page.asOf), measuredAt: performance.now() }
+    return page
+  }
   async resourcePhoto(resource: Resource, photo: { id: string; url: string }, signal: AbortSignal) {
     const expected = this.resourceBase() + '/' + encodeURIComponent(resource.id || '') + '/photos/' + encodeURIComponent(photo.id)
     if (this.identity.kind === 'liff' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(resource.id ?? '') ||
@@ -224,7 +282,7 @@ export class BookingClient {
     to: string,
     signal?: AbortSignal,
   ): Promise<{ busyIntervals: Times[]; maskedEmail?: string }> {
-    type Availability = { busyIntervals: Times[]; maskedEmail?: string }
+    type Availability = { busyIntervals: Times[]; maskedEmail?: string; temporaryUnavailable?: boolean }
     const result =
       this.identity.kind === 'liff'
         ? await this.request<Availability>(this.linePath('availability'), {
@@ -239,6 +297,7 @@ export class BookingClient {
               new URLSearchParams({ from, to }),
             { signal },
           )
+    if (result.temporaryUnavailable) throw new BookingError(409, 'vehicle_unavailable')
     if (
       !Array.isArray(result.busyIntervals) ||
       !result.busyIntervals.every((s) => s && occupiedBounds(s))
@@ -250,22 +309,19 @@ export class BookingClient {
     proof?: string,
     signal?: AbortSignal,
     cursor?: string,
-  ): Promise<{
-    reservations: Reservation[]
-    nextCursor?: string
-    resources?: Pick<Resource, 'key' | 'name'>[]
-  }> {
-    if (this.identity.kind === 'liff')
-      return this.request(this.linePath('status'), {
-        body: cursor ? { cursor } : {},
-        signal,
-      })
-    return {
-      reservations: await this.request<Reservation[]>(this.reservationBase(), {
-        proof,
-        signal,
-      }),
-    }
+  ): Promise<HistoryPage> {
+    const page = this.identity.kind === 'liff'
+      ? await this.request<HistoryPage>(this.linePath('status'), {
+          body: cursor ? { cursor } : {},
+          signal,
+        })
+      : { reservations: await this.request<Reservation[]>(this.reservationBase(), { proof, signal }) }
+    const reservations = page?.reservations
+    if (!Array.isArray(reservations) || !reservations.every((row) =>
+      row && typeof row.id === 'string' && occupiedBounds(row) &&
+      (row.availableActions === undefined || Array.isArray(row.availableActions)),
+    )) throw new BookingError(502, 'invalid_history')
+    return page
   }
   emailChallenge(email: string, draft?: EmailDraft): Promise<Challenge> {
     if (this.identity.kind === 'liff') {

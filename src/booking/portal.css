@@ -318,3 +318,26 @@ body:has(.book-clock .hhc-select__trigger[aria-expanded=true]) .hhc-listbox__ite
     max-height: calc(100dvh - 9rem) !important;
   }
 }
+
+.book-kind { flex: 0 1 9rem; }
+.book-fleet > div.book-capacity { flex: 0 1 7rem; }
+.book-equipment {
+  display: flex; gap: .25rem 1rem; flex-wrap: wrap; flex: 1 1 28rem;
+  border: 0; margin: 0; padding: 0; min-inline-size: 0;
+}
+.book-equipment legend { font-size: .8125rem; color: var(--hhc-text-muted); padding: 0; }
+.book-equipment label { display: flex; gap: .4rem; align-items: center; min-height: 44px; cursor: pointer; }
+.book-equipment input { margin: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--hhc-primary-solid); }
+.book-results, .book-facilities:not(:empty) {
+  display: flex; gap: .45rem 1rem; align-items: center; flex-wrap: wrap;
+  padding-block: 1rem; overflow-wrap: anywhere;
+}
+.book-facilities:not(:empty) { margin-top: -1.5rem; }
+.book-facilities p { flex-basis: 100%; white-space: pre-line; }
+.book-pages { margin-top: 1rem; justify-content: center; }
+@media (min-width: 601px) {
+  .book-fleet > div:not(.book-actions,.book-capacity) { flex-basis: 18rem; }
+}
+@media (max-width: 600px) {
+  .book-fleet { grid-template-columns: minmax(0, 1fr); }
+}

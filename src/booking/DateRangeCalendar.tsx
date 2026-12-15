@@ -4,6 +4,7 @@ import type { BookingLabels } from './messages'
 import { dayShift, monthDays, taipeiDate } from './time'
 
 interface Props {
+  serverTime?: number
   start: string
   end: string
   month: string
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export function DateRangeCalendar({
+  serverTime,
   start,
   end,
   month,
@@ -46,7 +48,7 @@ export function DateRangeCalendar({
     }
     nextFocus.current = ''
   }, [month, loaded, open])
-  const today = taipeiDate()
+  const today = serverTime === undefined ? '' : taipeiDate(new Date(serverTime))
   const days = monthDays(month)
   const first = dragStart || anchor || start
   const last = dragStart || anchor ? hover || first : end

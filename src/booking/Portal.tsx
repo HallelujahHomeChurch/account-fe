@@ -20,7 +20,7 @@ import {
   type Resource,
 } from './transport'
 import { describe, type LocalWindow } from './time'
-import { ResourceList } from './ResourceList'
+import { ResourceList, type SearchFilters } from './ResourceList'
 
 interface Props {
   client: BookingClient
@@ -37,8 +37,32 @@ function LoadingRows({ label }: { label: string }) {
   </div>
 }
 
+// Verification can change the member client without changing the signed-in session.
+// Guest proofs and scoped LINE sessions must never cross client instances.
+function sameHistoryOwner(previous: BookingClient | undefined, client: BookingClient) {
+  return previous === client || (
+    previous?.identity.kind === 'member' && client.identity.kind === 'member' &&
+    previous.identity.subject === client.identity.subject &&
+    previous.identity.runtime === client.identity.runtime
+  )
+}
+
 function activeReservation(row: Reservation) {
-  return row.status === 'requested' || (row.status === 'approved' && Date.parse(row.endsAt) > Date.now())
+  if (row.reviewOutcome === 'expired') return false
+  if (row.status === 'requested') return true
+  return row.status === 'approved' && (
+    row.handoffState === 'return_unconfirmed' || !!row.availableActions?.length ||
+    Date.parse(row.endsAt) > Date.now()
+  )
+}
+
+function permits(row: Reservation, action: 'cancel' | 'reschedule') {
+  if (row.reviewOutcome === 'expired') return false
+  if (row.availableActions !== undefined) return row.availableActions.includes(action)
+  if (Date.parse(row.startsAt) <= Date.now()) return false
+  return action === 'cancel'
+    ? row.status === 'requested' || row.status === 'approved'
+    : row.status === 'approved' && !row.pendingReschedule
 }
 
 export function Portal({
@@ -51,7 +75,7 @@ export function Portal({
 }: Props) {
   const t = bookingMessages[locale],
     text = messages[locale].resources
-  const [page, setPage] = useState<'resources' | 'detail' | 'history'>(
+  const [page, setPage] = useState<'resources' | 'detail' | 'history' | 'unknown'>(
     initialHistory ? 'history' : initialResource ? 'detail' : 'resources',
   )
   const [selected, select] = useState(initialResource || '')
@@ -63,14 +87,25 @@ export function Portal({
   const [listError, setListError] = useState('')
   const [needsLegal, setNeedsLegal] = useState(false)
   const [revision, refresh] = useState(0)
-  const [selectedWindow, setSelectedWindow] = useState<LocalWindow>()
+  const [selectedWindow, setSelectedWindow] = useState<SearchFilters>()
+  const [draftPurpose, setDraftPurpose] = useState('')
+  // Keep only the submitted key while the latest LINE receipt cannot be verified.
+  const [unknownKey, setUnknownKey] = useState<string>()
   const [receipt, setReceipt] = useState('')
   const [proof, setProof] = useState<Proof | null>(null)
   const [guestEmail, setGuestEmail] = useState('')
-  const [rows, setRows] = useState<Reservation[] | null>(null)
+  const [historyClient, setHistoryClient] = useState<BookingClient>()
+  const [loadedRows, setRows] = useState<Reservation[] | null>(null)
+  const rows = sameHistoryOwner(historyClient, client) ? loadedRows : null
+  const [checkingHistory, setCheckingHistory] = useState(false)
+  const [returning, setReturning] = useState<string>()
+  const [foreground, recheck] = useState(0)
   const [historyFilter, setHistoryFilter] = useState<'all' | 'active' | 'past'>('all')
   const [names, setNames] = useState<Record<string, string>>({})
   const [historyError, setHistoryError] = useState('')
+  const [historyAccessDenied, setHistoryAccessDenied] = useState(false)
+  const reopenLine = !!unknownKey && historyAccessDenied
+  const historyLocked = checkingHistory || !!historyError
   const [actionError, setActionError] = useState('')
   const [historyCursors, setHistoryCursors] = useState<string[]>([])
   const cursor = historyCursors.at(-1)
@@ -86,12 +121,17 @@ export function Portal({
   const guest = client.identity.kind === 'guest'
   const email = client.identity.kind === 'member' ? client.identity.verifiedEmail : undefined
   const isLine = client.identity.kind === 'liff'
+  const signIn = onSignIn && (() => {
+    setLoginFailed(false)
+    void onSignIn().catch(() => setLoginFailed(true))
+  })
   const renewed = useCallback(() => refresh((x) => x + 1), [])
   useEffect(() => {
     document.documentElement.lang = locale
     document.title = t.name + ' · HHC'
   }, [locale, t.name])
   useEffect(() => {
+    if (unknownKey) return
     const ctl = new AbortController()
     setListError('')
     setNeedsLegal(false)
@@ -111,48 +151,79 @@ export function Portal({
         }
       })
     return () => ctl.abort()
-  }, [client, revision, t, text])
+  }, [client, revision, t, text, unknownKey])
   useEffect(() => {
-    if (page !== 'history' || (guest && !proof)) return
+    if (!historyClient || sameHistoryOwner(historyClient, client)) return
+    setHistoryClient(undefined)
+    setRows(null)
+    setReturning(undefined)
+    setNames({})
+    cancel(null)
+  }, [client, historyClient])
+  useEffect(() => {
+    if (page !== 'history' || reopenLine || (guest && !proof)) return
+    const check = () => {
+      if (!document.hidden) recheck((value) => value + 1)
+    }
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [page, guest, proof, reopenLine])
+  useEffect(() => {
+    if (page !== 'history' || reopenLine || (guest && !proof)) return
     const ctl = new AbortController()
     setHistoryError('')
-    setRows(null)
+    setCheckingHistory(true)
     setNextCursor(null)
     client
       .history(proof?.proof, ctl.signal, cursor)
       .then((r) => {
         if (!ctl.signal.aborted) {
+          setCheckingHistory(false)
+          setHistoryClient(client)
           const loaded = r.reservations || []
-          setRows(loaded)
+          setRows(loaded.toSorted((a, b) =>
+            Number(b.handoffState === 'return_unconfirmed') - Number(a.handoffState === 'return_unconfirmed'),
+          ))
+          setReturning((id) => loaded.some((row) => row.id === id && !row.vehicleReturn && row.canReturn !== false)
+            ? id : undefined)
           cancel((current) =>
             current &&
-            loaded.some((row) => row.id === current.row.id && row.version === current.row.version)
+            loaded.some((row) => row.id === current.row.id && row.version === current.row.version && permits(row, 'cancel'))
               ? current
               : null,
           )
           setNextCursor(typeof r.nextCursor === 'string' && r.nextCursor ? r.nextCursor : null)
           setNames(Object.fromEntries((r.resources || []).map((x) => [x.key, x.name])))
+          setUnknownKey(undefined)
         }
       })
       .catch((err) => {
         if (!ctl.signal.aborted) {
-          if (
-            guest &&
-            err instanceof BookingError &&
-            ([401, 403].includes(err.status) ||
-              matchesError(err, 428, 'booking_email_verification_required'))
-          ) {
-            setProof(null)
+          setCheckingHistory(false)
+          // A temporary outage should leave the current owner's mounted return draft intact.
+          if (err instanceof BookingError && err.status < 500 && ![408, 429].includes(err.status)) {
             setRows(null)
             setNames({})
+            cancel(null)
+            if (guest && ([401, 403].includes(err.status) ||
+              matchesError(err, 428, 'booking_email_verification_required'))) setProof(null)
           }
+          setHistoryAccessDenied(err instanceof BookingError && [401, 403].includes(err.status))
           setHistoryError(bookingFeedback(err, t, text, text.loadFailed))
         }
       })
     return () => ctl.abort()
-  }, [page, guest, proof, client, cursor, revision, t, text])
-  const navigate = (p: typeof page, key = '', windowSelection?: LocalWindow) => {
+  }, [page, guest, proof, client, cursor, revision, foreground, t, text, reopenLine])
+  const navigate = (p: typeof page, key = '', windowSelection?: SearchFilters) => {
+    if (p === 'history' && page === 'history') recheck((value) => value + 1)
+    setRows(null)
+    setReturning(undefined)
     setSelectedWindow(windowSelection)
+    if (!windowSelection) setDraftPurpose('')
     change(undefined)
     cancel(null)
     setHistoryFilter('all')
@@ -178,10 +249,16 @@ export function Portal({
     const back = () => {
       if (!isLine) {
         const key = bookingResourceKey(location.pathname)
+        if (location.pathname === '/reservations') recheck((value) => value + 1)
+        setRows(null)
+        setReturning(undefined)
         change(undefined)
         cancel(null)
         setReceipt('')
-        setSelectedWindow(undefined)
+        if (location.pathname !== '/') {
+          setSelectedWindow(undefined)
+          setDraftPurpose('')
+        }
         select(key || '')
         setPage(location.pathname === '/reservations' ? 'history' : key ? 'detail' : 'resources')
       }
@@ -189,8 +266,22 @@ export function Portal({
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
   }, [isLine])
+  function showUnknownResult(key: string) {
+    navigate('unknown')
+    setUnknownKey(key)
+    setHistoryAccessDenied(false)
+    setCheckingHistory(false)
+    setNames({})
+    setData(null)
+    setBindingUrl('')
+  }
   const success = (r: Reservation) => {
     navigate('history')
+    if (r.reviewOutcome === 'expired' || r.reviewOutcome === 'change_expired') {
+      setReceipt(r.reviewOutcome === 'expired' ? t.reviewExpired : t.changeExpired)
+      renewed()
+      return
+    }
     setReceipt(
       r.status === 'approved' && !r.pendingReschedule
         ? text.confirmed
@@ -199,6 +290,26 @@ export function Portal({
           : t.saved,
     )
     renewed()
+  }
+  function returnAccessLost(error: unknown) {
+    if (renewGuestProof(error)) return true
+    if (!(error instanceof BookingError) || ![401, 403].includes(error.status)) return false
+    setRows(null)
+    setNames({})
+    setReturning(undefined)
+    cancel(null)
+    if (guest) setProof(null)
+    setHistoryError(bookingFeedback(error, t, text, text.loadFailed))
+    return true
+  }
+  function reconcileReturn(receipt?: Reservation) {
+    setHistoryFilter('all')
+    setCheckingHistory(true)
+    if (receipt) {
+      setReturning(undefined)
+      setRows((previous) => previous?.map((row) => row.id === receipt.id ? receipt : row) ?? null)
+    }
+    recheck((value) => value + 1)
   }
   function renewGuestProof(error: unknown) {
     if (!guest || !matchesError(error, 428, 'booking_email_verification_required')) return false
@@ -209,15 +320,20 @@ export function Portal({
     return true
   }
   async function cancelNow() {
-    if (!cancelling || busy) return
+    if (!cancelling || busy || historyLocked) return
     setBusy(true)
     setActionError('')
     try {
       await client.change(cancelling.row, cancelling.key, proof?.proof)
       cancel(null)
+      setRows(null)
       setReceipt(text.cancelled)
       renewed()
     } catch (err) {
+      if (isLine && matchesError(err, 503, 'booking_result_unknown')) {
+        showUnknownResult(cancelling.key)
+        return
+      }
       if (
         !renewGuestProof(err) &&
         err instanceof BookingError &&
@@ -236,6 +352,13 @@ export function Portal({
   const visibleRows =
     historyFilter === 'active' ? activeRows : historyFilter === 'past' ? pastRows : rows
   const res = data?.resources.find((r) => r.key === selected)
+  const searchKind = !isLine && !changing ? res?.kind : undefined
+  const rememberConflict = useCallback((times: LocalWindow) => {
+    if (!searchKind) return
+    setSelectedWindow((previous) => ({
+      kind: searchKind, minCapacity: '', equipment: [], ...previous, ...times,
+    }))
+  }, [searchKind])
   const resourceOf = (r: Reservation) =>
     data?.resources.find(
       (s) => s.key === r.resourceKey || (!!r.resourceId && s.id === r.resourceId),
@@ -246,6 +369,22 @@ export function Portal({
     names[r.resourceKey || ''] ||
     r.resourceKey ||
     r.resourceId
+  if (isLine && unknownKey) {
+    return (
+      <main className="book-main book-main--history">
+        <h1>{text.reservationHistory}</h1>
+        <p role="alert">{reopenLine ? t.reopenRequests : t.resultUnknown}</p>
+        {!reopenLine && (
+          <>
+            {historyError && <p>{historyError}</p>}
+            <button className="book-btn primary" disabled={checkingHistory} onClick={() => navigate('history')}>
+              {t.checkRequests}
+            </button>
+          </>
+        )}
+      </main>
+    )
+  }
   return (
     <>
       {isLine ? (
@@ -278,17 +417,11 @@ export function Portal({
           active={page === 'history' ? 'history' : 'resources'}
           navigate={navigate}
           account={account}
-          onSignIn={
-            onSignIn &&
-            (() => {
-              setLoginFailed(false)
-              void onSignIn().catch(() => setLoginFailed(true))
-            })
-          }
+          onSignIn={signIn}
         />
       )}
       <main className={page === 'history' ? 'book-main book-main--history' : 'book-main'}>
-        {(page !== 'detail' || !res) && (
+        {(page !== 'detail' || !res || res.temporaryUnavailable) && (
           <h1>
             {page === 'resources'
               ? text.chooseResource
@@ -348,19 +481,42 @@ export function Portal({
               <ResourceList
                 client={client}
                 resources={data.resources}
+                signIn={signIn}
+                previous={selectedWindow}
                 t={t}
                 text={text}
-                open={(r, selected) => navigate('detail', r.key, selected)}
+                open={(resource, filters) => {
+                  // A search projection can be newer than the initial catalog.
+                  if (filters && !isLine) setData((catalog) => {
+                    if (!catalog) return null
+                    const resources = catalog.resources.some((item) => item.key === resource.key)
+                      ? catalog.resources.map((item) => item.key === resource.key ? resource : item)
+                      : [...catalog.resources, resource]
+                    return { ...catalog, resources }
+                  })
+                  navigate('detail', resource.key, filters)
+                }}
               />
             )
           ))}
-        {page === 'detail' && res && (
+        {page === 'detail' && res?.temporaryUnavailable && (
+          <>
+            <p role="status">{res.kind === 'vehicle' ? t.vehicleUnavailable : t.unavailable}</p>
+            <button className="book-btn secondary" onClick={() => navigate('resources', '', selectedWindow)}>
+              {t.findAnother}
+            </button>
+          </>
+        )}
+        {page === 'detail' && res && !res.temporaryUnavailable && (
           <ReservationForm
             key={res.key + ':' + (changing?.id || '') + ':' + (email || '')}
             client={client}
             resource={res}
             changing={changing}
             selectedWindow={selectedWindow}
+            initialPurpose={draftPurpose}
+            rememberPurpose={searchKind ? setDraftPurpose : undefined}
+            rememberConflict={searchKind ? rememberConflict : undefined}
             manageProof={proof?.proof}
             setManageProof={setProof}
             locale={locale}
@@ -369,7 +525,8 @@ export function Portal({
             maskedEmail={data?.maskedEmail || (email ? mask(email) : guestEmail || undefined)}
             refreshed={renewed}
             success={success}
-            close={() => navigate(changing ? 'history' : 'resources')}
+            onUnknownResult={showUnknownResult}
+            close={() => navigate(changing ? 'history' : 'resources', '', selectedWindow)}
           />
         )}
         {page === 'detail' && data && !res && <p role="status">{text.noLongerEligible}</p>}
@@ -391,7 +548,7 @@ export function Portal({
             )}
             {(actionError || historyError) && (
               <p role="alert">
-                {actionError || historyError}{' '}
+                {actionError || (rows ? t.historyUnavailable : historyError)}{' '}
                 <button
                   className="book-btn secondary"
                   onClick={() => {
@@ -430,7 +587,12 @@ export function Portal({
                 <div className="book-history-list">
                   {!visibleRows?.length && <p>{t.noMatches}</p>}
                   {visibleRows?.map((r) => {
-                    const isVehicle = (r.resourceKind ?? resourceOf(r)?.kind) === 'vehicle'
+                    const kind = r.resourceKind ?? resourceOf(r)?.kind ??
+                      (client.identity.kind === 'liff' ? client.identity.profile : undefined)
+                    const isVehicle = kind === 'vehicle'
+                    const expired = r.reviewOutcome === 'expired'
+                    const canCancel = !historyLocked && permits(r, 'cancel')
+                    const target = !historyLocked && permits(r, 'reschedule') && resourceOf(r)
                     const Icon = isVehicle ? Car : Building2
                     return (
                       <article
@@ -442,15 +604,27 @@ export function Portal({
                           <div className="book-row-info">
                             <div className="book-row-title">
                               <h2>{nameOf(r)}</h2>
-                              <span className="book-status" data-status={r.status}>
-                                {text.statuses[r.status]}
+                              <span className="book-status" data-status={expired ? 'expired' : r.status}>
+                                {expired ? t.reviewExpired : text.statuses[r.status]}
                               </span>
                             </div>
                             <p>
                               {describe(r.startsAt, r.endsAt, locale)} · {t.timezone}
                             </p>
-                            {r.status === 'requested' && <small>{t.pendingShort}</small>}
-                            {r.pendingReschedule && (
+                            {r.handoffState === 'return_unconfirmed' && <strong>{t.returnUnconfirmed}</strong>}
+                            {r.handoffState === 'returned' && !r.vehicleReturn && <strong>{t.returned}</strong>}
+                            {r.handoffState === 'issue' && !r.vehicleReturn && <strong>{t.issueReported}</strong>}
+                            {r.handoffState === 'confirmed_by_staff' && <strong>{t.staffConfirmed}</strong>}
+                            {r.handoffState === 'resolved' && <strong>{t.issueResolved}</strong>}
+                            {r.reviewOutcome === 'change_expired' && r.status === 'approved' && <p>{t.changeExpired}</p>}
+                            {r.reviewOutcome === 'pending' && r.reviewDeadline && (
+                              <p>{t.reviewDeadline} · <time dateTime={r.reviewDeadline}>
+                                {new Date(r.reviewDeadline).toLocaleString(locale, {
+                                  timeZone: 'Asia/Taipei', dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23',
+                                })}
+                              </time> · {t.timezone}</p>
+                            )}
+                            {r.pendingReschedule && r.reviewOutcome !== 'change_expired' && (
                               <p>
                                 {t.changePending} ·{' '}
                                 {describe(
@@ -460,52 +634,54 @@ export function Portal({
                                 )}
                               </p>
                             )}
+                            {!expired && r.reviewOutcome !== 'change_expired' && (r.status === 'requested' || r.pendingReschedule) && (
+                              <small>{r.pendingReschedule ? t.keep + ' ' : ''}{t.pendingShort}</small>
+                            )}
                           </div>
-                          {['requested', 'approved'].includes(r.status) &&
-                            Date.parse(r.startsAt) > Date.now() && (
-                              <div className="book-actions">
-                                {cancelling?.row.id === r.id ? (
-                                  <>
-                                    <button
-                                      className="book-btn danger"
-                                      disabled={busy}
-                                      onClick={() => void cancelNow()}
-                                    >
-                                      {t.confirm} · {text.cancel}
-                                    </button>
-                                    <button
-                                      className="book-btn secondary"
-                                      disabled={busy}
-                                      onClick={() => cancel(null)}
-                                    >
-                                      {t.close}
-                                    </button>
-                                  </>
-                                ) : (
-                                  <>
+                          {(canCancel || target) && (
+                            <div className="book-actions">
+                              {canCancel && cancelling?.row.id === r.id ? (
+                                <>
+                                  <button
+                                    className="book-btn danger"
+                                    disabled={busy}
+                                    onClick={() => void cancelNow()}
+                                  >
+                                    {t.confirm} · {text.cancel}
+                                  </button>
+                                  <button
+                                    className="book-btn secondary"
+                                    disabled={busy}
+                                    onClick={() => cancel(null)}
+                                  >
+                                    {t.close}
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  {canCancel && (
                                     <button
                                       className="book-btn danger"
                                       onClick={() => cancel({ row: r, key: crypto.randomUUID() })}
                                     >
                                       {text.cancel}
                                     </button>
-                                    {r.status === 'approved' &&
-                                      !r.pendingReschedule &&
-                                      resourceOf(r) && (
-                                        <button
-                                          className="book-btn secondary"
-                                          onClick={() => {
-                                            navigate('detail', resourceOf(r)!.key)
-                                            change(r)
-                                          }}
-                                        >
-                                          {t.reschedule}
-                                        </button>
-                                      )}
-                                  </>
-                                )}
-                              </div>
-                            )}
+                                  )}
+                                  {target && (
+                                    <button
+                                      className="book-btn secondary"
+                                      onClick={() => {
+                                        navigate('detail', target.key)
+                                        change(r)
+                                      }}
+                                    >
+                                      {t.reschedule}
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          )}
                         </div>
                         {isVehicle && (
                           <VehicleReturn
@@ -514,8 +690,13 @@ export function Portal({
                             locale={locale}
                             t={t}
                             proof={proof?.proof}
-                            onProofError={renewGuestProof}
-                            onReturned={renewed}
+                            onProofError={returnAccessLost}
+                            locked={historyLocked}
+                            editing={returning === r.id}
+                            setEditing={(open) => setReturning(open ? r.id : undefined)}
+                            onReturned={reconcileReturn}
+                            onConflict={() => reconcileReturn()}
+                            conflictMessage={text.stale}
                             retryMessage={text.requestFailed}
                           />
                         )}
@@ -534,6 +715,7 @@ export function Portal({
                     onClick={() => {
                       cancel(null)
                       setNextCursor(null)
+                      setRows(null)
                       setHistoryCursors((pages) => pages.slice(0, -1))
                     }}
                   >
@@ -547,6 +729,7 @@ export function Portal({
                     onClick={() => {
                       cancel(null)
                       setNextCursor(null)
+                      setRows(null)
                       setHistoryCursors((pages) => [...pages, nextCursor])
                     }}
                   >

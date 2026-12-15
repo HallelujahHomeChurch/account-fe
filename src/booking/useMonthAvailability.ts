@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { BookingClient, Resource, Times } from './transport'
+import { matchesError } from './feedback'
 import { dayShift, iso, monthDays } from './time'
 
 export function useMonthAvailability(
@@ -15,6 +16,7 @@ export function useMonthAvailability(
     revision: number
     client: BookingClient
     resource: Resource
+    suspended: boolean
     slots: Times[] | null
     months: Map<string, Times[]>
   } | null>(null)
@@ -22,7 +24,7 @@ export function useMonthAvailability(
     if (!enabled) return
     const ctl = new AbortController()
     const dates = monthDays(visibleMonth)
-    function remember(slots: Times[] | null) {
+    function remember(slots: Times[] | null, suspended = false) {
       if (ctl.signal.aborted) return
       setResult((previous) => {
         const same = previous?.client === client &&
@@ -35,7 +37,7 @@ export function useMonthAvailability(
           const oldest = months.keys().next()
           if (months.size > 14 && !oldest.done) months.delete(oldest.value)
         }
-        return { client, resource, month: visibleMonth, revision, slots, months }
+        return { client, resource, month: visibleMonth, revision, slots, months, suspended }
       })
     }
     client
@@ -46,12 +48,12 @@ export function useMonthAvailability(
         ctl.signal,
       )
       .then((r) => remember(r.busyIntervals || []))
-      .catch(() => remember(null))
+      .catch((cause) => remember(null, matchesError(cause, 409, 'vehicle_unavailable')))
     return () => ctl.abort()
   }, [client, resource, visibleMonth, retry, revision, enabled])
   const months = result?.client === client && result.resource === resource && result.revision === revision
     ? result.months : undefined
   const slots = months && result?.month === visibleMonth ? result.slots : undefined
-  const current = slots === undefined ? null : { slots, error: slots === null }
+  const current = slots === undefined ? null : { slots, error: slots === null, suspended: result?.suspended }
   return { current, months, retry: () => setRetry((value) => value + 1) }
 }

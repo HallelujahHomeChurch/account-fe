@@ -104,3 +104,112 @@ it('drops stale scoped authority on a Booking account change and keeps global au
   await openMenu()
   expect(await screen.findByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', 'https://admin-test.alive.org.tw/')
 })
+
+it('replaces the previous member search on sign-in and ignores its late page', async () => {
+  const auth = (id: string) => ({
+    status: 'authenticated' as const,
+    session: { user: { id, email: id + '@example.test', display_name: id, avatar_url: null },
+      permissions: [], permissionAvailability: { status: 'available' as const } },
+  })
+  let snapshot = auth('first')
+  let update = () => {}
+  runtime.mockReturnValue({
+    getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => { update = listener; return () => {} },
+    getAccessToken: async () => snapshot.session.user.id,
+    start: vi.fn(), dispose: vi.fn(), signOut: vi.fn(),
+  })
+  const room = { id: 'hall', key: 'hall', name: 'Old hall', kind: 'venue', approvalMode: 'manual' }
+  let respond!: (value: Response) => void
+  let signal: AbortSignal | null | undefined
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).startsWith('/api/operations/me/resource-search?')) {
+      signal = init?.signal
+      return new Promise<Response>(resolve => { respond = resolve })
+    }
+    if (url === '/api/operations/me/resources') return Response.json([
+      snapshot.session.user.id === 'first' ? room : { ...room, name: 'New hall' },
+    ])
+    return Response.json({})
+  }))
+  render(<WebsitePortal />)
+  fireEvent.click(await screen.findByText('Find by time'))
+  fireEvent.click(screen.getByText('Check availability'))
+  await waitFor(() => expect(signal).toBeDefined())
+  act(() => { snapshot = auth('second'); update() })
+  expect(await screen.findByText('New hall')).toBeVisible()
+  expect(signal?.aborted).toBe(true)
+  await act(async () => respond(Response.json({ items: [room], asOf: '2033-12-01T00:00:00Z' })))
+  expect(screen.queryByText('Old hall')).toBeNull()
+})
+
+it.each(['offline', 503, 408] as const)(
+  'keeps a verified member return draft through concurrent Account and Operations failures (%s), then clears it on account change',
+  async (failure) => {
+    const auth = (id: string) => ({
+      status: 'authenticated' as const,
+      session: { user: { id, email: id + '@example.test', display_name: id, avatar_url: null },
+        permissions: [], permissionAvailability: { status: 'available' as const } },
+    })
+    let snapshot = auth('first')
+    let update = () => {}
+    runtime.mockReturnValue({
+      getSnapshot: () => snapshot,
+      subscribe: (listener: () => void) => { update = listener; return () => {} },
+      getAccessToken: async () => snapshot.session.user.id,
+      start: vi.fn(), dispose: vi.fn(), signOut: vi.fn(),
+    })
+    let outage = false
+    const failed = new Set<string>()
+    const writes: string[] = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === 'POST') writes.push(String(url))
+      if (outage) {
+        failed.add(String(url))
+        if (failure === 'offline') throw new TypeError('offline')
+        return Response.json({}, { status: failure })
+      }
+      if (url === '/api/account/v1/me')
+        return Response.json({ ...snapshot.session.user, is_email_verified: true })
+      if (url === '/api/operations/me/resources') return Response.json([])
+      if (url === '/api/operations/me/resource-reservations') return Response.json([{
+        id: 'van-trip', resourceKind: 'vehicle', resourceName: snapshot.session.user.id + ' van',
+        canReturn: true, handoffState: 'return_unconfirmed', availableActions: [],
+        status: 'approved', version: 1, startsAt: '2025-01-01T02:00:00Z', endsAt: '2025-01-01T03:00:00Z',
+      }])
+      return Response.json({})
+    }))
+    window.history.replaceState(null, '', '/reservations')
+    try {
+      render(<WebsitePortal />)
+      const user = userEvent.setup()
+      await user.click(await screen.findByText('Return vehicle'))
+      await user.click(screen.getByLabelText('Report a problem'))
+      await user.type(screen.getByLabelText('Describe the problem'), 'Mirror')
+      const file = new File(['image'], 'mirror.jpg', { type: 'image/jpeg' })
+      await user.upload(screen.getByLabelText('Photo (optional)'), file)
+      outage = true
+      await act(async () => { fireEvent.focus(window) })
+      expect(failed.has('/api/account/v1/me')).toBe(true)
+      expect(failed.has('/api/operations/me/resource-reservations')).toBe(true)
+      expect(screen.getByLabelText('Describe the problem')).toHaveValue('Mirror')
+      expect(screen.getByText('mirror.jpg')).toBeVisible()
+      expect(screen.getByText('Confirm return')).toBeDisabled()
+      outage = false
+      await act(async () => { fireEvent.focus(window) })
+      expect(screen.getByText('Confirm return')).toBeEnabled()
+      expect(screen.getByLabelText('Describe the problem')).toHaveValue('Mirror')
+      expect((screen.getByLabelText('Photo (optional)') as HTMLInputElement).files?.[0]).toBe(file)
+      act(() => { snapshot = auth('second'); update() })
+      expect(await screen.findByText('second van')).toBeVisible()
+      expect(screen.queryByText('first van')).toBeNull()
+      expect(screen.queryByDisplayValue('Mirror')).toBeNull()
+      expect(screen.queryByText('mirror.jpg')).toBeNull()
+      await user.click(screen.getByText('Return vehicle'))
+      expect(screen.getByLabelText('Report a problem')).not.toBeChecked()
+      expect(writes).toHaveLength(0)
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  },
+)

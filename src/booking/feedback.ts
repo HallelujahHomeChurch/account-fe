@@ -18,6 +18,7 @@ export function bookingFeedback(
 ) {
   if (!(error instanceof BookingError)) return fallback
   const message: Record<string, string> = {
+    '409:vehicle_unavailable': t.vehicleUnavailable,
     '409:nonmember_limit_reached': t.quota,
     '409:policy_changed': text.policyChanged,
     '409:resource_time_conflict': t.busySlot,
