@@ -269,3 +269,20 @@ it('never turns a suspended vehicle into free time even with no occupied interva
   await expect(client.availability({ ...resource, kind: 'vehicle' }, draft.startsAt, draft.endsAt))
     .rejects.toMatchObject({ status: 409, code: 'vehicle_unavailable' })
 })
+
+it('uses server timestamps for suggestions even when the device is days ahead', async () => {
+  const http = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([], { headers: { Date: new Date(draft.startsAt).toUTCString() } }))
+    .mockResolvedValueOnce(Response.json({ items: [], asOf: draft.endsAt }))
+  const client = new BookingClient({ kind: 'guest' }, http)
+  const fast = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2034-01-01T00:00:00Z'))
+  try {
+    expect(client.serverTime()).toBeUndefined()
+    await client.resources()
+    expect(Math.abs(client.serverTime()! - Date.parse(draft.startsAt))).toBeLessThan(1000)
+    await client.searchResources({ kind: 'venue', from: draft.startsAt, to: draft.endsAt })
+    expect(Math.abs(client.serverTime()! - Date.parse(draft.endsAt))).toBeLessThan(1000)
+  } finally {
+    fast.mockRestore()
+  }
+})

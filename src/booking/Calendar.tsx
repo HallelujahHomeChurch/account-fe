@@ -51,14 +51,14 @@ export function Calendar({
   const spansDays = preferredEnd > preferredStart && startDay !== endDay
   const { current, retry } = availability
   const [expiredDay, setExpiredDay] = useState('')
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(() => client.serverTime())
   useEffect(() => {
     let timer: number
     const update = () => {
       window.clearTimeout(timer)
-      const at = Date.now()
+      const at = client.serverTime()
       setNow(at)
-      timer = window.setTimeout(update, 60000 - (at % 60000))
+      if (at !== undefined) timer = window.setTimeout(update, 60000 - (at % 60000))
     }
     update()
     window.addEventListener('focus', update)
@@ -66,7 +66,7 @@ export function Calendar({
       window.clearTimeout(timer)
       window.removeEventListener('focus', update)
     }
-  }, [])
+  }, [client, current?.slots])
   const occupied = useMemo(() => current?.slots?.map(occupiedBounds) || [], [current?.slots])
   function busyOnDate(date: string) {
     const start = Date.parse(iso(date + 'T00:00'))
@@ -129,6 +129,7 @@ export function Calendar({
   return (
     <section className="book-calendar" aria-label={t.daily}>
       <DateRangeCalendar
+        serverTime={now}
         start={startDay}
         end={endDay}
         month={visibleMonth}
@@ -185,7 +186,7 @@ export function Calendar({
           {changing && <p>{t.heldTime}</p>}
           {days.map((displayDay) => {
             const slots = availability.months?.get(displayDay.slice(0, 7)) ?? loadedExtra?.slots
-            const segments = slots && dayPlan(displayDay, slots, now)
+            const segments = slots && dayPlan(displayDay, slots, now ?? -Infinity)
             const field = showRange ? (displayDay === endDay ? 'end' : 'start') : dateField
             return (
               <div key={displayDay}>
@@ -240,8 +241,9 @@ export function Calendar({
                                 type="button"
                                 className="book-btn secondary"
                                 onClick={() => {
-                                  const instant = Date.now()
+                                  const instant = client.serverTime()
                                   if (
+                                    instant !== undefined &&
                                     (choice.field === 'window' ? choice.start : choice.at) <= instant
                                   ) {
                                     setExpiredDay(displayDay)

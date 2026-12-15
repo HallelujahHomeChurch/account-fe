@@ -38,7 +38,7 @@ interface Props {
   selectedWindow?: LocalWindow
   initialPurpose?: string
   rememberPurpose?: (value: string) => void
-  findAnother?: (times: LocalWindow) => void
+  rememberConflict?: (times: LocalWindow) => void
   changing?: Reservation
   manageProof?: string
   setManageProof: (proof: Proof | null) => void
@@ -57,7 +57,7 @@ export function ReservationForm({
   selectedWindow,
   initialPurpose,
   rememberPurpose,
-  findAnother,
+  rememberConflict,
   manageProof,
   setManageProof,
   refreshed,
@@ -161,6 +161,10 @@ export function ReservationForm({
   const knownOverlap = cachedOverlap(start, end)
   const suspended = !!availability.current?.suspended || unavailable
   const blocked = suspended || !!knownOverlap || (!changing && slotError === 'busySlot')
+  const offerAlternatives = (blocked || !!slotError) && !!rememberConflict
+  useEffect(() => {
+    if (offerAlternatives && start && end) rememberConflict({ start, end })
+  }, [offerAlternatives, start, end, rememberConflict])
   // Compare the Taipei civil minutes displayed by the booking controls.
   const originalWindow = changing && start === initial.start && end === initial.end
   const trimmedPurpose = purpose.trim()
@@ -485,9 +489,9 @@ export function ReservationForm({
                 )}
               </div>
             )}
-            {findAnother && (blocked || slotError) && (
+            {offerAlternatives && (
               <button type="button" className="book-btn secondary"
-                onClick={() => findAnother({ start, end })}>
+                onClick={close}>
                 {t.findAnother}
               </button>
             )}

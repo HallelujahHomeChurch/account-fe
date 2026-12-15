@@ -19,7 +19,7 @@ import {
   type Reservation,
   type Resource,
 } from './transport'
-import { describe } from './time'
+import { describe, type LocalWindow } from './time'
 import { ResourceList, type SearchFilters } from './ResourceList'
 
 interface Props {
@@ -288,6 +288,13 @@ export function Portal({
   const visibleRows =
     historyFilter === 'active' ? activeRows : historyFilter === 'past' ? pastRows : rows
   const res = data?.resources.find((r) => r.key === selected)
+  const searchKind = !isLine && !changing ? res?.kind : undefined
+  const rememberConflict = useCallback((times: LocalWindow) => {
+    if (!searchKind) return
+    setSelectedWindow((previous) => ({
+      kind: searchKind, minCapacity: '', equipment: [], ...previous, ...times,
+    }))
+  }, [searchKind])
   const resourceOf = (r: Reservation) =>
     data?.resources.find(
       (s) => s.key === r.resourceKey || (!!r.resourceId && s.id === r.resourceId),
@@ -428,10 +435,8 @@ export function Portal({
             changing={changing}
             selectedWindow={selectedWindow}
             initialPurpose={draftPurpose}
-            rememberPurpose={selectedWindow && !isLine ? setDraftPurpose : undefined}
-            findAnother={selectedWindow && !isLine
-              ? (times) => navigate('resources', '', { ...selectedWindow, ...times })
-              : undefined}
+            rememberPurpose={searchKind ? setDraftPurpose : undefined}
+            rememberConflict={searchKind ? rememberConflict : undefined}
             manageProof={proof?.proof}
             setManageProof={setProof}
             locale={locale}

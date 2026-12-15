@@ -114,6 +114,12 @@ const publicApi = api + '/booking'
 export class BookingClient {
   readonly identity: Identity
   private readonly fetcher: typeof fetch
+  private clock?: { timestamp: number; measuredAt: number }
+
+  /** Use only a server clock for calendar suggestions. Writes are always rechecked. */
+  serverTime() {
+    return this.clock && this.clock.timestamp + (performance.now() - this.clock.measuredAt)
+  }
   constructor(identity: Identity, fetcher = globalThis.fetch.bind(globalThis)) {
     this.identity = identity
     this.fetcher = fetcher
@@ -193,6 +199,10 @@ export class BookingClient {
         String(body.error_code || body.error || 'request_failed'),
       )
     }
+    if (!options.readImage && !options.signal?.aborted) {
+      const timestamp = Date.parse(response.headers.get('Date') || '')
+      if (Number.isFinite(timestamp)) this.clock = { timestamp, measuredAt: performance.now() }
+    }
     return (options.readImage ? response.blob() : response.json()) as Promise<T>
   }
   async getMyAccess(signal: AbortSignal) {
@@ -251,6 +261,7 @@ export class BookingClient {
     ) || !Number.isFinite(Date.parse(page.asOf)) ||
       (page.nextCursor != null && typeof page.nextCursor !== 'string'))
       throw new BookingError(502, 'invalid_search')
+    if (!signal?.aborted) this.clock = { timestamp: Date.parse(page.asOf), measuredAt: performance.now() }
     return page
   }
   async resourcePhoto(resource: Resource, photo: { id: string; url: string }, signal: AbortSignal) {

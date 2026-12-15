@@ -564,6 +564,7 @@ async function openBookingDetail() {
   vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
   render(<Portal client={client} locale="en" initialResource="room" />)
   await screen.findByLabelText(t.start)
+  return client
 }
 
 it('keeps month browsing, an overnight draft, and the selection on return consistent', async () => {
@@ -746,12 +747,10 @@ it('shows no suggested time on failed reads or on a fully occupied day', async (
   ).not.toBeInTheDocument()
 })
 
-it('explains a slot that elapsed before activation without changing the draft', async () => {
-  const now = vi
-    .spyOn(Date, 'now')
-    .mockReturnValue(Date.parse('2033-09-20T02:00:50Z'))
+it('explains a slot that elapsed on the server before activation without changing the draft', async () => {
+  const client = await openBookingDetail()
+  const now = vi.spyOn(client, 'serverTime').mockReturnValue(Date.parse('2033-09-20T02:00:50Z'))
   try {
-    await openBookingDetail()
     const start = screen.getByLabelText(t.start)
     changeTime(start, '2033-09-20T10:15')
     changeTime(screen.getByLabelText(t.end), '2033-09-20T11:15')
@@ -1436,4 +1435,58 @@ it('retains the LINE personal handoff link for a missing return outside the curr
   render(<Portal client={client} locale="en" initialHistory />)
   await screen.findByText(b.en.returnUnconfirmed)
   expect(screen.getByRole('link', { name: b.en.personalReturn })).toHaveAttribute('href', '/reservations')
+})
+
+it('lets Operations decide whether a window has elapsed when the device clock is fast', async () => {
+  const client = ownerClient()
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall] })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [] })
+  const search = vi.spyOn(client, 'searchResources').mockResolvedValue({ items: [hall], asOf })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  const reserve = vi.spyOn(client, 'reserve').mockRejectedValue(new BookingError(409, 'reservation_start_elapsed'))
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2033-09-20T02:15:00Z'))
+  try {
+    render(<Portal client={client} locale="en" />)
+    await searchVenue()
+    expect(search).toHaveBeenCalledOnce()
+    await screen.findByText(b.en.venueMatches)
+    fireEvent.click(screen.getByText(hall.name))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use 09:00–10:00' }))
+    fireEvent.change(screen.getByLabelText(t.purpose), { target: { value: 'Choir' } })
+    fireEvent.click(screen.getByText(b.en.review))
+    fireEvent.click(await screen.findByText(b.en.bookNow))
+    expect(reserve).toHaveBeenCalledOnce()
+    expect(await screen.findByRole('alert')).toHaveTextContent(b.en.elapsed)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it.each(['alternative', 'close', 'browser'])('keeps a direct booking draft after a competing booking via %s', async (exit) => {
+  const client = ownerClient()
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall, alternate] })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [] })
+  const search = vi.spyOn(client, 'searchResources').mockResolvedValue({ items: [alternate], asOf })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  vi.spyOn(client, 'reserve').mockRejectedValue(new BookingError(409, 'resource_time_conflict'))
+  render(<Portal client={client} locale="en" />)
+  fireEvent.click(await screen.findByText(hall.name))
+  changeTime(screen.getByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  fireEvent.change(screen.getByLabelText(t.purpose), { target: { value: 'Direct choir' } })
+  fireEvent.click(screen.getByText(b.en.review))
+  fireEvent.click(await screen.findByText(b.en.bookNow))
+  expect(await screen.findByRole('alert')).toHaveTextContent(b.en.busySlot)
+  if (exit === 'alternative') fireEvent.click(screen.getByText(b.en.findAnother))
+  else if (exit === 'close') fireEvent.click(screen.getByRole('button', { name: /←/ }))
+  else {
+    window.history.replaceState(null, '', '/')
+    fireEvent(window, new PopStateEvent('popstate'))
+  }
+  expect(search).toHaveBeenCalledOnce()
+  await screen.findByText(b.en.venueMatches)
+  expect(search.mock.calls[0][0]).toMatchObject({ kind: 'venue', from: '2033-09-20T01:00:00.000Z', to: '2033-09-20T02:00:00.000Z' })
+  fireEvent.click(screen.getByText(alternate.name))
+  expect(screen.getByLabelText(t.purpose)).toHaveValue('Direct choir')
+  expect(civilTime(screen.getByLabelText(t.start))).toBe(from)
 })
