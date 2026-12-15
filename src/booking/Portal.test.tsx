@@ -807,6 +807,11 @@ it.each(['guest', 'liff'] as const)(
             : resources,
         )
       }
+      if (path.includes('/resource-search?')) {
+        const query = new URL(path, 'http://localhost').searchParams
+        expect(Object.fromEntries(query)).toEqual({ kind: 'vehicle', from: overnightStart, to: overnightEnd })
+        return Response.json({ items: [eligibleVehicles[0]], asOf: overnightStart })
+      }
       if (!path.includes('/availability')) throw Error('unexpected request')
       const key = body?.resourceKey ?? path.split('/').at(-2)
       const from =
@@ -843,12 +848,14 @@ it.each(['guest', 'liff'] as const)(
       http,
     )
     render(<Portal client={client} locale="en" />)
-    fireEvent.click(await screen.findByRole('button', { name: b.en.fleetTitle }))
+    fireEvent.click(await screen.findByRole('button', { name: kind === 'liff' ? b.en.fleetTitle : b.en.findByTime }))
+    if (kind === 'guest') fireEvent.change(screen.getByLabelText(b.en.searchKind), { target: { value: 'vehicle' } })
     changeTime(screen.getByLabelText(b.en.pickup), pickup)
     changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
     fireEvent.click(screen.getByRole('button', { name: b.en.fleetSearch }))
-    expect(await screen.findByText(b.en.fleetIncomplete)).toBeVisible()
-    expect(lookups.sort()).toEqual(['minibus', 'sedan', 'van'])
+    expect(await screen.findByText(b.en.fleetMatches)).toBeVisible()
+    if (kind === 'liff') expect(screen.getByText(b.en.fleetIncomplete)).toBeVisible()
+    expect(lookups.sort()).toEqual(kind === 'liff' ? ['minibus', 'sedan', 'van'] : [])
     expect(screen.queryByText('van')).toBeNull()
     expect(screen.queryByText('minibus')).toBeNull()
     expect(screen.queryByText(resource.name)).toBeNull()
@@ -872,12 +879,12 @@ it.each(['guest', 'liff'] as const)(
       screen.getByRole('button', { name: b.en.requestApproval }),
     ).toBeDisabled()
     expect(screen.getByText(exact)).toBeVisible()
-    expect(lookups.filter((key) => key === 'sedan')).toHaveLength(2)
+    expect(lookups.filter((key) => key === 'sedan')).toHaveLength(kind === 'liff' ? 2 : 1)
   },
 )
 
-it('cancels stale fleet searches before checking additional vehicles and distinguishes a complete empty result', async () => {
-  const client = new BookingClient({ kind: 'guest' })
+it('cancels stale LINE fleet searches before checking additional vehicles and distinguishes a complete empty result', async () => {
+  const client = new BookingClient({ kind: 'liff', profile: 'vehicle', context: 'issued', token: () => 'fixture' })
   vi.spyOn(client, 'resources').mockResolvedValue({
     resources: Array.from({ length: 8 }, (_, i) => ({
       ...eligibleVehicles[0],
@@ -979,9 +986,9 @@ it('filters the catalog by kind and keeps visible results while vehicle search t
   vi.spyOn(client, 'resources').mockResolvedValue({
     resources: [{ ...resource, kind: 'venue' }, van],
   })
-  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  vi.spyOn(client, 'searchResources').mockResolvedValue({ items: [van], asOf: overnightStart })
   render(<Portal client={client} locale="en" />)
-  const toggle = await screen.findByRole('button', { name: b.en.fleetTitle })
+  const toggle = await screen.findByRole('button', { name: b.en.findByTime })
   expect(toggle).toHaveAttribute('aria-expanded', 'false')
   expect(screen.queryByRole('button', { name: b.en.fleetSearch })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /^Venues / }))
@@ -991,6 +998,7 @@ it('filters the catalog by kind and keeps visible results while vehicle search t
   expect(screen.queryByText(resource.name)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /^All / }))
   fireEvent.click(toggle)
+  fireEvent.change(screen.getByLabelText(b.en.searchKind), { target: { value: 'vehicle' } })
   changeTime(screen.getByLabelText(b.en.pickup), pickup)
   changeTime(screen.getByLabelText(b.en.dropoff), dropoff)
   expect(screen.getByText(resource.name)).toBeVisible()
@@ -1274,4 +1282,130 @@ it('rechecks an already selected history tab and follows server return eligibili
   fireEvent.click(screen.getByRole('link', { name: t.myReservations }))
   await waitFor(() => expect(history).toHaveBeenCalledTimes(2))
   expect(await screen.findByText(b.en.returnVehicle)).toBeEnabled()
+})
+
+const hall: Resource = { ...resource, kind: 'venue', approvalMode: 'automatic', requiresEmailVerification: false,
+  capacity: 25, locationLabel: 'West wing', equipmentCodes: ['projector'], usageNotes: 'Leave chairs stacked.' }
+const alternate: Resource = { ...hall, key: 'east', id: 'east-id', name: 'East hall', locationLabel: 'East wing' }
+const asOf = '2033-09-01T01:00:00Z'
+async function searchVenue() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Find by time' }))
+  changeTime(screen.getByLabelText(t.start), from)
+  changeTime(screen.getByLabelText(t.end), to)
+  fireEvent.change(screen.getByLabelText('People'), { target: { value: '20' } })
+  fireEvent.click(screen.getByLabelText('Projector'))
+  fireEvent.click(screen.getByRole('button', { name: 'Check availability' }))
+}
+
+it('keeps failed catalog loads distinct from empty results and offers guest sign-in when empty', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  const signIn = vi.fn().mockResolvedValue(undefined)
+  vi.spyOn(client, 'resources').mockRejectedValueOnce(new Error()).mockResolvedValue({ resources: [] })
+  render(<Portal client={client} locale="en" onSignIn={signIn} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(t.loadFailed)
+  expect(screen.queryByText(t.noResources)).toBeNull()
+  fireEvent.click(screen.getByText(t.retry))
+  expect(await screen.findByText(t.noResources)).toBeVisible()
+  fireEvent.click(screen.getByText('Sign in to see member options'))
+  expect(signIn).toHaveBeenCalledOnce()
+})
+
+it('retries failed venue searches, pages by cursor, aborts changed criteria and ignores late results', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall, alternate] })
+  let late!: () => void
+  const search = vi.spyOn(client, 'searchResources')
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({ items: [hall], asOf, nextCursor: 'two' })
+    .mockResolvedValueOnce({ items: [alternate], asOf })
+    .mockImplementationOnce(() => new Promise(resolve => { late = () => resolve({ items: [hall], asOf }) }))
+    .mockResolvedValue({ items: [], asOf })
+  const availability = vi.spyOn(client, 'availability')
+  const onSignIn = vi.fn().mockResolvedValue(undefined)
+  render(<Portal client={client} locale="en" onSignIn={onSignIn} />)
+  await searchVenue()
+  expect(await screen.findByRole('alert')).toHaveTextContent(t.loadFailed)
+  expect(screen.queryByText(b.en.noAvailability)).toBeNull()
+  fireEvent.click(screen.getByText(t.retry))
+  expect(await screen.findByText('West wing')).toBeVisible()
+  expect(screen.queryByText(alternate.name)).toBeNull()
+  fireEvent.click(screen.getByText(b.en.nextPage))
+  expect(await screen.findByText(alternate.name)).toBeVisible()
+  expect(search.mock.calls[2][0]).toMatchObject({ cursor: 'two', kind: 'venue', equipment: ['projector'], minCapacity: 20 })
+  fireEvent.click(screen.getByText(b.en.previousPage))
+  await waitFor(() => expect(search).toHaveBeenCalledTimes(4))
+  changeTime(screen.getByLabelText(t.end), '2033-09-20T11:30')
+  expect(search.mock.calls[3][1]?.aborted).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Check availability' }))
+  await act(async () => late())
+  expect(await screen.findByText(b.en.noAvailability)).toBeVisible()
+  expect(screen.queryByText(hall.name)).toBeNull()
+  expect(search.mock.calls[4][0]).toMatchObject({ to: '2033-09-20T03:30:00.000Z' })
+  expect(availability).not.toHaveBeenCalled()
+  expect(screen.getByText(b.en.memberOptions)).toBeVisible()
+})
+
+it('preserves venue criteria, times and purpose after a competing submission and back navigation', async () => {
+  const client = ownerClient()
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall, alternate] })
+  vi.spyOn(client, 'history').mockResolvedValue({ reservations: [] })
+  const search = vi.spyOn(client, 'searchResources')
+    .mockResolvedValueOnce({ items: [hall], asOf }).mockResolvedValue({ items: [alternate], asOf })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  const reserve = vi.spyOn(client, 'reserve').mockRejectedValue(new BookingError(409, 'resource_time_conflict'))
+  render(<Portal client={client} locale="en" />)
+  await searchVenue()
+  await screen.findByText(b.en.venueMatches)
+  fireEvent.click(screen.getByText(hall.name))
+  expect(civilTime(screen.getByLabelText(t.start))).toBe(from)
+  expect(screen.getByText(hall.usageNotes!)).toBeVisible()
+  fireEvent.change(screen.getByLabelText(t.purpose), { target: { value: 'Choir' } })
+  fireEvent.click(screen.getByText(b.en.review))
+  fireEvent.click(await screen.findByText(b.en.bookNow))
+  expect(await screen.findByRole('alert')).toHaveTextContent(b.en.busySlot)
+  fireEvent.click(screen.getByText(b.en.findAnother))
+  await screen.findByText(b.en.venueMatches)
+  fireEvent.click(screen.getByText(alternate.name))
+  expect(search).toHaveBeenCalledTimes(2)
+  expect(search.mock.calls[1][0]).toEqual(search.mock.calls[0][0])
+  expect(screen.getByLabelText(t.purpose)).toHaveValue('Choir')
+  expect(civilTime(screen.getByLabelText(t.end))).toBe(to)
+  expect(reserve).toHaveBeenCalledOnce()
+  expect(reserve.mock.calls[0][1]).toMatchObject({ purpose: 'Choir', startsAt: '2033-09-20T01:00:00.000Z', endsAt: '2033-09-20T02:00:00.000Z' })
+  fireEvent.click(screen.getByRole('button', { name: /←/ }))
+  await waitFor(() => expect(search).toHaveBeenCalledTimes(3))
+  expect(screen.getByLabelText('Projector')).toBeChecked()
+  expect(screen.getByLabelText('People')).toHaveValue(20)
+  expect(location.href).not.toContain('Choir')
+})
+
+it('marks a temporarily unavailable vehicle and blocks direct booking', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [{ ...eligibleVehicles[0], temporaryUnavailable: true }] })
+  const availability = vi.spyOn(client, 'availability')
+  render(<Portal client={client} locale="en" initialResource="sedan" />)
+  expect(await screen.findByText(b.en.vehicleUnavailable)).toBeVisible()
+  expect(screen.queryByText(b.en.review)).toBeNull()
+  expect(availability).not.toHaveBeenCalled()
+})
+
+it('stops offering vehicle times on a temporary suspension discovered during availability', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [eligibleVehicles[0]] })
+  vi.spyOn(client, 'availability').mockRejectedValue(new BookingError(409, 'vehicle_unavailable'))
+  render(<Portal client={client} locale="en" initialResource="sedan" />)
+  expect(await screen.findByText(b.en.vehicleUnavailable)).toBeVisible()
+  expect(screen.getByText(b.en.review)).toBeDisabled()
+})
+
+it('uses newer search details when a venue was absent from an earlier catalog', async () => {
+  const client = new BookingClient({ kind: 'guest' })
+  vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall] })
+  vi.spyOn(client, 'searchResources').mockResolvedValue({ items: [alternate], asOf })
+  vi.spyOn(client, 'availability').mockResolvedValue({ busyIntervals: [] })
+  render(<Portal client={client} locale="en" />)
+  await searchVenue()
+  fireEvent.click(await screen.findByText(alternate.name))
+  expect(screen.getByText(alternate.usageNotes!)).toBeVisible()
+  expect(civilTime(screen.getByLabelText(t.start))).toBe(from)
 })

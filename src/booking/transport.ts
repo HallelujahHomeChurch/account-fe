@@ -9,7 +9,27 @@ import type { BrowserAccountAuthRuntime } from '@hallelujahhomechurch/account-cl
 
 export type Mode = 'manual' | 'automatic'
 export type Times = { startsAt: string; endsAt: string }
+export const equipmentCodes = ['projector', 'microphone', 'display', 'whiteboard', 'audio'] as const
+export type Equipment = typeof equipmentCodes[number]
+export interface SearchParams {
+  kind: 'venue' | 'vehicle'
+  from: string
+  to: string
+  minCapacity?: number
+  equipment?: readonly Equipment[]
+  cursor?: string
+}
+interface SearchPage {
+  items: Resource[]
+  nextCursor?: string
+  asOf: string
+}
 export interface Resource {
+  capacity?: number
+  equipmentCodes?: string[]
+  locationLabel?: string
+  usageNotes?: string
+  temporaryUnavailable?: boolean
   id?: string
   key: string
   name: string
@@ -216,6 +236,23 @@ export class BookingClient {
       throw new BookingError(502, 'invalid_resources')
     return data
   }
+  async searchResources(params: SearchParams, signal?: AbortSignal): Promise<SearchPage> {
+    if (this.identity.kind === 'liff') throw new BookingError(403, 'personal_page_required')
+    const base = this.identity.kind === 'member' ? api + '/me' : publicApi
+    const { kind, from, to, minCapacity, equipment, cursor } = params
+    const query = new URLSearchParams({ kind, from, to })
+    if (minCapacity !== undefined) query.set('minCapacity', String(minCapacity))
+    if (equipment?.length) query.set('equipment', equipment.join(','))
+    if (cursor) query.set('cursor', cursor)
+    const page = await this.request<SearchPage>(base + '/resource-search?' + query, { signal })
+    if (!Array.isArray(page?.items) || !page.items.every((item) =>
+      item && typeof item.key === 'string' && typeof item.name === 'string' && item.kind === kind &&
+      !item.temporaryUnavailable,
+    ) || !Number.isFinite(Date.parse(page.asOf)) ||
+      (page.nextCursor != null && typeof page.nextCursor !== 'string'))
+      throw new BookingError(502, 'invalid_search')
+    return page
+  }
   async resourcePhoto(resource: Resource, photo: { id: string; url: string }, signal: AbortSignal) {
     const expected = this.resourceBase() + '/' + encodeURIComponent(resource.id || '') + '/photos/' + encodeURIComponent(photo.id)
     if (this.identity.kind === 'liff' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(resource.id ?? '') ||
@@ -229,7 +266,7 @@ export class BookingClient {
     to: string,
     signal?: AbortSignal,
   ): Promise<{ busyIntervals: Times[]; maskedEmail?: string }> {
-    type Availability = { busyIntervals: Times[]; maskedEmail?: string }
+    type Availability = { busyIntervals: Times[]; maskedEmail?: string; temporaryUnavailable?: boolean }
     const result =
       this.identity.kind === 'liff'
         ? await this.request<Availability>(this.linePath('availability'), {
@@ -244,6 +281,7 @@ export class BookingClient {
               new URLSearchParams({ from, to }),
             { signal },
           )
+    if (result.temporaryUnavailable) throw new BookingError(409, 'vehicle_unavailable')
     if (
       !Array.isArray(result.busyIntervals) ||
       !result.busyIntervals.every((s) => s && occupiedBounds(s))

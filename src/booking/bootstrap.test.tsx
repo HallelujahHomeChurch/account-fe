@@ -104,3 +104,41 @@ it('drops stale scoped authority on a Booking account change and keeps global au
   await openMenu()
   expect(await screen.findByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', 'https://admin-test.alive.org.tw/')
 })
+
+it('replaces the previous member search on sign-in and ignores its late page', async () => {
+  const auth = (id: string) => ({
+    status: 'authenticated' as const,
+    session: { user: { id, email: id + '@example.test', display_name: id, avatar_url: null },
+      permissions: [], permissionAvailability: { status: 'available' as const } },
+  })
+  let snapshot = auth('first')
+  let update = () => {}
+  runtime.mockReturnValue({
+    getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => { update = listener; return () => {} },
+    getAccessToken: async () => snapshot.session.user.id,
+    start: vi.fn(), dispose: vi.fn(), signOut: vi.fn(),
+  })
+  const room = { id: 'hall', key: 'hall', name: 'Old hall', kind: 'venue', approvalMode: 'manual' }
+  let respond!: (value: Response) => void
+  let signal: AbortSignal | null | undefined
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).startsWith('/api/operations/me/resource-search?')) {
+      signal = init?.signal
+      return new Promise<Response>(resolve => { respond = resolve })
+    }
+    if (url === '/api/operations/me/resources') return Response.json([
+      snapshot.session.user.id === 'first' ? room : { ...room, name: 'New hall' },
+    ])
+    return Response.json({})
+  }))
+  render(<WebsitePortal />)
+  fireEvent.click(await screen.findByText('Find by time'))
+  fireEvent.click(screen.getByText('Check availability'))
+  await waitFor(() => expect(signal).toBeDefined())
+  act(() => { snapshot = auth('second'); update() })
+  expect(await screen.findByText('New hall')).toBeVisible()
+  expect(signal?.aborted).toBe(true)
+  await act(async () => respond(Response.json({ items: [room], asOf: '2033-12-01T00:00:00Z' })))
+  expect(screen.queryByText('Old hall')).toBeNull()
+})

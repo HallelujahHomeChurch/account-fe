@@ -19,8 +19,8 @@ import {
   type Reservation,
   type Resource,
 } from './transport'
-import { describe, type LocalWindow } from './time'
-import { ResourceList } from './ResourceList'
+import { describe } from './time'
+import { ResourceList, type SearchFilters } from './ResourceList'
 
 interface Props {
   client: BookingClient
@@ -77,7 +77,8 @@ export function Portal({
   const [listError, setListError] = useState('')
   const [needsLegal, setNeedsLegal] = useState(false)
   const [revision, refresh] = useState(0)
-  const [selectedWindow, setSelectedWindow] = useState<LocalWindow>()
+  const [selectedWindow, setSelectedWindow] = useState<SearchFilters>()
+  const [draftPurpose, setDraftPurpose] = useState('')
   const [receipt, setReceipt] = useState('')
   const [proof, setProof] = useState<Proof | null>(null)
   const [guestEmail, setGuestEmail] = useState('')
@@ -102,6 +103,10 @@ export function Portal({
   const guest = client.identity.kind === 'guest'
   const email = client.identity.kind === 'member' ? client.identity.verifiedEmail : undefined
   const isLine = client.identity.kind === 'liff'
+  const signIn = onSignIn && (() => {
+    setLoginFailed(false)
+    void onSignIn().catch(() => setLoginFailed(true))
+  })
   const renewed = useCallback(() => refresh((x) => x + 1), [])
   useEffect(() => {
     document.documentElement.lang = locale
@@ -182,11 +187,12 @@ export function Portal({
       })
     return () => ctl.abort()
   }, [page, guest, proof, client, cursor, revision, foreground, t, text])
-  const navigate = (p: typeof page, key = '', windowSelection?: LocalWindow) => {
+  const navigate = (p: typeof page, key = '', windowSelection?: SearchFilters) => {
     if (p === 'history' && page === 'history') recheck((value) => value + 1)
     setRows(null)
     setReturning(undefined)
     setSelectedWindow(windowSelection)
+    if (!windowSelection) setDraftPurpose('')
     change(undefined)
     cancel(null)
     setHistoryFilter('all')
@@ -218,7 +224,10 @@ export function Portal({
         change(undefined)
         cancel(null)
         setReceipt('')
-        setSelectedWindow(undefined)
+        if (location.pathname !== '/') {
+          setSelectedWindow(undefined)
+          setDraftPurpose('')
+        }
         select(key || '')
         setPage(location.pathname === '/reservations' ? 'history' : key ? 'detail' : 'resources')
       }
@@ -321,17 +330,11 @@ export function Portal({
           active={page === 'history' ? 'history' : 'resources'}
           navigate={navigate}
           account={account}
-          onSignIn={
-            onSignIn &&
-            (() => {
-              setLoginFailed(false)
-              void onSignIn().catch(() => setLoginFailed(true))
-            })
-          }
+          onSignIn={signIn}
         />
       )}
       <main className={page === 'history' ? 'book-main book-main--history' : 'book-main'}>
-        {(page !== 'detail' || !res) && (
+        {(page !== 'detail' || !res || res.temporaryUnavailable) && (
           <h1>
             {page === 'resources'
               ? text.chooseResource
@@ -391,19 +394,44 @@ export function Portal({
               <ResourceList
                 client={client}
                 resources={data.resources}
+                signIn={signIn}
+                previous={selectedWindow}
                 t={t}
                 text={text}
-                open={(r, selected) => navigate('detail', r.key, selected)}
+                open={(resource, filters) => {
+                  // A search projection can be newer than the initial catalog.
+                  if (filters && !isLine) setData((catalog) => {
+                    if (!catalog) return null
+                    const resources = catalog.resources.some((item) => item.key === resource.key)
+                      ? catalog.resources.map((item) => item.key === resource.key ? resource : item)
+                      : [...catalog.resources, resource]
+                    return { ...catalog, resources }
+                  })
+                  navigate('detail', resource.key, filters)
+                }}
               />
             )
           ))}
-        {page === 'detail' && res && (
+        {page === 'detail' && res?.temporaryUnavailable && (
+          <>
+            <p role="status">{res.kind === 'vehicle' ? t.vehicleUnavailable : t.unavailable}</p>
+            <button className="book-btn secondary" onClick={() => navigate('resources', '', selectedWindow)}>
+              {t.findAnother}
+            </button>
+          </>
+        )}
+        {page === 'detail' && res && !res.temporaryUnavailable && (
           <ReservationForm
             key={res.key + ':' + (changing?.id || '') + ':' + (email || '')}
             client={client}
             resource={res}
             changing={changing}
             selectedWindow={selectedWindow}
+            initialPurpose={draftPurpose}
+            rememberPurpose={selectedWindow && !isLine ? setDraftPurpose : undefined}
+            findAnother={selectedWindow && !isLine
+              ? (times) => navigate('resources', '', { ...selectedWindow, ...times })
+              : undefined}
             manageProof={proof?.proof}
             setManageProof={setProof}
             locale={locale}
@@ -412,7 +440,7 @@ export function Portal({
             maskedEmail={data?.maskedEmail || (email ? mask(email) : guestEmail || undefined)}
             refreshed={renewed}
             success={success}
-            close={() => navigate(changing ? 'history' : 'resources')}
+            close={() => navigate(changing ? 'history' : 'resources', '', selectedWindow)}
           />
         )}
         {page === 'detail' && data && !res && <p role="status">{text.noLongerEligible}</p>}

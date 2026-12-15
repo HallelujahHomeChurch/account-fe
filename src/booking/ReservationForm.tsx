@@ -1,5 +1,6 @@
 import { BookingTimeField } from './BookingTimeField'
 import { ResourceGallery } from './ResourcePhotos'
+import { ResourceFacilities } from './ResourceFacilities'
 import { PurposeField } from './PurposeField'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Messages } from '../i18n/messages'
@@ -35,6 +36,9 @@ interface Props {
   text: Messages['resources']
   maskedEmail?: string
   selectedWindow?: LocalWindow
+  initialPurpose?: string
+  rememberPurpose?: (value: string) => void
+  findAnother?: (times: LocalWindow) => void
   changing?: Reservation
   manageProof?: string
   setManageProof: (proof: Proof | null) => void
@@ -51,6 +55,9 @@ export function ReservationForm({
   maskedEmail,
   changing,
   selectedWindow,
+  initialPurpose,
+  rememberPurpose,
+  findAnother,
   manageProof,
   setManageProof,
   refreshed,
@@ -81,12 +88,13 @@ export function ReservationForm({
       }
     }
   }, [focusRequest])
-  const [purpose, setPurpose] = useState('')
+  const [purpose, setPurpose] = useState(initialPurpose || '')
   const [review, setReview] = useState<{ draft: Draft; key: string } | null>(null)
   const [proof, setProof] = useState<Proof | null>(null)
   const [recipient, setRecipient] = useState(maskedEmail || '')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [unavailable, setUnavailable] = useState(false)
   const [legal, setLegal] = useState(false)
   const [checkAddress, setCheckAddress] = useState(false)
   const availability = useMonthAvailability(
@@ -126,6 +134,12 @@ export function ReservationForm({
       setRecipient('')
       setCheckAddress(true)
     }
+    if (matchesError(cause, 409, 'vehicle_unavailable')) {
+      forgetReview()
+      setUnavailable(true)
+      refreshAvailability((revision) => revision + 1)
+      return
+    }
     if (matchesError(cause, 428, 'policy_acceptance_required')) setLegal(true)
     if (cause instanceof BookingError && [403, 404, 409, 412, 422].includes(cause.status)) {
       forgetReview()
@@ -145,7 +159,8 @@ export function ReservationForm({
     )
   }
   const knownOverlap = cachedOverlap(start, end)
-  const blocked = !!knownOverlap || (!changing && slotError === 'busySlot')
+  const suspended = !!availability.current?.suspended || unavailable
+  const blocked = suspended || !!knownOverlap || (!changing && slotError === 'busySlot')
   // Compare the Taipei civil minutes displayed by the booking controls.
   const originalWindow = changing && start === initial.start && end === initial.end
   const trimmedPurpose = purpose.trim()
@@ -369,6 +384,10 @@ export function ReservationForm({
         <h1>{review ? t.review : resource.name}</h1>
         {!review && resource.approvalMode === 'manual' && <span>{t.reviewRequired}</span>}
       </div>
+      <div className="book-facilities">
+        <ResourceFacilities resource={resource} t={t} />
+        {resource.usageNotes && <p>{resource.usageNotes}</p>}
+      </div>
       {changing && <p className="book-muted-note">
         {describe(changing.startsAt, changing.endsAt, locale)} · {t.timezone} · <span>{t.keep}</span>
       </p>}
@@ -441,7 +460,10 @@ export function ReservationForm({
                   className="book-input"
                   {...fieldProps('purpose')}
                   value={purpose}
-                  update={setPurpose}
+                  update={(value) => {
+                    setPurpose(value)
+                    rememberPurpose?.(value)
+                  }}
                 />
               </div>
             )}
@@ -452,6 +474,23 @@ export function ReservationForm({
             )}
             {errorHint('purpose')}
             {feedback}
+            {suspended && (
+              <div role="alert">
+                {t.vehicleUnavailable}
+                {unavailable && (
+                  <button className="book-btn secondary" type="button" onClick={() => {
+                    setUnavailable(false)
+                    availability.retry()
+                  }}>{text.retry}</button>
+                )}
+              </div>
+            )}
+            {findAnother && (blocked || slotError) && (
+              <button type="button" className="book-btn secondary"
+                onClick={() => findAnother({ start, end })}>
+                {t.findAnother}
+              </button>
+            )}
             <button className="book-btn primary" disabled={pending || checkingSelection || !!rangeAnchor || blocked || !resource.approvalMode}>
               {t.review}
             </button>
