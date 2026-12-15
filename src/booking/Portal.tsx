@@ -103,6 +103,8 @@ export function Portal({
   const [historyFilter, setHistoryFilter] = useState<'all' | 'active' | 'past'>('all')
   const [names, setNames] = useState<Record<string, string>>({})
   const [historyError, setHistoryError] = useState('')
+  const [historyAccessDenied, setHistoryAccessDenied] = useState(false)
+  const reopenLine = !!unknownKey && historyAccessDenied
   const historyLocked = checkingHistory || !!historyError
   const [actionError, setActionError] = useState('')
   const [historyCursors, setHistoryCursors] = useState<string[]>([])
@@ -159,7 +161,7 @@ export function Portal({
     cancel(null)
   }, [client, historyClient])
   useEffect(() => {
-    if (page !== 'history' || (guest && !proof)) return
+    if (page !== 'history' || reopenLine || (guest && !proof)) return
     const check = () => {
       if (!document.hidden) recheck((value) => value + 1)
     }
@@ -169,9 +171,9 @@ export function Portal({
       window.removeEventListener('focus', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [page, guest, proof])
+  }, [page, guest, proof, reopenLine])
   useEffect(() => {
-    if (page !== 'history' || (guest && !proof)) return
+    if (page !== 'history' || reopenLine || (guest && !proof)) return
     const ctl = new AbortController()
     setHistoryError('')
     setCheckingHistory(true)
@@ -210,11 +212,12 @@ export function Portal({
             if (guest && ([401, 403].includes(err.status) ||
               matchesError(err, 428, 'booking_email_verification_required'))) setProof(null)
           }
+          setHistoryAccessDenied(err instanceof BookingError && [401, 403].includes(err.status))
           setHistoryError(bookingFeedback(err, t, text, text.loadFailed))
         }
       })
     return () => ctl.abort()
-  }, [page, guest, proof, client, cursor, revision, foreground, t, text])
+  }, [page, guest, proof, client, cursor, revision, foreground, t, text, reopenLine])
   const navigate = (p: typeof page, key = '', windowSelection?: SearchFilters) => {
     if (p === 'history' && page === 'history') recheck((value) => value + 1)
     setRows(null)
@@ -266,6 +269,7 @@ export function Portal({
   function showUnknownResult(key: string) {
     navigate('unknown')
     setUnknownKey(key)
+    setHistoryAccessDenied(false)
     setCheckingHistory(false)
     setNames({})
     setData(null)
@@ -369,11 +373,15 @@ export function Portal({
     return (
       <main className="book-main book-main--history">
         <h1>{text.reservationHistory}</h1>
-        <p role="alert">{t.resultUnknown}</p>
-        {historyError && <p>{historyError}</p>}
-        <button className="book-btn primary" disabled={checkingHistory} onClick={() => navigate('history')}>
-          {t.checkRequests}
-        </button>
+        <p role="alert">{reopenLine ? t.reopenRequests : t.resultUnknown}</p>
+        {!reopenLine && (
+          <>
+            {historyError && <p>{historyError}</p>}
+            <button className="book-btn primary" disabled={checkingHistory} onClick={() => navigate('history')}>
+              {t.checkRequests}
+            </button>
+          </>
+        )}
       </main>
     )
   }

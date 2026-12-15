@@ -1660,3 +1660,38 @@ it('retains the same LINE request key on an ordinary service error and preserves
   expect(screen.queryByText('Check my requests')).toBeNull()
   expect(reserve.mock.calls[1][2]).toBe(reserve.mock.calls[0][2])
 })
+
+it.each([
+  ['zh-Hant', 403, '原群組', '勿重複送件'],
+  ['zh-Hans', 401, '原群组', '请勿重复提交'],
+  ['en', 401, 'original LINE group', 'Do not submit again'],
+  ['ja', 403, '元のLINEグループ', '再送信しないでください'],
+  ['ko', 403, '원래 LINE 그룹', '다시 제출하지 마세요'],
+] as const)('guides %s users back to their LINE group when status returns %s after an unknown write',
+  async (locale, status, group, warning) => {
+    const client = new BookingClient({ kind: 'liff', profile: 'venue', context: 'issued', token: () => 'fixture' })
+    const labels = b[locale]
+    const text = messages[locale].resources
+    const resources = vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall] })
+    const history = vi.spyOn(client, 'history').mockResolvedValueOnce({ reservations: [{
+      ...ownerRow, resourceKey: hall.key, resourceName: 'Previous booking',
+    }] }).mockRejectedValue(new BookingError(status, 'forbidden'))
+    const cancel = vi.spyOn(client, 'change').mockRejectedValue(new BookingError(503, 'booking_result_unknown'))
+    render(<Portal client={client} locale={locale} initialHistory />)
+    fireEvent.click(await screen.findByText(text.cancel))
+    fireEvent.click(screen.getByText(labels.confirm + ' · ' + text.cancel))
+    fireEvent.click(await screen.findByText(labels.checkRequests))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(group))
+    expect(screen.getByRole('alert')).toHaveTextContent(warning)
+    expect(screen.getByRole('alert')).toHaveTextContent('@預約助手 我的預約')
+    expect(screen.queryByText(text.noLongerEligible)).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText('Previous booking')).toBeNull()
+    fireEvent.focus(window)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(history).toHaveBeenCalledTimes(2)
+    expect(resources).toHaveBeenCalledOnce()
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(cancel.mock.calls[0][1]).toBeTruthy()
+  },
+)
