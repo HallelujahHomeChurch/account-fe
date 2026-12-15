@@ -76,21 +76,22 @@ export function LinePortal({
         VITE_BOOKING_TEST_VENUE_LIFF_ID: import.meta.env
           .VITE_BOOKING_TEST_VENUE_LIFF_ID,
       })
-      if (!id) throw Error('invalid_liff_id')
+      if (!id || profile === 'invalid') throw Error('invalid_liff_id')
+      // A bare endpoint has no booking link. Let LIFF resolve its own initial
+      // redirect before inspecting the final context or requesting login.
+      if (!location.search) throw Error('invalid_liff_context')
       const liff = await loadSDK()
       await liff.init({ liffId: id })
       if (!alive) return
+      const contexts = new URL(location.href).searchParams.getAll('context')
+      const context = contexts[0] || ''
+      if (contexts.length !== 1 || !/^[A-Za-z0-9._~-]{16,512}$/.test(context))
+        throw Error('invalid_liff_context')
       if (!liff.isLoggedIn()) {
         liff.login({ redirectUri: location.href })
         return
       }
-      const context = new URL(location.href).searchParams.get('context') || ''
-      if (
-        !/^[A-Za-z0-9._~-]{16,512}$/.test(context) ||
-        profile === 'invalid' ||
-        !liff.getIDToken()
-      )
-        throw Error('invalid_liff_context')
+      if (!liff.getIDToken()) throw Error('invalid_liff_context')
       setClient(
         new BookingClient({
           kind: 'liff',
