@@ -17,9 +17,10 @@ import {
   BookingError,
   type Proof,
   type Reservation,
+  type VehicleWindow,
   type Resource,
 } from './transport'
-import { describe, type LocalWindow } from './time'
+import { describe, initialWindow, type LocalWindow } from './time'
 import { ResourceList, type SearchFilters } from './ResourceList'
 
 interface Props {
@@ -100,6 +101,8 @@ export function Portal({
   const [historyClient, setHistoryClient] = useState<BookingClient>()
   const [loadedRows, setRows] = useState<Reservation[] | null>(null)
   const rows = sameHistoryOwner(historyClient, client) ? loadedRows : null
+  const [hint, setHint] = useState<VehicleWindow>()
+  const [proposed, setProposed] = useState<LocalWindow>()
   const [checkingHistory, setCheckingHistory] = useState(false)
   const [returning, setReturning] = useState<string>()
   const [foreground, recheck] = useState(0)
@@ -217,6 +220,11 @@ export function Portal({
         if (!ctl.signal.aborted) {
           setCheckingHistory(false)
           setHistoryClient(client)
+          const window = r.vehicleWindow
+          setHint(client.identity.kind === 'liff' && client.identity.profile === 'vehicle' &&
+            window && ['reschedule', 'overlap'].includes(window.kind) &&
+            Date.parse(window.endsAt) > Date.parse(window.startsAt)
+            ? window : undefined)
           const loaded = r.reservations || []
           setRows(loaded.toSorted((a, b) =>
             Number(b.handoffState === 'return_unconfirmed') - Number(a.handoffState === 'return_unconfirmed'),
@@ -252,6 +260,7 @@ export function Portal({
     return () => ctl.abort()
   }, [page, guest, proof, client, cursor, revision, foreground, t, text, reopenLine, waitingForAccess])
   const navigate = (p: typeof page, key = '', windowSelection?: SearchFilters) => {
+    setProposed(undefined)
     openCalendar.current = false
     if (p === 'history' && page === 'history') recheck((value) => value + 1)
     setRows(null)
@@ -561,7 +570,7 @@ export function Portal({
             client={client}
             resource={res}
             changing={changing}
-            selectedWindow={selectedWindow}
+            selectedWindow={changing ? proposed : selectedWindow}
             initialPurpose={draftPurpose || (!changing && client.identity.kind === 'liff' &&
               client.identity.profile === 'vehicle' ? '教會用車' : '')}
             rememberPurpose={searchKind ? setDraftPurpose : undefined}
@@ -633,6 +642,11 @@ export function Portal({
                     </button>
                   ))}
                 </div>
+                {hint?.kind === 'reschedule' && !historyLocked && (
+                  <p className="book-muted-note">
+                    {t.lineProposal} {describe(hint.startsAt, hint.endsAt, locale)} · {t.timezone}
+                  </p>
+                )}
                 <div className="book-history-list">
                   {!visibleRows?.length && <p>{t.noMatches}</p>}
                   {visibleRows?.map((r) => {
@@ -660,6 +674,10 @@ export function Portal({
                             <p>
                               {describe(r.startsAt, r.endsAt, locale)} · {t.timezone}
                             </p>
+                            {hint?.kind === 'overlap' && !historyLocked && activeReservation(r) &&
+                              Date.parse(r.startsAt) < Date.parse(hint.endsAt) &&
+                              Date.parse(r.endsAt) > Date.parse(hint.startsAt) &&
+                              <strong>{t.lineOverlap}</strong>}
                             {r.handoffState === 'return_unconfirmed' && <strong>{t.returnUnconfirmed}</strong>}
                             {r.handoffState === 'returned' && !r.vehicleReturn && <strong>{t.returned}</strong>}
                             {r.handoffState === 'issue' && !r.vehicleReturn && <strong>{t.issueReported}</strong>}
@@ -721,6 +739,7 @@ export function Portal({
                                       className="book-btn secondary"
                                       onClick={() => {
                                         navigate('detail', target.key)
+                                        if (hint?.kind === 'reschedule') setProposed(initialWindow(hint))
                                         change(r)
                                       }}
                                     >

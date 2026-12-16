@@ -169,7 +169,8 @@ export function ReservationForm({
     if (offerAlternatives && start && end) rememberConflict({ start, end })
   }, [offerAlternatives, start, end, rememberConflict])
   // Compare the Taipei civil minutes displayed by the booking controls.
-  const originalWindow = changing && start === initial.start && end === initial.end
+  const original = changing && initialWindow(changing)
+  const originalWindow = original && start === original.start && end === original.end
   const trimmedPurpose = purpose.trim()
   const purposeLength = Array.from(trimmedPurpose).length
   const purposeLimit = 600

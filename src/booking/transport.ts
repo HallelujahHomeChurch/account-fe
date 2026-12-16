@@ -61,7 +61,9 @@ export interface Reservation extends Times {
   handoffState?: 'not_due' | 'return_unconfirmed' | 'returned' | 'confirmed_by_staff' | 'issue' | 'resolved'
   canReturn?: boolean
 }
+export type VehicleWindow = Times & { kind: 'reschedule' | 'overlap' }
 interface HistoryPage {
+  vehicleWindow?: VehicleWindow
   reservations: Reservation[]
   nextCursor?: string
   resources?: Pick<Resource, 'key' | 'name'>[]
