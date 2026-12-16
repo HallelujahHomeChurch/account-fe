@@ -204,7 +204,7 @@ it('starts a binding transaction only on request, preserves the LINE page, and c
     token: () => 'line-token',
   })
   vi.spyOn(client, 'resources')
-    .mockRejectedValueOnce(new Error('not bound'))
+    .mockRejectedValueOnce(new BookingError(403, 'booking_link_required'))
     .mockResolvedValue({ resources: [resource] })
   const start = vi
     .spyOn(client, 'bindingUrl')
@@ -270,8 +270,10 @@ it('gets fresh consent when a LINE vehicle changes from automatic to manual duri
   const user = userEvent.setup()
   changeTime(await screen.findByLabelText(t.start), from)
   changeTime(screen.getByLabelText(t.end), to)
-  await user.type(screen.getByLabelText(t.purpose), 'Service')
+  expect(screen.getByLabelText(t.purpose)).toHaveValue('教會用車')
   await user.click(screen.getByRole('button', { name: b.en.review }))
+  expect(await screen.findByText('教會用車')).toBeVisible()
+  expect(reserve).not.toHaveBeenCalled()
   expect(screen.queryByText(b.en.recipient)).not.toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: b.en.bookNow }))
   expect(await screen.findByText(t.policyChanged)).toBeVisible()
@@ -1684,7 +1686,7 @@ it.each([
     fireEvent.click(await screen.findByText(labels.checkRequests))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(group))
     expect(screen.getByRole('alert')).toHaveTextContent(warning)
-    expect(screen.getByRole('alert')).toHaveTextContent(profile === 'vehicle' ? '福音車預約 我的預約' : '場地預約 我的預約')
+    expect(screen.getByRole('alert')).toHaveTextContent(profile === 'vehicle' ? '小哈 我的預約' : '場地預約 我的預約')
     expect(screen.queryByText(text.noLongerEligible)).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByText('Previous booking')).toBeNull()
@@ -1696,3 +1698,34 @@ it.each([
     expect(cancel.mock.calls[0][1]).toBeTruthy()
   },
 )
+
+it('rechecks the same LINE request on returning from external HHC sign-in without creating another link or booking', async () => {
+  const external = vi.fn()
+  const user = userEvent.setup()
+  const client = new BookingClient({
+    kind: 'liff', profile: 'vehicle', context: 'from-group', token: () => 'fixture', openBinding: external,
+  })
+  const resources = vi.spyOn(client, 'resources')
+    .mockRejectedValueOnce(new BookingError(403, 'booking_link_required'))
+    .mockResolvedValue({ resources: [resource] })
+  const target = 'https://account-test.alive.org.tw/line/bind#token=fixture'
+  const bind = vi.spyOn(client, 'bindingUrl').mockResolvedValue(target)
+  const reserve = vi.spyOn(client, 'reserve')
+  render(<Portal client={client} locale="en" />)
+  await user.click(await screen.findByRole('button', { name: b.en.link }))
+  await user.click(await screen.findByRole('link', { name: b.en.link }))
+  expect(external).toHaveBeenCalledWith(target)
+  fireEvent(document, new Event('visibilitychange'))
+  expect(await screen.findByRole('button', { name: /Taipei hall/ })).toBeVisible()
+  expect(resources).toHaveBeenCalledTimes(2)
+  expect(bind).toHaveBeenCalledOnce()
+  expect(reserve).not.toHaveBeenCalled()
+})
+
+it('does not suggest re-linking for an expired helper entry or the wrong group member', async () => {
+  const client = new BookingClient({kind:'liff',profile:'vehicle',context:'invalid',token:()=> 'fixture'})
+  vi.spyOn(client, 'resources').mockRejectedValue(new BookingError(403, 'booking_forbidden'))
+  render(<Portal client={client} locale="en" />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(b.en.lineFailed)
+  expect(screen.queryByRole('button', { name: b.en.link })).toBeNull()
+})

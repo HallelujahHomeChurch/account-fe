@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/locales'
 import { bookingFeedback, matchesError } from './feedback'
@@ -27,6 +27,7 @@ interface Props {
   locale: Locale
   initialResource?: string
   initialHistory?: boolean
+  initialCalendar?: boolean
   account?: BookingAccount
   onSignIn?: () => Promise<void>
 }
@@ -70,6 +71,7 @@ export function Portal({
   locale,
   initialResource,
   initialHistory,
+  initialCalendar,
   onSignIn,
   account,
 }: Props) {
@@ -78,6 +80,7 @@ export function Portal({
   const [page, setPage] = useState<'resources' | 'detail' | 'history' | 'unknown'>(
     initialHistory ? 'history' : initialResource ? 'detail' : 'resources',
   )
+  const openCalendar = useRef(initialCalendar && !initialHistory && !initialResource)
   const [selected, select] = useState(initialResource || '')
   const [data, setData] = useState<{
     resources: Resource[]
@@ -117,10 +120,13 @@ export function Portal({
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [binding, setBinding] = useState(false)
+  const [canBind, setCanBind] = useState(false)
   const [bindingUrl, setBindingUrl] = useState('')
   const guest = client.identity.kind === 'guest'
   const email = client.identity.kind === 'member' ? client.identity.verifiedEmail : undefined
   const isLine = client.identity.kind === 'liff'
+  const waitingForAccess = client.identity.kind === 'liff' && client.identity.profile === 'vehicle' &&
+    !data && !unknownKey && !rows
   const signIn = onSignIn && (() => {
     setLoginFailed(false)
     void onSignIn().catch(() => setLoginFailed(true))
@@ -133,25 +139,52 @@ export function Portal({
   useEffect(() => {
     if (unknownKey) return
     const ctl = new AbortController()
-    setListError('')
+    if (!isLine) setListError('')
     setNeedsLegal(false)
     client
       .resources(ctl.signal)
       .then((r) => {
         if (!ctl.signal.aborted) {
           setData(r)
+          const only = r.resources.length === 1 && r.resources[0]
+          if (openCalendar.current && client.identity.kind === 'liff' &&
+            client.identity.profile === 'vehicle' && only && only.kind === 'vehicle') {
+            select(only.key)
+            setPage('detail')
+          }
+          openCalendar.current = false
+          setListError('')
+          setCanBind(false)
           setBindingUrl('')
         }
       })
       .catch((err) => {
         if (!ctl.signal.aborted) {
           setData(null)
-          setListError(bookingFeedback(err, t, text, text.loadFailed))
+          const unlinked = matchesError(err, 403, 'booking_link_required')
+          const vehicle = client.identity.kind === 'liff' && client.identity.profile === 'vehicle'
+          setCanBind(isLine && (!vehicle || unlinked))
+          if (vehicle && !unlinked) setBindingUrl('')
+          setListError(unlinked ? t.linkRequired :
+            vehicle && err instanceof BookingError && [401, 403].includes(err.status)
+              ? t.lineFailed : bookingFeedback(err, t, text, text.loadFailed))
           setNeedsLegal(matchesError(err, 428, 'policy_acceptance_required'))
         }
       })
     return () => ctl.abort()
-  }, [client, revision, t, text, unknownKey])
+  }, [client, revision, t, text, unknownKey, isLine])
+  useEffect(() => {
+    if (!isLine || !bindingUrl) return
+    const resume = () => {
+      if (!document.hidden) renewed()
+    }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('focus', resume)
+    return () => {
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('focus', resume)
+    }
+  }, [isLine, bindingUrl, renewed])
   useEffect(() => {
     if (!historyClient || sameHistoryOwner(historyClient, client)) return
     setHistoryClient(undefined)
@@ -161,7 +194,7 @@ export function Portal({
     cancel(null)
   }, [client, historyClient])
   useEffect(() => {
-    if (page !== 'history' || reopenLine || (guest && !proof)) return
+    if (page !== 'history' || waitingForAccess || reopenLine || (guest && !proof)) return
     const check = () => {
       if (!document.hidden) recheck((value) => value + 1)
     }
@@ -171,9 +204,9 @@ export function Portal({
       window.removeEventListener('focus', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [page, guest, proof, reopenLine])
+  }, [page, guest, proof, reopenLine, waitingForAccess])
   useEffect(() => {
-    if (page !== 'history' || reopenLine || (guest && !proof)) return
+    if (page !== 'history' || waitingForAccess || reopenLine || (guest && !proof)) return
     const ctl = new AbortController()
     setHistoryError('')
     setCheckingHistory(true)
@@ -217,8 +250,9 @@ export function Portal({
         }
       })
     return () => ctl.abort()
-  }, [page, guest, proof, client, cursor, revision, foreground, t, text, reopenLine])
+  }, [page, guest, proof, client, cursor, revision, foreground, t, text, reopenLine, waitingForAccess])
   const navigate = (p: typeof page, key = '', windowSelection?: SearchFilters) => {
+    openCalendar.current = false
     if (p === 'history' && page === 'history') recheck((value) => value + 1)
     setRows(null)
     setReturning(undefined)
@@ -375,7 +409,7 @@ export function Portal({
         <h1>{text.reservationHistory}</h1>
         <p role="alert">
           {reopenLine && client.identity.kind === 'liff'
-            ? t.reopenRequests.replace('{command}', client.identity.profile === 'vehicle' ? '福音車預約 我的預約' : '場地預約 我的預約')
+            ? t.reopenRequests.replace('{command}', client.identity.profile === 'vehicle' ? '小哈 我的預約' : '場地預約 我的預約')
             : t.resultUnknown}
         </p>
         {!reopenLine && (
@@ -443,7 +477,7 @@ export function Portal({
         {listError && (
           <div role="alert">
             <p>{listError}</p>
-            <button className="book-btn secondary" onClick={renewed}>
+            <button className="book-btn secondary" onClick={() => { setBindingUrl(''); renewed() }}>
               {text.retry}
             </button>
             {needsLegal && legalReviewUrl(location.pathname) && (
@@ -451,15 +485,25 @@ export function Portal({
                 {t.seeLegal}
               </a>
             )}
-            {isLine && bindingUrl && (
+            {isLine && canBind && bindingUrl && (
               <p>
-                <a href={bindingUrl} target="_blank" rel="noopener noreferrer">
+                <a href={bindingUrl} target="_blank" rel="noopener noreferrer"
+                  onClick={(event) => {
+                    if (client.identity.kind !== 'liff' || !client.identity.openBinding) return
+                    try {
+                      client.identity.openBinding(bindingUrl)
+                      event.preventDefault()
+                    } catch {
+                      // Keep the normal link available when the SDK cannot open a browser.
+                    }
+                  }}
+                >
                   {t.link}
                 </a>{' '}
                 · {t.returnAfterBinding}
               </p>
             )}
-            {isLine && !bindingUrl && (
+            {isLine && canBind && !bindingUrl && (
               <button
                 className="book-btn secondary"
                 disabled={binding}
@@ -518,7 +562,8 @@ export function Portal({
             resource={res}
             changing={changing}
             selectedWindow={selectedWindow}
-            initialPurpose={draftPurpose}
+            initialPurpose={draftPurpose || (!changing && client.identity.kind === 'liff' &&
+              client.identity.profile === 'vehicle' ? '教會用車' : '')}
             rememberPurpose={searchKind ? setDraftPurpose : undefined}
             rememberConflict={searchKind ? rememberConflict : undefined}
             manageProof={proof?.proof}
@@ -534,7 +579,7 @@ export function Portal({
           />
         )}
         {page === 'detail' && data && !res && <p role="status">{text.noLongerEligible}</p>}
-        {page === 'history' && (
+        {page === 'history' && !waitingForAccess && (
           <>
             {guest && !proof && (
               <EmailCheck

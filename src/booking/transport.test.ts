@@ -311,3 +311,18 @@ it.each(['requests', 'reschedule', 'cancel'] as const)(
     }
   },
 )
+
+it('accepts the Account binding token with only canonical encoded padding on the matching host', async () => {
+  const base = 'https://account-test.alive.org.tw/line/bind#token='
+  const padded = base + 'A'.repeat(43) + '%3D'
+  const send = vi.fn<typeof fetch>()
+  const client = new BookingClient({ kind: 'liff', profile: 'vehicle', context: 'issued', token: () => 'fixture' }, send)
+  for (const url of [padded, base + 'A'.repeat(43)]) {
+    send.mockResolvedValueOnce(Response.json({ bindingUrl: url }))
+    await expect(client.bindingUrl()).resolves.toBe(url)
+  }
+  for (const url of [padded.replace('account-test', 'account'), padded + '%3D', padded + '&evil=1', base + 'abc%3D', padded.replace('/line/bind', '/login')]) {
+    send.mockResolvedValueOnce(Response.json({ bindingUrl: url }))
+    await expect(client.bindingUrl()).rejects.toMatchObject({status: 502})
+  }
+})
