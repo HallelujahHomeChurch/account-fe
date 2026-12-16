@@ -1729,3 +1729,44 @@ it('does not suggest re-linking for an expired helper entry or the wrong group m
   expect(await screen.findByRole('alert')).toHaveTextContent(b.en.lineFailed)
   expect(screen.queryByRole('button', { name: b.en.link })).toBeNull()
 })
+
+it('shows a private LINE time suggestion but only reschedules the selected booking after confirmation', async () => {
+  const client = new BookingClient({ kind: 'liff', profile: 'vehicle', context: 'issued', token: () => 'fixture' })
+  const row = { id: 'mine', resourceKey: 'van', version: 3, status: 'approved' as const,
+    startsAt: '2033-09-20T01:00:00Z', endsAt: '2033-09-20T03:00:00Z' }
+  const proposal = { startsAt: '2033-09-20T01:30:00Z', endsAt: '2033-09-20T03:30:00Z' }
+  vi.spyOn(client,'resources').mockResolvedValue({resources:[{key:'van',kind:'vehicle',name:'Van',approvalMode:'automatic'}]})
+  vi.spyOn(client,'availability').mockResolvedValue({busyIntervals:[row]})
+  vi.spyOn(client,'history').mockResolvedValue({reservations:[row],vehicleWindow:{kind:'reschedule', ...proposal}})
+  const move = vi.spyOn(client,'change').mockResolvedValue({...row,...proposal,version:4})
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  await user.click(await screen.findByRole('button',{name:b.en.reschedule}))
+  expect(civilTime(screen.getByLabelText(b.en.pickup))).toBe('2033-09-20T09:30')
+  expect(civilTime(screen.getByLabelText(b.en.dropoff))).toBe('2033-09-20T11:30')
+  await user.click(screen.getByRole('button',{name:b.en.review}))
+  expect(move).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole('button',{name:b.en.moveNow}))
+  expect(move).toHaveBeenCalledOnce()
+  expect(move.mock.calls[0][0]).toEqual(row)
+})
+
+it('marks only the matching active LINE booking and does not treat a conflict as a proposed change', async () => {
+  const client = new BookingClient({ kind: 'liff', profile: 'vehicle', context: 'issued', token: () => 'fixture' })
+  const row = { id: 'mine', resourceKey: 'van', version: 3, status: 'approved' as const,
+    startsAt: '2033-09-20T01:00:00Z', endsAt: '2033-09-20T03:00:00Z' }
+  const probe = { startsAt: '2033-09-20T01:30:00Z', endsAt: '2033-09-20T03:30:00Z' }
+  vi.spyOn(client,'resources').mockResolvedValue({resources:[{key:'van',kind:'vehicle',name:'Van',approvalMode:'automatic'}]})
+  vi.spyOn(client,'availability').mockResolvedValue({busyIntervals:[row]})
+  vi.spyOn(client,'history').mockResolvedValue({reservations:[row,
+    {...row,id:'cancelled',status:'cancelled'},
+    {...row,id:'adjacent',startsAt:probe.endsAt,endsAt:'2033-09-20T04:00:00Z'}],
+    vehicleWindow:{kind:'overlap', ...probe}})
+  const move = vi.spyOn(client,'change')
+  const user = userEvent.setup()
+  render(<Portal client={client} locale="en" initialHistory />)
+  expect(await screen.findByText(b.en.lineOverlap)).toBeVisible()
+  await user.click(screen.getAllByRole('button',{name:b.en.reschedule})[0])
+  expect(civilTime(screen.getByLabelText(b.en.pickup))).toBe('2033-09-20T09:00')
+  expect(move).not.toHaveBeenCalled()
+})
