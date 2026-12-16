@@ -373,7 +373,11 @@ export function Portal({
     return (
       <main className="book-main book-main--history">
         <h1>{text.reservationHistory}</h1>
-        <p role="alert">{reopenLine ? t.reopenRequests : t.resultUnknown}</p>
+        <p role="alert">
+          {reopenLine && client.identity.kind === 'liff'
+            ? t.reopenRequests.replace('{command}', client.identity.profile === 'vehicle' ? '福音車預約 我的預約' : '場地預約 我的預約')
+            : t.resultUnknown}
+        </p>
         {!reopenLine && (
           <>
             {historyError && <p>{historyError}</p>}
