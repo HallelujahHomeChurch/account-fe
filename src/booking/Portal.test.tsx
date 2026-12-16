@@ -1662,14 +1662,15 @@ it('retains the same LINE request key on an ordinary service error and preserves
 })
 
 it.each([
-  ['zh-Hant', 403, '原群組', '勿重複送件'],
+  ['zh-Hant', 403, '原群組', '勿重複送件', 'vehicle'],
+  ['zh-Hant', 403, '原群組', '勿重複送件', 'venue'],
   ['zh-Hans', 401, '原群组', '请勿重复提交'],
   ['en', 401, 'original LINE group', 'Do not submit again'],
   ['ja', 403, '元のLINEグループ', '再送信しないでください'],
   ['ko', 403, '원래 LINE 그룹', '다시 제출하지 마세요'],
 ] as const)('guides %s users back to their LINE group when status returns %s after an unknown write',
-  async (locale, status, group, warning) => {
-    const client = new BookingClient({ kind: 'liff', profile: 'venue', context: 'issued', token: () => 'fixture' })
+  async (locale, status, group, warning, profile = 'vehicle') => {
+    const client = new BookingClient({ kind: 'liff', profile, context: 'issued', token: () => 'fixture' })
     const labels = b[locale]
     const text = messages[locale].resources
     const resources = vi.spyOn(client, 'resources').mockResolvedValue({ resources: [hall] })
@@ -1683,7 +1684,7 @@ it.each([
     fireEvent.click(await screen.findByText(labels.checkRequests))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(group))
     expect(screen.getByRole('alert')).toHaveTextContent(warning)
-    expect(screen.getByRole('alert')).toHaveTextContent('小哈 我的預約')
+    expect(screen.getByRole('alert')).toHaveTextContent(profile === 'vehicle' ? '福音車預約 我的預約' : '場地預約 我的預約')
     expect(screen.queryByText(text.noLongerEligible)).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByText('Previous booking')).toBeNull()
