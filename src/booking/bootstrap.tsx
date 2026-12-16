@@ -28,6 +28,8 @@ import { BookingClient, type Identity } from './transport'
 
 interface LiffSDK {
   init(options: { liffId: string }): Promise<void>
+  isInClient?(): boolean
+  openWindow?(options: { url: string; external: boolean }): void
   isLoggedIn(): boolean
   login(options: { redirectUri: string }): void
   getIDToken(): string | null
@@ -85,7 +87,7 @@ export function LinePortal({
       if (!alive) return
       const contexts = new URL(location.href).searchParams.getAll('context')
       const context = contexts[0] || ''
-      if (contexts.length !== 1 || !/^[A-Za-z0-9._~-]{16,512}$/.test(context))
+      if (contexts.length !== 1 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(context))
         throw Error('invalid_liff_context')
       if (!liff.isLoggedIn()) {
         liff.login({ redirectUri: location.href })
@@ -98,6 +100,9 @@ export function LinePortal({
           profile,
           context,
           token: () => liff.getIDToken(),
+          openBinding: liff.isInClient?.() && liff.openWindow
+            ? (url) => liff.openWindow!({ url, external: true })
+            : undefined,
         }),
       )
     }
@@ -109,7 +114,9 @@ export function LinePortal({
     }
   }, [profile])
   return client ? (
-    <Portal client={client} locale={locale} />
+    <Portal client={client} locale={locale}
+      initialCalendar={profile === 'vehicle'}
+      initialHistory={new URL(location.href).searchParams.get('view') === 'history'} />
   ) : (
     <main>
       <h1>{t.name}</h1>

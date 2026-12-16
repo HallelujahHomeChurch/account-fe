@@ -83,6 +83,7 @@ export type Identity =
       kind: 'liff'
       profile: 'vehicle' | 'venue'
       context: string
+      openBinding?: (url: string) => void
       token: () => string | null
     }
 
@@ -473,7 +474,7 @@ export class BookingClient {
       target.username ||
       target.password ||
       target.search ||
-      !/^#token=[A-Za-z0-9._~-]+$/.test(target.hash)
+      !/^#token=(?:[A-Za-z0-9_-]+|[A-Za-z0-9_-]{43}%3D)$/.test(target.hash)
     )
       throw new BookingError(502, 'binding_unavailable')
     return target.href
