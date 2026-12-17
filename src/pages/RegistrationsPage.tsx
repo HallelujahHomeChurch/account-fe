@@ -11,6 +11,11 @@ type Action = { entry: Entry; subject: string } | { entry: Entry; cancel: true }
 type Problem = 'denied' | 'failed' | 'stale' | 'uncertain'
 const pageSize = 5
 
+function isRegistrationUuid(value: unknown): value is string {
+  return typeof value === 'string' && value !== '00000000-0000-0000-0000-000000000000'
+    && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
+}
+
 // Only server-issued aliases identify people. Array order must match the subject order.
 function participantLabels({ subjects, labels }: Entry) {
   if (!Array.isArray(labels) || labels.length !== subjects.length
@@ -73,8 +78,9 @@ export function RegistrationsPage() {
         setPass(undefined)
         if ('subject' in action) {
           const { subject } = action
+          // Before re-registration is enabled, pass issuance must also bind the selected entryId.
           const { code } = await operationsApi.issueMyRegistrationPass(eventId, { eventVersion, subjectId: subject }, signal)
-          if (typeof code !== 'string' || !code || code.length > 64) throw new Error()
+          if (!isRegistrationUuid(code)) throw new Error()
           if (!signal.aborted) setPass({ subject, entry, code })
           return
         }
@@ -82,7 +88,9 @@ export function RegistrationsPage() {
           eventVersion, entryVersion, operationId: crypto.randomUUID(),
         }, signal)
         if (signal.aborted) return
-        if (result.entryId !== entryId || result.state !== 'cancel_pending') throw new Error()
+        if (result.entryId !== entryId || result.state !== 'cancel_pending'
+          || !isRegistrationUuid(result.entryVersion) || result.entryVersion === entryVersion
+          || typeof result.full !== 'boolean' || typeof result.late !== 'boolean') throw new Error()
         setConfirm(undefined)
         setData(undefined)
       }
@@ -91,8 +99,7 @@ export function RegistrationsPage() {
       if (!Array.isArray(result.rows) || !Number.isSafeInteger(result.total) || result.total < result.rows.length || typeof result.intakeEnabled !== 'boolean'
         || result.rows.some(row => !['pending', 'confirmed', 'cancel_pending'].includes(row.state)
           || !Number.isFinite(Date.parse(row.endsAt)) || !Array.isArray(row.subjects) || !row.subjects.length
-          || ![row.eventId, row.entryId].every(id => typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
-          || !row.eventVersion || !row.entryVersion
+          || ![row.eventId, row.entryId, row.eventVersion, row.entryVersion].every(isRegistrationUuid)
           || row.subjects.some(id => typeof id !== 'string' || !id))) throw new Error()
       if (page > 1 && result.rows.length === 0) setPage(1)
       else setData(result)
