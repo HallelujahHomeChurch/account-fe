@@ -86,12 +86,15 @@ function sanitizeText(value: string) {
     .replace(sensitiveValue, '$1=[redacted]')
 }
 
-const memberPrivateFields = new Set(['familyName', 'givenName', 'gender', 'identityDocument', 'mobile', 'responseKey', 'X-HHC-Member-Envelope'])
+const memberPrivateFields = new Set(['familyName', 'givenName', 'gender', 'identityDocument', 'mobile',
+  'passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry',
+  'issuingCountry', 'birthDate', 'address', 'emergencyName', 'emergencyMobile',
+  'emergencyRelationship', 'responseKey', 'X-HHC-Member-Envelope'])
 function memberPrivateContext(event?: Record<string, unknown>) {
   if (typeof location !== 'undefined' && ['/profile/member-details', '/data-requests'].some(path => location.pathname === path || location.pathname.startsWith(path + '/'))) return true
   const request = event?.request
   if (request && typeof request === 'object' && 'url' in request && typeof request.url === 'string') {
-    try { const pathname = new URL(request.url, 'https://account.alive.org.tw').pathname; return ['/api/account/v1/member-details', '/api/account/v1/dsr/downloads/', '/api/account/v1/dsr/transport-key'].some(path => pathname.startsWith(path)) } catch { return true }
+    try { const pathname = new URL(request.url, 'https://account.alive.org.tw').pathname; return ['/api/account/v1/member-details', '/api/account/v1/member-profile/', '/api/account/v1/dsr/downloads/', '/api/account/v1/dsr/transport-key'].some(path => pathname.startsWith(path)) } catch { return true }
   }
   return false
 }

@@ -155,3 +155,15 @@ loopback use only their own `BOOKING_TEST_VEHICLE_LIFF_ID` and
 `BOOKING_TEST_VENUE_LIFF_ID`. An unset ID closes that individual entry. URL context is issued by the matching Bot.
 A LINE entry with invalid context or unavailable provider credentials offers recovery
 through its original group. The public browser app uses its own visitor/Account flow.
+
+### Private member sections
+
+The optional section editor transport uses the existing encrypted bootstrap,
+session, CSRF and response verification. Create a client for one subject,
+purpose, event version and section. Read only displayed fields and use the
+returned ETag for a partial update. Send null only for an explicit clear.
+A lost result blocks writes in that editor. Use reconcile to request the
+original receipt before reloading. An expired or conflicting receipt requires
+a fresh read and a new user decision. Do not persist the client, plaintext,
+response keys or pending operation across sessions. A saved section does
+not confirm registration. No live route or collection is enabled here.
