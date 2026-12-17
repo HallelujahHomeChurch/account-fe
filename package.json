@@ -28,6 +28,7 @@
     "jose": "6.2.1",
     "libphonenumber-js": "^1.13.14",
     "lucide-react": "^1.24.0",
+    "qrcode.react": "4.2.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-easy-crop": "^6.2.2",
