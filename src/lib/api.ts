@@ -545,12 +545,13 @@ export class AccountApi {
     }
   }
 
-  async memberTransportFetch(path: PrivateTransportPath, init: RequestInit) {
+  async memberTransportFetch(path: PrivateTransportPath, init: RequestInit, beforeSend?: () => void) {
     const headers = new Headers(init.headers)
     const token = this.getAccessToken?.()
     if (token) headers.set('Authorization', `Bearer ${token}`)
     if (this.needsCsrf(init.method ?? 'GET')) headers.set('X-CSRF-Token', await this.getCsrfToken())
     const send = () => this.fetcher(`${this.baseUrl}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' })
+    beforeSend?.()
     let response = await send()
     // Bootstrap has no encrypted operation; only it can use the existing refresh
     // coordinator. A write envelope is never replayed by this transport.

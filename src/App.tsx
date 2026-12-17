@@ -213,7 +213,7 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />{memberStatus==='unavailable' && currentMemberAccess?.eligible && memberRetry}</>} path="/profile" />
+              <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route element={memberAllowed ? <MemberDetailsPage key={owner} draft={draft} /> : memberStatus==='unavailable' ? memberRetry : memberStatus==='checking' ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
               <Route element={<LegalReviewPage key={`${auth.profile?.id}:${locale}`} />} path="/legal" />
               <Route element={<SecurityPage key={owner} />} path="/security" />

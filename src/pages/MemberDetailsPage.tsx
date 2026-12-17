@@ -38,6 +38,17 @@ function normalizeID(value: string | null) {
   )
 }
 
+function normalized(editor: Draft) {
+  const { fields, phone } = editor
+  return {
+    ...fields,
+    familyName: fields.familyName?.trim() || null,
+    givenName: fields.givenName?.trim() || null,
+    identityDocument: normalizeID(fields.identityDocument),
+    mobile: normalizeMobile(phone.number, phone.country),
+  }
+}
+
 export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   const [local] = useState(() => new MemberDraft())
   const store = draft ?? local
@@ -55,7 +66,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   const client = useMemo(
     () =>
       supported && owner && auth.api.memberTransportFetch
-        ? new MemberDetailsClient((path, init) => auth.api.memberTransportFetch!(path, init), owner)
+        ? new MemberDetailsClient(auth.api.memberTransportFetch.bind(auth.api), owner)
         : null,
     [owner, auth.api, supported],
   )
@@ -102,6 +113,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
           owner,
           session: client.binding ?? '',
           etag: result.etag,
+          original: result.details ?? empty,
           fields: result.details ?? empty,
           phone: splitMobile(result.details?.mobile ?? null),
         }
@@ -167,9 +179,21 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   function choose(keep: boolean) {
     if (!latest || !editor) return
     const fields = latest.details ?? empty
-    const next = { ...editor, pending: undefined, etag: latest.etag }
-    if (keep) edit(next)
-    else {
+    const next = { ...editor, pending: undefined, original: fields, etag: latest.etag }
+    if (keep) {
+      // Only reapply the fields this editor changed. An unrelated update from
+      // another device must survive the next version-conditional replacement.
+      const local = normalized(editor)
+      const merged = { ...fields }
+      for (const key of Object.keys(empty) as Field[]) {
+        if (local[key] !== editor.original[key]) Object.assign(merged, { [key]: editor.fields[key] })
+      }
+      edit({
+        ...next,
+        fields: merged,
+        phone: local.mobile === editor.original.mobile ? splitMobile(fields.mobile) : editor.phone,
+      })
+    } else {
       store.clear()
       setEditor({ ...next, fields, phone: splitMobile(fields.mobile) })
       setDirty(false)
@@ -197,7 +221,13 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
       setDirty(false)
       setState('ready')
       setNotice(input ? 'saved' : 'deleted')
-      setEditor({ ...editor, etag, fields: input ?? empty, phone: splitMobile(input?.mobile ?? null) })
+      setEditor({
+        ...editor,
+        etag,
+        original: input ?? empty,
+        fields: input ?? empty,
+        phone: splitMobile(input?.mobile ?? null),
+      })
     } catch (caught) {
       if (controller.signal.aborted) return
       if (caught instanceof MemberDetailsError) {
@@ -226,14 +256,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!editor || state !== 'ready') return
-    const { fields, phone } = editor
-    const input = {
-      ...fields,
-      familyName: fields.familyName?.trim() || null,
-      givenName: fields.givenName?.trim() || null,
-      identityDocument: normalizeID(fields.identityDocument),
-      mobile: normalizeMobile(phone.number, phone.country),
-    }
+    const input = normalized(editor)
     if (!isMemberDetails(input)) {
       const first = (Object.keys(empty) as Field[]).find((key) => !isMemberDetails({ ...empty, [key]: input[key] }))
       setInvalid(first)
@@ -269,7 +292,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
         <div>
           <ul>
             {(Object.keys(empty) as Field[])
-              .filter((key) => editor?.fields[key] !== latest.details?.[key])
+              .filter((key) => editor && normalized(editor)[key] !== (latest.details ?? empty)[key])
               .map((key) => (
                 <li key={key}>{t[key]}</li>
               ))}

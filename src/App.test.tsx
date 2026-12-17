@@ -726,3 +726,36 @@ it('temporary failure stays on member route and rechecks access on retry', async
  await waitFor(() => expect(screen.getByTestId('route-path').textContent).toBe('/profile'))
  expect(operations.getMyAccess).toHaveBeenCalledTimes(2)
 })
+
+it('lets profile retry an unavailable membership check without granting access', async()=>{
+ const account:AuthApi={...signedInApi,getAuthCapabilities:async()=>({providers:[],registrationEnabled:false,memberDetailsEnabled:true}),memberTransportFetch:vi.fn().mockResolvedValue(new Response(null,{status:200}))}
+ const operations={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({responsibilities:[],memberDetailsEligible:true})}
+ render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+ const retry=await screen.findByRole('button',{name:'Reload'})
+ expect(screen.queryByRole('button',{name:'Member details'})).toBeNull()
+ await userEvent.click(retry)
+ expect(await screen.findByRole('button',{name:'Member details'})).toBeEnabled()
+})
+
+it('retries a failed capability dependency on the member route',async()=>{
+ const getAuthCapabilities=vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({providers:[],registrationEnabled:false,memberDetailsEnabled:true})
+ const memberTransportFetch=vi.fn().mockResolvedValue(new Response(null,{status:403}))
+ const account:AuthApi={...signedInApi,getAuthCapabilities,memberTransportFetch}
+ const operations={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockResolvedValue({responsibilities:[],memberDetailsEligible:true})}
+ render(<MemoryRouter initialEntries={['/profile/member-details']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await waitFor(()=>expect(screen.getByTestId('route-path').textContent).toBe('/profile'))
+ expect(getAuthCapabilities.mock.calls.length).toBeGreaterThan(1)
+ expect(memberTransportFetch).toHaveBeenCalled()
+})
+
+it('offers retry if initial capability lookup never returns',async()=>{
+ vi.useFakeTimers()
+ try{
+  const account:AuthApi={...signedInApi,getAuthCapabilities:()=>new Promise(()=>{})}
+  const operations={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockResolvedValue({responsibilities:[],memberDetailsEligible:true})}
+  render(<MemoryRouter initialEntries={['/profile/member-details']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+  await act(async()=>{await vi.advanceTimersByTimeAsync(31000)})
+  expect(screen.getByRole('button',{name:'Reload'})).toBeEnabled()
+ }finally{vi.useRealTimers()}
+})

@@ -1,3 +1,4 @@
+import { memberDeadline } from '../lib/member-deadline'
 import { useEffect, useState, useEffectEvent } from 'react'
 import { useAuth } from './auth-context'
 import { useAuthCapabilitiesState } from './use-auth-capabilities'
@@ -7,7 +8,7 @@ type Status = 'checking' | 'allowed' | 'denied' | 'unavailable' | 'signedOut'
 type Access = { owner: string; eligible: boolean; scopedAdmin: boolean; failed?: boolean }
 export function useMemberAccess(owner: string | undefined, enabled: boolean, memberRoute: boolean) {
   const { api, operationsApi } = useAuth()
-  const { capabilities, error, retry: reload } = useAuthCapabilitiesState(enabled)
+  const { capabilities, error, retry: reload } = useAuthCapabilitiesState(enabled, true)
   const [attempt, setAttempt] = useState(0)
   const [access, setAccess] = useState<Access | null>(null)
   const [key, setKey] = useState<{ access: Access; status: Status } | null>(null)
@@ -27,8 +28,7 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
     const check = () => {
       const controller = new AbortController()
       request = controller
-      void operationsApi
-        .getMyAccess(controller.signal)
+      void memberDeadline(controller.signal, (signal) => operationsApi.getMyAccess(signal))
         .then((snapshot) => {
           if (!controller.signal.aborted)
             setAccess({
@@ -67,11 +67,13 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
     const authorize = async () => {
       let status: Status = 'unavailable'
       try {
-        const response = await api.memberTransportFetch?.('/member-details/transport-key', {
-          method: 'GET',
-          signal: controller.signal,
-          cache: 'no-store',
-        })
+        const response = await memberDeadline(controller.signal, async (signal) =>
+          api.memberTransportFetch?.('/member-details/transport-key', {
+            method: 'GET',
+            signal,
+            cache: 'no-store',
+          }),
+        )
         if (response?.ok) status = 'allowed'
         else if (response?.status === 403) status = 'denied'
         else if (response?.status === 401) status = 'signedOut'
@@ -84,7 +86,7 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
     return () => controller.abort()
   }, [api, current, rollout])
 
-  function resolveStatus():Status {
+  function resolveStatus(): Status {
     if (!owner) return 'signedOut'
     if (error) return 'unavailable'
     if (!capabilities) return 'checking'

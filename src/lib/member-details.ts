@@ -1,3 +1,4 @@
+import { memberDeadline } from './member-deadline'
 import { CompactEncrypt, compactDecrypt, importJWK, base64url, type JWK } from 'jose'
 
 const path = '/api/account/v1/member-details'
@@ -7,7 +8,7 @@ const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 export type MemberDetails = { familyName: string | null; givenName: string | null; gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null; identityDocument: string | null; mobile: string | null }
 export type PrivateTransportPath = '/member-details' | '/member-details/transport-key'
-export type MemberTransportFetch = (path: PrivateTransportPath, init: RequestInit) => Promise<Response>
+export type MemberTransportFetch = (path: PrivateTransportPath, init: RequestInit, beforeSend?: () => void) => Promise<Response>
 export class MemberDetailsError extends Error {
   readonly code: string
   readonly status: number
@@ -100,6 +101,15 @@ export class MemberDetailsClient {
     if (!exact(result.payload, ['deleted']) || result.payload.deleted !== true || result.etag !== null) throw new MemberDetailsError('invalid_response', 0, true)
   }
   private async request(method: 'GET' | 'PUT' | 'DELETE', payload: MemberDetails | null, etag: string | null, signal: AbortSignal) {
+    let sent = false
+    const dispatch = () => {
+      if (method !== 'GET') this.onDispatch?.()
+      sent = true
+    }
+    return memberDeadline(signal, scoped => this.exchange(method,payload,etag,scoped,dispatch),
+      () => new MemberDetailsError('timeout', 0, sent && method !== 'GET'))
+  }
+  private async exchange(method: 'GET' | 'PUT' | 'DELETE', payload: MemberDetails | null, etag: string | null, signal: AbortSignal, dispatch: () => void) {
     const requestPath = path
     let sent = false
     const responseKey = crypto.getRandomValues(new Uint8Array(32))
@@ -122,11 +132,15 @@ export class MemberDetailsClient {
       if (method === 'PUT') headers['Content-Type'] = 'application/jose'
       else headers['X-HHC-Member-Envelope'] = wire
       if (method !== 'GET') headers[etag === null ? 'If-None-Match' : 'If-Match'] = etag ?? '*'
-      signal.throwIfAborted()
-      clock.check(request.expiresAt)
-      if(method!=='GET')this.onDispatch?.()
-      sent = true
-      const response = await this.send('/member-details', { method, headers, body: method === 'PUT' ? wire : undefined, signal, cache: 'no-store' })
+      // CSRF preparation can itself fail or outlive the envelope. Mark a
+      // write uncertain only once the transport is about to call fetch.
+      const beforeSend = () => {
+        signal.throwIfAborted()
+        clock.check(request.expiresAt)
+        dispatch()
+        sent = true
+      }
+      const response = await this.send('/member-details', { method, headers, body: method === 'PUT' ? wire : undefined, signal, cache: 'no-store' }, beforeSend)
       signal.throwIfAborted()
       const body = await readBody(response, 16384)
       if (response.headers.get('content-type')?.split(';')[0] !== 'application/jose') {

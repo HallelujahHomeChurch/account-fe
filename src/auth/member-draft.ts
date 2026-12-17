@@ -5,6 +5,7 @@ export type Draft = {
   owner: string
   session: string
   etag: string | null
+  original: MemberDetails
   fields: MemberDetails
   phone: ReturnType<typeof splitMobile>
   pending?: { value: MemberDetails | null; uncertain: boolean }
