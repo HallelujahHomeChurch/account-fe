@@ -21,12 +21,13 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals())
 afterEach(() => vi.useRealTimers())
 
-function fixture(scenario = '') {
+function fixture(scenario = '', serverOffset?: number) {
   let currentSession = sessionId
   const calls: RequestInit[] = []
   const requests: Record<string, unknown>[] = []
-  const send: MemberTransportFetch = async (path, init) => {
-    if (path.endsWith('/transport-key')) return Response.json({ version: 1, subject: scenario === 'bootstrap-owner' ? 'different' : subject, sessionId: currentSession, keyId: 'transport-v1', expiresAt: Math.floor(Date.now() / 1000) + 120, publicJwk: { kty: publicJwk.kty, n: publicJwk.n, e: publicJwk.e, alg: 'RSA-OAEP-256', kid: 'transport-v1', use: 'enc' } })
+  const send: MemberTransportFetch = async (path, init, beforeSend) => {
+    beforeSend?.()
+    if (path.endsWith('/transport-key')) return Response.json({ version: 1, subject: scenario === 'bootstrap-owner' ? 'different' : subject, sessionId: currentSession, keyId: 'transport-v1', expiresAt: Math.floor(Date.now() / 1000) + (serverOffset ?? 0) + 120, publicJwk: { kty: publicJwk.kty, n: publicJwk.n, e: publicJwk.e, alg: 'RSA-OAEP-256', kid: 'transport-v1', use: 'enc' } }, { headers: serverOffset === undefined ? {} : { 'X-HHC-Member-Server-Time': String(Math.floor(Date.now()/1000) + serverOffset) } })
     calls.push(init)
     const wire = init.body ?? new Headers(init.headers).get('X-HHC-Member-Envelope')
     expect(typeof wire).toBe('string')
@@ -53,7 +54,7 @@ function fixture(scenario = '') {
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
     return new Response(sealed, { status: 200, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' ? {} : { ETag: etag }) } })
   }
-  return { client: new MemberDetailsClient(send, subject), calls, requests, setSession: (next: string) => { currentSession = next } }
+  return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
 
 describe('member transport', () => {
@@ -121,4 +122,73 @@ it('does not re-pin an editor after an invalid GET in a replacement session', as
  await expect(client.load(signal)).rejects.toMatchObject({ code: 'invalid_response' })
  await expect(client.save(details, etag, signal)).rejects.toMatchObject({ code: 'session_changed', status: 401 })
  expect(calls).toHaveLength(2)
+})
+
+it.each([-30, -3, -1, 1, 3, 30])('uses server clock across request and response with offset %s', async offset => {
+ vi.useFakeTimers()
+ const { client, requests } = fixture('', offset)
+ const signal = new AbortController().signal
+ await client.load(signal)
+ await client.save(details, etag, signal)
+ for (const request of requests) {
+  expect(request.issuedAt).toBe(Math.floor(Date.now()/1000) + offset)
+  expect(String(request.operationId).split('.')[0]).toBe(String(request.issuedAt))
+ }
+})
+
+it.each(['1, 1','00','-1','1.5','not-time'])('rejects malformed bootstrap clock %s', async header => {
+ const {readMemberClock} = await import('./member-details')
+ expect(()=>readMemberClock(new Response(null,{headers:{'X-HHC-Member-Server-Time':header}}),0,10)).toThrow()
+})
+it('charges the full round trip and refuses the last second', async () => {
+ const {readMemberClock} = await import('./member-details')
+ const clock = readMemberClock(new Response(null,{headers:{'X-HHC-Member-Server-Time':'1700000000'}}),0,1100)
+ expect(()=>clock.check(1700000002)).toThrow()
+})
+
+it.each(['failed','expired','aborted'])('does not dispatch a write after %s CSRF preparation',async scenario=>{
+ const {AccountApi}=await import('./api')
+ vi.useFakeTimers({toFake:['Date']})
+ const {send,calls}=fixture('',3)
+ const controller=new AbortController()
+ const api=new AccountApi({baseUrl:'/api/account/v1',fetcher:async (url,init)=>{
+  if(String(url).endsWith('/csrf-token')){
+   if(scenario==='failed')return Response.json({},{status:503})
+   if(scenario==='expired')vi.setSystemTime(Date.now()+120000)
+   else controller.abort()
+   return Response.json({csrf_token:crypto.randomUUID()})
+  }
+  return send(String(url).endsWith('/transport-key')?'/member-details/transport-key':'/member-details',init!)
+ }})
+ const client=new MemberDetailsClient(api.memberTransportFetch.bind(api),subject)
+ const dispatched=vi.fn()
+ client.onDispatch=dispatched
+ await client.load(controller.signal)
+ const save=client.save(details,etag,controller.signal)
+ if(scenario==='aborted')await expect(save).rejects.toMatchObject({name:'AbortError'})
+ else await expect(save).rejects.toMatchObject({uncertain:false})
+ expect(dispatched).not.toHaveBeenCalled()
+ expect(calls.map(call=>call.method)).toEqual(['GET'])
+})
+
+it.each([true,false])('bounds a stalled operation and distinguishes dispatch=%s from preparation',async dispatched=>{
+ vi.useFakeTimers()
+ const {send}=fixture()
+ const signal=new AbortController().signal
+ let start!:()=>void; const ready=new Promise<void>(resolve=>{start=resolve})
+ let stall=false
+ const client=new MemberDetailsClient(async(path,init,beforeSend)=>{
+   if(stall && path==='/member-details'){
+    if(dispatched)beforeSend?.()
+    start()
+    return new Promise<Response>(()=>{})
+   }
+   return send(path,init,beforeSend)
+ },subject)
+ await client.load(signal)
+ stall=true
+ const result=client.save(details,etag,signal).catch(e=>e)
+ await ready
+ await vi.advanceTimersByTimeAsync(30100)
+ expect(await Promise.race([result,Promise.resolve('still waiting')])).toMatchObject({uncertain:dispatched})
 })

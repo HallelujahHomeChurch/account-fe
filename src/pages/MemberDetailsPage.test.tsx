@@ -1,14 +1,15 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import {webcrypto} from 'node:crypto'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, type AuthApi } from '../auth/auth-context'
 import { LocaleProvider, useLocale } from '../i18n/locale-context'
 import { MemberDetailsError } from '../lib/member-details'
 import { MemberDetailsPage } from './MemberDetailsPage'
 
 const transport = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), remove: vi.fn() }))
-vi.mock('../lib/member-details', async original => ({ ...await original<typeof import('../lib/member-details')>(), MemberDetailsClient: class { load = transport.load; save = transport.save; remove = transport.remove } }))
+vi.mock('../lib/member-details', async original => ({ ...await original<typeof import('../lib/member-details')>(), MemberDetailsClient: class { binding = 'same'; load = transport.load; save = transport.save; remove = transport.remove } }))
 const etag = '"b021b2c8-40b5-4f6a-8051-c30f6d0e9d22"'
 const initial = { familyName: 'SyntheticPrivate', givenName: null, gender: null, identityDocument: null, mobile: null }
 function MemberRoutes() { return <Routes><Route path="/profile/member-details" element={<MemberDetailsPage />} /><Route path="/profile" element={<h1>General profile</h1>} /></Routes> }
@@ -20,7 +21,9 @@ function page() {
  const view = render(<RouterProvider router={router} />)
  return { ...view, access }
 }
+afterEach(()=>vi.unstubAllGlobals())
 beforeEach(() => {
+ vi.stubGlobal("crypto",webcrypto)
  document.cookie = 'hhc_locale=en'; document.documentElement.lang = 'en'; vi.spyOn(window, 'confirm').mockReturnValue(true); vi.clearAllMocks(); transport.load.mockResolvedValue({ details: initial, etag }); transport.save.mockResolvedValue(etag); transport.remove.mockResolvedValue(undefined)
 })
 describe('private member form', () => {
@@ -67,25 +70,13 @@ describe('private member form', () => {
   await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
   await waitFor(() => expect(transport.load).toHaveBeenCalledTimes(2))
  })
- it('clears fields when fresh qualification is revoked on focus', async () => {
-  const { access } = page(); await screen.findByLabelText('Family name')
-  access.mockResolvedValue({ memberDetailsEligible: false })
-  act(() => window.dispatchEvent(new Event('focus')))
-  await screen.findByRole('heading', { name: 'General profile' }); expect(screen.queryByDisplayValue('SyntheticPrivate')).not.toBeInTheDocument()
- })
- it('aborts in-flight private requests when leaving the page', async () => {
+  it('aborts in-flight private requests when leaving the page', async () => {
   const view = page(); await screen.findByLabelText('Family name')
   const signal = transport.load.mock.calls[0][0] as AbortSignal
   view.unmount(); expect(signal.aborted).toBe(true); expect(screen.queryByDisplayValue('SyntheticPrivate')).not.toBeInTheDocument()
  })
 })
 
-it('preserves a draft and blocks writes during a transient qualification failure', async () => {
- const { access } = page(); const field = await screen.findByLabelText('Family name')
- await userEvent.type(field, 'Draft'); access.mockRejectedValue(new Error('network unavailable'))
- act(() => window.dispatchEvent(new Event('focus')))
- await screen.findByRole('button', { name: 'Reload' }); expect(field).toHaveValue('SyntheticPrivateDraft'); expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-})
 it('keeps the draft available after a CSRF rejection', async () => {
  transport.save.mockRejectedValue(new MemberDetailsError('ACC_CSRF_TOKEN_INVALID', 403))
  page(); const field = await screen.findByLabelText('Family name'); await userEvent.type(field, 'Draft')
@@ -155,16 +146,6 @@ it('searches country names and calling codes before selecting a phone country', 
  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
  await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, mobile: '+819012345678' }, etag, expect.any(AbortSignal)))
 })
-it('closes an open country search and disables selection during a qualification failure', async () => {
- const { access } = page(); await screen.findByLabelText('Family name')
- await userEvent.click(screen.getByRole('button', { name: /Country code/ }))
- await screen.findByRole('searchbox', { name: 'Country code' })
- access.mockRejectedValue(new Error('network unavailable'))
- act(() => window.dispatchEvent(new Event('focus')))
- await screen.findByRole('button', { name: 'Reload' })
- expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
- expect(screen.getByRole('button', { name: /Country code/ })).toBeDisabled()
-})
 it('does not mark member data dirty when only searching and dismissing countries', async () => {
  page(); await screen.findByLabelText('Family name')
  await userEvent.click(screen.getByRole('button', { name: /Country code/ }))
@@ -173,4 +154,69 @@ it('does not mark member data dirty when only searching and dismissing countries
  await userEvent.click(screen.getByRole('link', { name: 'Back' }))
  await screen.findByRole('heading', { name: 'General profile' })
  expect(window.confirm).not.toHaveBeenCalled()
+})
+
+it('normalizes full-width Taiwan ID and clears stale success on edit', async () => {
+ page()
+ const field = await screen.findByLabelText('Taiwan ID number')
+ await userEvent.type(field, 'ａ１２３４５６７８９')
+ await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
+ expect(transport.save).toHaveBeenCalledWith({...initial, identityDocument:'A123456789'}, etag, expect.any(AbortSignal))
+ await screen.findByText('Member details saved.')
+ await userEvent.type(field, '1')
+ expect(screen.queryByText('Member details saved.')).toBeNull()
+ await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
+ expect(field).toHaveFocus()
+ expect(field).toHaveAttribute('aria-invalid','true')
+})
+
+it('write response lost keeps the draft for a conflicting edit after readback', async () => {
+ transport.save.mockRejectedValueOnce(new MemberDetailsError('unavailable',503,true))
+ page()
+ await userEvent.type(await screen.findByLabelText('Family name'),'Draft')
+ await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
+ transport.load.mockResolvedValue({details:{...initial, givenName:'Other'},etag:'next'})
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await screen.findByRole('button',{name:'Keep my draft'})
+ expect(screen.getByLabelText('Family name')).toHaveValue('SyntheticPrivateDraft')
+ expect(transport.save).toHaveBeenCalledTimes(1)
+})
+
+it('clear response lost checks server and never repeats DELETE',async()=>{
+ transport.remove.mockRejectedValueOnce(new MemberDetailsError('unavailable',0,true))
+ page()
+ await screen.findByLabelText('Family name')
+ await userEvent.click(screen.getByRole('button',{name:'Clear'}))
+ transport.load.mockResolvedValue({details:null,etag:null})
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await screen.findByText('Your details are already empty.')
+ expect(transport.remove).toHaveBeenCalledTimes(1)
+ expect(screen.getByRole('button',{name:'Clear'})).toBeDisabled()
+})
+
+it('compares edited mobile after 412 and preserves latest changes to unedited fields',async()=>{
+ transport.save.mockRejectedValueOnce(new MemberDetailsError('conflict',412))
+ page()
+ await userEvent.type(await screen.findByLabelText('Mobile number'),'0934058627')
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ transport.load.mockResolvedValue({details:{...initial,givenName:'Latest'},etag:'next'})
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await screen.findByRole('button',{name:'Keep my draft'})
+ expect(screen.getByRole('list')).toHaveTextContent('Mobile number')
+ await userEvent.click(screen.getByRole('button',{name:'Keep my draft'}))
+ expect(screen.getByLabelText('Given name')).toHaveValue('Latest')
+ expect(transport.save).toHaveBeenCalledTimes(1)
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ expect(transport.save).toHaveBeenLastCalledWith({...initial,givenName:'Latest',mobile:'+886934058627'},'next',expect.any(AbortSignal))
+})
+
+it('keeps a pending save locked while readback still shows the original ETag',async()=>{
+ transport.save.mockRejectedValueOnce(new MemberDetailsError('timeout',0,true))
+ page()
+ await userEvent.type(await screen.findByLabelText('Family name'),'Draft')
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await screen.findByText(/request may still be processing/)
+ expect(screen.getByRole('button',{name:'Save changes'})).toBeDisabled()
+ expect(transport.save).toHaveBeenCalledTimes(1)
 })

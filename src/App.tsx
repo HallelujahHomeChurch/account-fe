@@ -35,8 +35,9 @@ import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { NativeAuthCompletePage } from './pages/NativeAuthCompletePage'
 import { PolicyAcceptancePage } from './pages/PolicyAcceptancePage'
 import { bookingDestination } from './lib/booking-destination'
-import { hasProductAdminAccess, productAccountDestinations, subscribeToProductAccessRefresh } from './lib/product-account-menu'
-import { useAuthCapabilitiesState } from './auth/use-auth-capabilities'
+import { hasProductAdminAccess, productAccountDestinations } from './lib/product-account-menu'
+import { useMemberAccess } from './auth/use-member-access'
+import { MemberDraft } from './auth/member-draft'
 
 function LayoutContent() {
   const auth = useAuth()
@@ -52,31 +53,18 @@ function LayoutContent() {
   const isAuthRoute = isAuthRoutePath(location.pathname)
   const isResourceRoute = location.pathname === '/resources' || location.pathname.startsWith('/resources/')
   const publicSiteUrl = readRuntimeConfig().publicSiteUrl
-  const { capabilities, error: capabilitiesError } = useAuthCapabilitiesState(!isAuthRoute)
   const [resourceLookupFailed, setResourceLookupFailed] = useState(false)
-  const [memberAccess, setMemberAccess] = useState<{
-    owner: string; allowed: boolean; scopedAdmin: boolean
-  } | null>(null)
   const owner = verified ? auth.profile?.id : undefined
-  const [memberTransportAccess, setMemberTransportAccess] = useState<{ owner: string; allowed: boolean }>({ owner: '', allowed: false })
-  const currentMemberAccess = memberAccess?.owner === owner ? memberAccess : null
-  const memberEligible = currentMemberAccess?.allowed === true
-  const memberAllowed = capabilities?.memberDetailsEnabled === true && memberEligible && memberTransportAccess.owner === owner && memberTransportAccess.allowed
-  const memberAuthorizationPending = capabilities?.memberDetailsEnabled === true && memberEligible && memberTransportAccess.owner !== owner
-
-  useEffect(() => {
-    setMemberTransportAccess({ owner: '', allowed: false })
-    if (!owner || !memberEligible || capabilities?.memberDetailsEnabled !== true) return
-    let active = true
-    const controller = new AbortController()
-    const check = async () => {
-      let allowed = false
-      try { allowed = (await auth.api.memberTransportFetch?.('/member-details/transport-key', { method: 'GET', signal: controller.signal, cache: 'no-store' }))?.ok === true } catch { allowed = false }
-      if (active) setMemberTransportAccess({ owner, allowed })
-    }
-    void check()
-    return () => { active = false; controller.abort() }
-  }, [auth.api, capabilities?.memberDetailsEnabled, owner, memberEligible])
+  const {capabilities,status:memberStatus,current:currentMemberAccess,retry}=useMemberAccess(owner,!isAuthRoute,location.pathname==='/profile/member-details')
+  const memberAllowed=memberStatus==='allowed'
+  const [draft]=useState(()=>new MemberDraft())
+  const memberText=memberDetailsMessages[locale]
+  const memberRetry=<div role="alert"><p>{memberText.failed}</p><Button onPress={retry}>{memberText.retry}</Button></div>
+  useEffect(()=>{
+    if(location.pathname!=='/profile/member-details'||auth.status==='anonymous'||auth.status==='mfa'||memberStatus==='denied'||(owner && memberStatus==='signedOut'))draft.clear()
+    else if(owner)draft.retainOwner(owner)
+  },[location.pathname,auth.status,memberStatus,draft,owner])
+  useEffect(()=>()=>draft.clear(),[draft])
 
   useEffect(() => {
     setResourceLookupFailed(false)
@@ -88,35 +76,6 @@ function LayoutContent() {
       .catch(() => { if (active) setResourceLookupFailed(true) })
     return () => { active = false }
   }, [auth.operationsApi, auth.presentation, auth.profile, isAuthRoute, isResourceRoute, verified])
-
-  useEffect(() => {
-    setMemberAccess(null)
-    if (isAuthRoute || !owner || !auth.operationsApi.getMyAccess) return
-    let current: AbortController | undefined
-    const check = () => {
-      current?.abort()
-      const controller = new AbortController()
-      current = controller
-      setMemberAccess(previous => previous?.owner === owner && previous.scopedAdmin
-        ? { ...previous, scopedAdmin: false }
-        : previous)
-      void auth.operationsApi.getMyAccess(controller.signal)
-        .then(access => {
-          if (controller.signal.aborted) return
-          setMemberAccess({
-            owner,
-            allowed: access.memberDetailsEligible === true,
-            scopedAdmin: hasProductAdminAccess([], access),
-          })
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setMemberAccess({ owner, allowed: false, scopedAdmin: false })
-        })
-    }
-    check()
-    const unsubscribe = subscribeToProductAccessRefresh(check)
-    return () => { current?.abort(); unsubscribe() }
-  }, [auth.operationsApi, owner, isAuthRoute])
 
   const navigation = [
     { icon: UserRound, label: t.nav.personalInfo, path: '/profile' },
@@ -254,8 +213,8 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />} path="/profile" />
-              <Route element={memberAllowed ? <MemberDetailsPage key={auth.profile?.id} /> : !currentMemberAccess || memberAuthorizationPending || !capabilities && !capabilitiesError ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
+              <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
+              <Route element={memberAllowed ? <MemberDetailsPage key={owner} draft={draft} /> : memberStatus==='unavailable' ? memberRetry : memberStatus==='checking' ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
               <Route element={<LegalReviewPage key={`${auth.profile?.id}:${locale}`} />} path="/legal" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />

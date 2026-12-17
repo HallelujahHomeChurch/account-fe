@@ -1,3 +1,4 @@
+import {webcrypto} from 'node:crypto'
 import { createNavigationPresentation } from '@hallelujahhomechurch/account-client'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -28,6 +29,7 @@ const signedInApi: AuthApi = {
 }
 
 beforeEach(() => {
+ vi.stubGlobal("crypto",webcrypto)
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
@@ -587,23 +589,30 @@ it('shows a private-page button only for the explicit rollout and effective chur
  expect(screen.queryByLabelText('Family name')).not.toBeInTheDocument()
 })
 
-it('keeps the private editor mounted when focus refresh returns a new profile object for the same owner', async () => {
- const load = vi.spyOn(MemberDetailsClient.prototype, 'load').mockResolvedValue({ details: { familyName: 'SyntheticPrivate', givenName: null, gender: null, identityDocument: null, mobile: null }, etag: null })
- const me = vi.fn(async () => ({ id: 'same-owner', email: 'same@example.test' }))
- const memberTransportFetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 200 })).mockResolvedValue(new Response(null, { status: 503 }))
- const account: AuthApi = { ...signedInApi, me, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, memberDetailsEnabled: true }), memberTransportFetch }
- const operations = { listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ churchMembership: { id: 'member' }, responsibilities: [], memberDetailsEligible: true }) }
+it.each([true,false])('one refresh per foreground transition, restore only original session %s', async same => {
+ const load = vi.spyOn(MemberDetailsClient.prototype,'load').mockResolvedValue({details:{familyName:'Synthetic',givenName:null,gender:null,identityDocument:null,mobile:null},etag:null})
+ const session = vi.spyOn(MemberDetailsClient.prototype,'binding','get').mockReturnValue('session-one')
+ const memberTransportFetch=vi.fn().mockImplementation(async()=>new Response(null,{status:200}))
+ const account: AuthApi={...signedInApi, getAuthCapabilities:async()=>({providers:[],registrationEnabled:false,memberDetailsEnabled:true}),memberTransportFetch}
+ const getMyAccess=vi.fn().mockResolvedValue({responsibilities:[],memberDetailsEligible:true})
+ const operations={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess}
  try {
-  render(<MemoryRouter initialEntries={['/profile/member-details']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
-  const field = await screen.findByLabelText('Family name'); await userEvent.type(field, 'Draft')
-  const previous = me.mock.calls.length
-  fireEvent.focus(window)
-  await waitFor(() => expect(me.mock.calls.length).toBeGreaterThan(previous))
-  expect(await screen.findByLabelText('Family name')).toBe(field); expect(field).toHaveValue('SyntheticPrivateDraft'); expect(load).toHaveBeenCalledOnce(); expect(memberTransportFetch).toHaveBeenCalledOnce()
- } finally { load.mockRestore() }
+ render(<MemoryRouter initialEntries={['/profile/member-details']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+ await userEvent.type(await screen.findByLabelText('Family name'),'Draft')
+ getMyAccess.mockRejectedValueOnce(new Error('offline'))
+ fireEvent.focus(window)
+ fireEvent(document,new Event('visibilitychange'))
+ const retry=await screen.findByRole('button',{name:'Reload'})
+ expect(screen.queryByLabelText('Family name')).toBeNull()
+ expect(getMyAccess).toHaveBeenCalledTimes(2)
+ if(!same)session.mockReturnValue('session-two')
+ await userEvent.click(retry)
+ expect(await screen.findByLabelText('Family name')).toHaveValue(same?'SyntheticDraft':'Synthetic')
+ expect(load).toHaveBeenCalledTimes(2)
+ }finally{load.mockRestore();session.mockRestore()}
 })
 
-it.each([403, 503])('hides the private entry when backend collection authorization returns %s', async status => {
+it.each([403])('hides the private entry when backend collection authorization returns %s', async status => {
  const memberTransportFetch = vi.fn().mockResolvedValue(new Response(null, { status }))
  const account: AuthApi = { ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, memberDetailsEnabled: true }), memberTransportFetch }
  const operations = { listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ churchMembership: { id: 'member' }, responsibilities: [], memberDetailsEligible: true }) }
@@ -704,4 +713,49 @@ it('has no management destinations in navigation or feature search for a delegat
  await userEvent.click(screen.getByRole('button', {name: 'Search account settings'}))
  await userEvent.type(screen.getByRole('searchbox'), 'Small group{Enter}')
  expect(await screen.findByRole('dialog')).not.toHaveTextContent('Small group management')
+})
+
+it('temporary failure stays on member route and rechecks access on retry', async () => {
+ const memberTransportFetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValue(new Response(null, { status: 403 }))
+ const account: AuthApi = { ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, memberDetailsEnabled: true }), memberTransportFetch }
+ const operations = { listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ responsibilities: [], memberDetailsEligible: true }) }
+ render(<MemoryRouter initialEntries={['/profile/member-details']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+ const retry = await screen.findByRole('button', { name: 'Reload' })
+ expect(screen.getByTestId('route-path')).toHaveTextContent('/profile/member-details')
+ await userEvent.click(retry)
+ await waitFor(() => expect(screen.getByTestId('route-path').textContent).toBe('/profile'))
+ expect(operations.getMyAccess).toHaveBeenCalledTimes(2)
+})
+
+it('lets profile retry an unavailable membership check without granting access', async()=>{
+ const account:AuthApi={...signedInApi,getAuthCapabilities:async()=>({providers:[],registrationEnabled:false,memberDetailsEnabled:true}),memberTransportFetch:vi.fn().mockResolvedValue(new Response(null,{status:200}))}
+ const operations={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({responsibilities:[],memberDetailsEligible:true})}
+ render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+ const retry=await screen.findByRole('button',{name:'Reload'})
+ expect(screen.queryByRole('button',{name:'Member details'})).toBeNull()
+ await userEvent.click(retry)
+ expect(await screen.findByRole('button',{name:'Member details'})).toBeEnabled()
+})
+
+it('retries a failed capability dependency on the member route',async()=>{
+ const getAuthCapabilities=vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({providers:[],registrationEnabled:false,memberDetailsEnabled:true})
+ const memberTransportFetch=vi.fn().mockResolvedValue(new Response(null,{status:403}))
+ const account:AuthApi={...signedInApi,getAuthCapabilities,memberTransportFetch}
+ const operations={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockResolvedValue({responsibilities:[],memberDetailsEligible:true})}
+ render(<MemoryRouter initialEntries={['/profile/member-details']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await waitFor(()=>expect(screen.getByTestId('route-path').textContent).toBe('/profile'))
+ expect(getAuthCapabilities.mock.calls.length).toBeGreaterThan(1)
+ expect(memberTransportFetch).toHaveBeenCalled()
+})
+
+it('offers retry if initial capability lookup never returns',async()=>{
+ vi.useFakeTimers()
+ try{
+  const account:AuthApi={...signedInApi,getAuthCapabilities:()=>new Promise(()=>{})}
+  const operations={listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockResolvedValue({responsibilities:[],memberDetailsEligible:true})}
+  render(<MemoryRouter initialEntries={['/profile/member-details']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+  await act(async()=>{await vi.advanceTimersByTimeAsync(31000)})
+  expect(screen.getByRole('button',{name:'Reload'})).toBeEnabled()
+ }finally{vi.useRealTimers()}
 })

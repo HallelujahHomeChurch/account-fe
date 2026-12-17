@@ -47,3 +47,10 @@ describe('standalone LINE handoff', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   })
 })
+
+it('offers only the canonical member route for manual copy without clipboard',async()=>{
+ show('/profile/member-details?code=private#secret')
+ await userEvent.click(screen.getByRole('button',{name:'Cancel'}))
+ await userEvent.click(await screen.findByRole('button',{name:'Copy link'}))
+ expect(await screen.findByDisplayValue(location.origin+'/profile/member-details')).toHaveFocus()
+})
