@@ -269,7 +269,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   if (state === 'denied') return <Navigate replace to="/profile" />
   if (!supported) return <p role="alert">{t.unsupported}</p>
   return (
-    <section className="account-document" data-sentry-block data-sentry-mask>
+    <section className="account-document member-details-page" data-sentry-block data-sentry-mask>
       {dataRouter ? <DirtyNavigationGuard dirty={dirty} message={t.leave} /> : null}
       <div className="page-heading">
         <h1>{t.title}</h1>
