@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto'
 import { CompactEncrypt, compactDecrypt, exportJWK, generateKeyPair } from 'jose'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
+import { MemberSectionClient, MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
 
 const subject = 'c4015644-700b-4385-934e-d928bb8b93a3'
 const sessionId = 'a'.repeat(64)
@@ -37,6 +37,18 @@ function fixture(scenario = '', serverOffset?: number) {
     requests.push(request)
     const key = Uint8Array.from(Buffer.from(request.responseKey, 'base64url'))
     const response = { version: 1, subject, sessionId: request.sessionId, operationId: request.operationId, messageId: request.messageId, method: request.method, path: request.path, status: 200, etag: request.method === 'DELETE' ? '' : etag, issuedAt: request.issuedAt, expiresAt: request.expiresAt, payload: request.method === 'GET' ? { details } : request.method === 'PUT' ? { saved: true } : { deleted: true } }
+    if (path === '/member-profile/sections') {
+      expect(request.path).toBe('/api/account/v1/member-profile/sections')
+      expect(new Headers(init.headers).get('Content-Type')).toBe('application/jose')
+      expect(new Headers(init.headers).has('X-HHC-Member-Envelope')).toBe(false)
+      const read = request.payload.fields
+      const operationId = request.payload.receiptId ?? request.operationId.split('.')[1]
+      if (scenario === 'section-lost' && request.method === 'PUT') throw new Error('connection lost')
+      if (scenario === 'section-conflict' && request.method === 'PUT') return new Response('', { status: 409 })
+      Object.assign(response, { payload: read
+        ? (scenario === 'section-extra' ? { emergencyName: 'SyntheticPrivate', emergencyMobile: '+12345' } : { emergencyName: 'SyntheticPrivate' })
+        : { operationId: scenario === 'section-other' ? crypto.randomUUID() : operationId, expiresAt: request.issuedAt + 300, version: etag.slice(1, -1) } })
+    }
     if (scenario === 'invalid-details' && currentSession !== sessionId) Object.assign(response, { payload: { details: { ...details, familyName: 42 } } })
     if (scenario === 'owner') response.subject = 'different'
     if (scenario === 'message') response.messageId = crypto.randomUUID()
@@ -191,4 +203,56 @@ it.each([true,false])('bounds a stalled operation and distinguishes dispatch=%s 
  await ready
  await vi.advanceTimersByTimeAsync(30100)
  expect(await Promise.race([result,Promise.resolve('still waiting')])).toMatchObject({uncertain:dispatched})
+})
+
+describe('encrypted member profile sections', () => {
+  const scope = { purpose: 'registration', section: 'emergency', subjectId: subject, eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID() } as const
+  const signal = new AbortController().signal
+  function setup(scenario = '') {
+    const f = fixture(scenario)
+    return { ...f, section: new MemberSectionClient(f.send, subject, scope) }
+  }
+  it('only updates the displayed field, preserves explicit clears and binds the receipt', async () => {
+    const { section, requests, calls } = setup()
+    const read = await section.read(['emergencyName'], signal)
+    expect(read).toEqual({ values: { emergencyName: 'SyntheticPrivate' }, etag })
+    expect(requests[0]).toMatchObject({ method: 'POST', precondition: null, payload: { ...scope, fields: ['emergencyName'] } })
+    const receipt = await section.patch({ emergencyName: null }, etag, signal)
+    expect(requests[1].payload).toEqual({ ...scope, patch: { emergencyName: null } })
+    expect(requests[1].precondition).toEqual({ ifMatch: etag.slice(1, -1) })
+    expect(new Headers(calls[1].headers).get('If-Match')).toBe(etag)
+    expect(receipt.operationId).toBe(String(requests[1].operationId).split('.')[1])
+  })
+  it('retains the same operation across a lost result and only reconciles by POST', async () => {
+    const { section, requests } = setup('section-lost')
+    await section.read(['emergencyName'], signal)
+    await expect(section.patch({ emergencyName: '合成' }, etag, signal)).rejects.toMatchObject({ uncertain: true })
+    await expect(section.patch({ emergencyName: '再送' }, etag, signal)).rejects.toThrow()
+    const receipt = await section.reconcile(signal)
+    expect(receipt.operationId).toBe(String(requests[1].operationId).split('.')[1])
+    expect(requests.map(r => r.method)).toEqual(['POST', 'PUT', 'POST'])
+    expect(requests[2].payload).toEqual({ ...scope, receiptId: receipt.operationId })
+  })
+  it('blocks stale versions, unrequested fields, empty strings and replaced sessions', async () => {
+    const { section, requests, setSession } = setup()
+    await section.read(['emergencyName'], signal)
+    const invalid: Record<string, string>[] = [{ emergencyName: ' ' }, { emergencyMobile: '+123456' }, { passportNumber: 'x' }]
+    for (const patch of invalid) {
+      await expect(section.patch(patch, etag, signal)).rejects.toThrow()
+    }
+    await expect(section.patch({ emergencyName: '合成' }, null, signal)).rejects.toThrow()
+    setSession('c'.repeat(64))
+    await expect(section.patch({ emergencyName: '合成' }, etag, signal)).rejects.toMatchObject({ status: 401 })
+    expect(requests).toHaveLength(1)
+  })
+  it('rejects extra data, unrelated receipts and conflicting writes without retries', async () => {
+    await expect(setup('section-extra').section.read(['emergencyName'], signal)).rejects.toThrow()
+    for (const scenario of ['section-other', 'section-conflict']) {
+      const { section, requests } = setup(scenario)
+      await section.read(['emergencyName'], signal)
+      await expect(section.patch({ emergencyName: '合成' }, etag, signal)).rejects.toMatchObject(
+        scenario === 'section-other' ? { uncertain: true } : { status: 409, uncertain: false })
+      expect(requests).toHaveLength(2)
+    }
+  })
 })

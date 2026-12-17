@@ -1,13 +1,14 @@
 import { memberDeadline } from './member-deadline'
 import { CompactEncrypt, compactDecrypt, importJWK, base64url, type JWK } from 'jose'
 
-const path = '/api/account/v1/member-details'
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
+type Endpoint = '/member-details' | '/member-profile/sections'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const etagPattern = /^"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"$/
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 export type MemberDetails = { familyName: string | null; givenName: string | null; gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null; identityDocument: string | null; mobile: string | null }
-export type PrivateTransportPath = '/member-details' | '/member-details/transport-key'
+export type PrivateTransportPath = Endpoint | '/member-details/transport-key'
 export type MemberTransportFetch = (path: PrivateTransportPath, init: RequestInit, beforeSend?: () => void) => Promise<Response>
 export class MemberDetailsError extends Error {
   readonly code: string
@@ -75,14 +76,90 @@ export function readMemberClock(response: Response, startedMs: number, receivedM
 }
 
 // Keys and plaintext are scoped to one request. No persistent cache, blind write
-// retry or reuse of a response key; uncertain writes must be reconciled by GET.
-export class MemberDetailsClient {
+// retry or reuse of a response key; reconcile via a fresh read or the original section receipt.
+class MemberTransport {
   private readonly send: MemberTransportFetch
   private readonly subject: string
-  private sessionId: string | null = null
+  protected sessionId: string | null = null
   onDispatch?:()=>void
   get binding() { return this.sessionId }
   constructor(send: MemberTransportFetch, subject: string) { this.send = send; this.subject = subject }
+  protected async request(method: Method, payload: unknown, etag: string | null, signal: AbortSignal, endpoint: Endpoint = '/member-details', operation = crypto.randomUUID()) {
+    const write = method === 'PUT' || method === 'DELETE'
+    let sent = false
+    const dispatch = () => {
+      if (write) this.onDispatch?.()
+      sent = true
+    }
+    return memberDeadline(signal, scoped => this.exchange(method,payload,etag,scoped,dispatch,endpoint,operation),
+      () => new MemberDetailsError('timeout', 0, sent && write))
+  }
+  private async exchange(method: Method, payload: unknown, etag: string | null, signal: AbortSignal, dispatch: () => void, endpoint: Endpoint, operation: string) {
+    const write = method === 'PUT' || method === 'DELETE'
+    const useBody = method === 'PUT' || method === 'POST'
+    const requestPath = '/api/account/v1' + endpoint
+    let sent = false
+    const responseKey = crypto.getRandomValues(new Uint8Array(32))
+    try {
+      signal.throwIfAborted()
+      if (etag !== null && !etagPattern.test(etag) || method === 'DELETE' && etag === null) throw new MemberDetailsError('invalid_precondition')
+      const started = performance.now()
+      const bootstrapResponse = await this.send('/member-details/transport-key', { method: 'GET', signal, cache: 'no-store' })
+      if (!bootstrapResponse.ok) throw new MemberDetailsError('unavailable', bootstrapResponse.status)
+      const bootstrap: unknown = JSON.parse(await readBody(bootstrapResponse, 4096))
+      const clock = readMemberClock(bootstrapResponse, started, performance.now())
+      const now = clock.issuedAt
+      if (!exact(bootstrap, ['version', 'subject', 'sessionId', 'keyId', 'publicJwk', 'expiresAt']) || bootstrap.version !== 1 || bootstrap.subject !== this.subject || typeof bootstrap.sessionId !== 'string' || !/^[0-9a-f]{64}$/.test(bootstrap.sessionId) || typeof bootstrap.keyId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(bootstrap.keyId) || !Number.isSafeInteger(bootstrap.expiresAt) || Number(bootstrap.expiresAt) <= now || Number(bootstrap.expiresAt) > now + 120 || !exact(bootstrap.publicJwk, ['kty', 'n', 'e', 'alg', 'kid', 'use']) || bootstrap.publicJwk.kty !== 'RSA' || bootstrap.publicJwk.e !== 'AQAB' || bootstrap.publicJwk.alg !== 'RSA-OAEP-256' || bootstrap.publicJwk.kid !== bootstrap.keyId || bootstrap.publicJwk.use !== 'enc' || typeof bootstrap.publicJwk.n !== 'string' || !/^[A-Za-z0-9_-]{512}$/.test(bootstrap.publicJwk.n)) throw new MemberDetailsError('invalid_response')
+      if ((write || (method === 'POST' && this.sessionId !== null)) && this.sessionId !== bootstrap.sessionId) throw new MemberDetailsError('session_changed', 401)
+      const key = await importJWK(bootstrap.publicJwk as JWK, 'RSA-OAEP-256')
+      const precondition = !write ? null : etag === null ? { ifNoneMatch: '*' } : { ifMatch: etag.slice(1, -1) }
+      const request = { version: 1, subject: this.subject, sessionId: bootstrap.sessionId, method, path: requestPath, operationId: `${now}.${operation}`, messageId: crypto.randomUUID(), issuedAt: now, expiresAt: Math.min(now + 120, Number(bootstrap.expiresAt)), precondition, responseKey: base64url.encode(responseKey), payload }
+      const wire = await new CompactEncrypt(encoder.encode(JSON.stringify(request))).setProtectedHeader({ alg: 'RSA-OAEP-256', enc: 'A256GCM', typ: 'hhc-member-request+jwe', kid: bootstrap.keyId }).encrypt(key)
+      const headers: Record<string, string> = { accept: 'application/jose' }
+      if (useBody) headers['Content-Type'] = 'application/jose'
+      else headers['X-HHC-Member-Envelope'] = wire
+      if (write) headers[etag === null ? 'If-None-Match' : 'If-Match'] = etag ?? '*'
+      // CSRF preparation can itself fail or outlive the envelope. Mark a
+      // write uncertain only once the transport is about to call fetch.
+      const beforeSend = () => {
+        signal.throwIfAborted()
+        clock.check(request.expiresAt)
+        dispatch()
+        sent = true
+      }
+      const response = await this.send(endpoint, { method, headers, body: useBody ? wire : undefined, signal, cache: 'no-store' }, beforeSend)
+      signal.throwIfAborted()
+      const body = await readBody(response, 16384)
+      if (response.headers.get('content-type')?.split(';')[0] !== 'application/jose') {
+        if (response.ok) throw new MemberDetailsError('invalid_response', 0, write)
+        let code = 'unavailable'
+        try { const data: unknown = JSON.parse(body); if (object(data) && typeof data.error_code === 'string' && isMemberCsrfFailure(data.error_code) && response.status === 403) code = data.error_code } catch { /* Only allowlisted error codes leave this boundary. */ }
+        throw new MemberDetailsError(code, response.status, response.status >= 500 && write)
+      }
+      const { plaintext, protectedHeader } = await compactDecrypt(body, responseKey, { keyManagementAlgorithms: ['dir'], contentEncryptionAlgorithms: ['A256GCM'] })
+      if (!exact(protectedHeader, ['alg', 'enc', 'typ']) || protectedHeader.typ !== 'hhc-member-response+jwe' || plaintext.length > 8192) throw new MemberDetailsError('invalid_response', 0, write)
+      let decoded: unknown
+      try { decoded = JSON.parse(decoder.decode(plaintext)) } finally { plaintext.fill(0) }
+      const nowResponse = clock.check(request.expiresAt)
+      if (!exact(decoded, ['version', 'subject', 'sessionId', 'operationId', 'messageId', 'method', 'path', 'status', 'etag', 'issuedAt', 'expiresAt', 'payload']) || decoded.version !== 1 || decoded.subject !== request.subject || decoded.sessionId !== request.sessionId || decoded.operationId !== request.operationId || decoded.messageId !== request.messageId || !uuid.test(String(decoded.messageId)) || decoded.method !== method || decoded.path !== requestPath || decoded.status !== response.status || decoded.etag !== (response.headers.get('ETag') ?? '') || !Number.isSafeInteger(decoded.issuedAt) || !Number.isSafeInteger(decoded.expiresAt) || Number(decoded.issuedAt) < nowResponse - 150 || Number(decoded.issuedAt) > nowResponse + 30 || Number(decoded.expiresAt) <= Number(decoded.issuedAt) || Number(decoded.expiresAt) > Number(decoded.issuedAt) + 120 || Number(decoded.expiresAt) > request.expiresAt || Number(decoded.expiresAt) <= nowResponse || request.expiresAt <= nowResponse) throw new MemberDetailsError('invalid_response', 0, write)
+      clock.check(Number(decoded.expiresAt))
+      signal.throwIfAborted()
+      if (!response.ok) {
+        if (!exact(decoded.payload, ['error_code']) || typeof decoded.payload.error_code !== 'string' || !/^ACC_[A-Z_]+$/.test(decoded.payload.error_code)) throw new MemberDetailsError('invalid_response', 0, write)
+        throw new MemberDetailsError(decoded.payload.error_code, response.status, response.status >= 500 && write)
+      }
+      const version = response.headers.get('ETag')
+      if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, write)
+      return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse }
+    } catch (error) {
+      if (signal.aborted) throw signal.reason
+      if (error instanceof MemberDetailsError) throw sent && write && error.status === 0 ? new MemberDetailsError(error.code, 0, true) : error
+      throw new MemberDetailsError('unavailable', 0, sent && write)
+    } finally { responseKey.fill(0) }
+  }
+}
+
+export class MemberDetailsClient extends MemberTransport {
   async load(signal: AbortSignal): Promise<{ details: MemberDetails | null; etag: string | null }> {
     const result = await this.request('GET', null, null, signal)
     if (!exact(result.payload, ['details']) || (result.payload.details !== null && !isMemberDetails(result.payload.details)) || (result.payload.details === null ? result.etag !== null : result.etag === null)) throw new MemberDetailsError('invalid_response')
@@ -100,74 +177,99 @@ export class MemberDetailsClient {
     const result = await this.request('DELETE', null, etag, signal)
     if (!exact(result.payload, ['deleted']) || result.payload.deleted !== true || result.etag !== null) throw new MemberDetailsError('invalid_response', 0, true)
   }
-  private async request(method: 'GET' | 'PUT' | 'DELETE', payload: MemberDetails | null, etag: string | null, signal: AbortSignal) {
-    let sent = false
-    const dispatch = () => {
-      if (method !== 'GET') this.onDispatch?.()
-      sent = true
-    }
-    return memberDeadline(signal, scoped => this.exchange(method,payload,etag,scoped,dispatch),
-      () => new MemberDetailsError('timeout', 0, sent && method !== 'GET'))
+}
+
+const sectionFields = {
+  travel: ['passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry', 'issuingCountry'],
+  additional: ['birthDate', 'address'],
+  emergency: ['emergencyName', 'emergencyMobile', 'emergencyRelationship'],
+  dependent_basic: ['familyName', 'givenName', 'mobile', 'gender'],
+}
+const sectionsPath = '/member-profile/sections'
+export type MemberSectionScope = { subjectId: string; section: keyof typeof sectionFields } & (
+  { purpose: 'registration'; eventId: string; eventVersion: string } | { purpose: 'member_edit' }
+)
+type SectionReceipt = { operationId: string; version: string; expiresAt: number }
+
+function receipt(result: { payload: unknown; etag: string | null; serverTime: number }, id: string): SectionReceipt {
+  const data = result.payload
+  if (!exact(data, ['operationId', 'version', 'expiresAt']) || data.operationId !== id ||
+    typeof data.version !== 'string' || result.etag !== `"${data.version}"` ||
+    !Number.isSafeInteger(data.expiresAt) || Number(data.expiresAt) <= result.serverTime) {
+    throw new MemberDetailsError('invalid_response', 0, true)
   }
-  private async exchange(method: 'GET' | 'PUT' | 'DELETE', payload: MemberDetails | null, etag: string | null, signal: AbortSignal, dispatch: () => void) {
-    const requestPath = path
-    let sent = false
-    const responseKey = crypto.getRandomValues(new Uint8Array(32))
+  return { operationId: id, version: data.version, expiresAt: Number(data.expiresAt) }
+}
+
+// Each editor owns one immutable purpose, subject and section. Only the last
+// validated read can authorize a patch. Never keep plaintext for a retry.
+export class MemberSectionClient extends MemberTransport {
+  private readonly scope: MemberSectionScope
+  private loaded?: { fields: readonly string[]; etag: string | null }
+  private pending?: string
+  private busy = false
+
+  constructor(send: MemberTransportFetch, subject: string, scope: MemberSectionScope) {
+    super(send, subject)
+    const registration = scope.purpose === 'registration'
+    if (!Object.hasOwn(sectionFields, scope.section) || !uuid.test(scope.subjectId) ||
+      (registration ? !uuid.test(scope.eventId) || !uuid.test(scope.eventVersion) : scope.purpose !== 'member_edit') ||
+      !exact(scope, ['purpose', 'subjectId', 'section', ...(registration ? ['eventId', 'eventVersion'] : [])])) {
+      throw new MemberDetailsError('invalid_scope')
+    }
+    this.scope = Object.freeze({ ...scope })
+  }
+
+  async read(fields: readonly string[], signal: AbortSignal) {
+    const keys = [...fields]
+    if (this.busy || this.pending || !keys.length || new Set(keys).size !== keys.length ||
+      !keys.every(k => sectionFields[this.scope.section].includes(k))) throw new MemberDetailsError('invalid_read')
+    this.loaded = undefined
+    this.busy = true
     try {
-      signal.throwIfAborted()
-      if (etag !== null && !etagPattern.test(etag) || method === 'DELETE' && etag === null) throw new MemberDetailsError('invalid_precondition')
-      const started = performance.now()
-      const bootstrapResponse = await this.send('/member-details/transport-key', { method: 'GET', signal, cache: 'no-store' })
-      if (!bootstrapResponse.ok) throw new MemberDetailsError('unavailable', bootstrapResponse.status)
-      const bootstrap: unknown = JSON.parse(await readBody(bootstrapResponse, 4096))
-      const clock = readMemberClock(bootstrapResponse, started, performance.now())
-      const now = clock.issuedAt
-      if (!exact(bootstrap, ['version', 'subject', 'sessionId', 'keyId', 'publicJwk', 'expiresAt']) || bootstrap.version !== 1 || bootstrap.subject !== this.subject || typeof bootstrap.sessionId !== 'string' || !/^[0-9a-f]{64}$/.test(bootstrap.sessionId) || typeof bootstrap.keyId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(bootstrap.keyId) || !Number.isSafeInteger(bootstrap.expiresAt) || Number(bootstrap.expiresAt) <= now || Number(bootstrap.expiresAt) > now + 120 || !exact(bootstrap.publicJwk, ['kty', 'n', 'e', 'alg', 'kid', 'use']) || bootstrap.publicJwk.kty !== 'RSA' || bootstrap.publicJwk.e !== 'AQAB' || bootstrap.publicJwk.alg !== 'RSA-OAEP-256' || bootstrap.publicJwk.kid !== bootstrap.keyId || bootstrap.publicJwk.use !== 'enc' || typeof bootstrap.publicJwk.n !== 'string' || !/^[A-Za-z0-9_-]{512}$/.test(bootstrap.publicJwk.n)) throw new MemberDetailsError('invalid_response')
-      if (method !== 'GET' && this.sessionId !== bootstrap.sessionId) throw new MemberDetailsError('session_changed', 401)
-      const key = await importJWK(bootstrap.publicJwk as JWK, 'RSA-OAEP-256')
-      const precondition = method === 'GET' ? null : etag === null ? { ifNoneMatch: '*' } : { ifMatch: etag.slice(1, -1) }
-      const request = { version: 1, subject: this.subject, sessionId: bootstrap.sessionId, method, path: requestPath, operationId: `${now}.${crypto.randomUUID()}`, messageId: crypto.randomUUID(), issuedAt: now, expiresAt: Math.min(now + 120, Number(bootstrap.expiresAt)), precondition, responseKey: base64url.encode(responseKey), payload }
-      const wire = await new CompactEncrypt(encoder.encode(JSON.stringify(request))).setProtectedHeader({ alg: 'RSA-OAEP-256', enc: 'A256GCM', typ: 'hhc-member-request+jwe', kid: bootstrap.keyId }).encrypt(key)
-      const headers: Record<string, string> = { accept: 'application/jose' }
-      if (method === 'PUT') headers['Content-Type'] = 'application/jose'
-      else headers['X-HHC-Member-Envelope'] = wire
-      if (method !== 'GET') headers[etag === null ? 'If-None-Match' : 'If-Match'] = etag ?? '*'
-      // CSRF preparation can itself fail or outlive the envelope. Mark a
-      // write uncertain only once the transport is about to call fetch.
-      const beforeSend = () => {
-        signal.throwIfAborted()
-        clock.check(request.expiresAt)
-        dispatch()
-        sent = true
+      const result = await this.request('POST', { ...this.scope, fields: keys }, null, signal, sectionsPath)
+      const values = result.payload
+      if (!object(values) || (result.etag === null && Object.keys(values).length) ||
+        Object.entries(values).some(([k, v]) => !keys.includes(k) || typeof v !== 'string' || !v.trim())) {
+        throw new MemberDetailsError('invalid_response')
       }
-      const response = await this.send('/member-details', { method, headers, body: method === 'PUT' ? wire : undefined, signal, cache: 'no-store' }, beforeSend)
       signal.throwIfAborted()
-      const body = await readBody(response, 16384)
-      if (response.headers.get('content-type')?.split(';')[0] !== 'application/jose') {
-        if (response.ok) throw new MemberDetailsError('invalid_response', 0, method !== 'GET')
-        let code = 'unavailable'
-        try { const data: unknown = JSON.parse(body); if (object(data) && typeof data.error_code === 'string' && isMemberCsrfFailure(data.error_code) && response.status === 403) code = data.error_code } catch { /* Only allowlisted error codes leave this boundary. */ }
-        throw new MemberDetailsError(code, response.status, response.status >= 500 && method !== 'GET')
-      }
-      const { plaintext, protectedHeader } = await compactDecrypt(body, responseKey, { keyManagementAlgorithms: ['dir'], contentEncryptionAlgorithms: ['A256GCM'] })
-      if (!exact(protectedHeader, ['alg', 'enc', 'typ']) || protectedHeader.typ !== 'hhc-member-response+jwe' || plaintext.length > 8192) throw new MemberDetailsError('invalid_response', 0, method !== 'GET')
-      let decoded: unknown
-      try { decoded = JSON.parse(decoder.decode(plaintext)) } finally { plaintext.fill(0) }
-      const nowResponse = clock.check(request.expiresAt)
-      if (!exact(decoded, ['version', 'subject', 'sessionId', 'operationId', 'messageId', 'method', 'path', 'status', 'etag', 'issuedAt', 'expiresAt', 'payload']) || decoded.version !== 1 || decoded.subject !== request.subject || decoded.sessionId !== request.sessionId || decoded.operationId !== request.operationId || decoded.messageId !== request.messageId || !uuid.test(String(decoded.messageId)) || decoded.method !== method || decoded.path !== requestPath || decoded.status !== response.status || decoded.etag !== (response.headers.get('ETag') ?? '') || !Number.isSafeInteger(decoded.issuedAt) || !Number.isSafeInteger(decoded.expiresAt) || Number(decoded.issuedAt) < nowResponse - 150 || Number(decoded.issuedAt) > nowResponse + 30 || Number(decoded.expiresAt) <= Number(decoded.issuedAt) || Number(decoded.expiresAt) > Number(decoded.issuedAt) + 120 || Number(decoded.expiresAt) > request.expiresAt || Number(decoded.expiresAt) <= nowResponse || request.expiresAt <= nowResponse) throw new MemberDetailsError('invalid_response', 0, method !== 'GET')
-      clock.check(Number(decoded.expiresAt))
-      signal.throwIfAborted()
-      if (!response.ok) {
-        if (!exact(decoded.payload, ['error_code']) || typeof decoded.payload.error_code !== 'string' || !/^ACC_[A-Z_]+$/.test(decoded.payload.error_code)) throw new MemberDetailsError('invalid_response', 0, method !== 'GET')
-        throw new MemberDetailsError(decoded.payload.error_code, response.status, response.status >= 500 && method !== 'GET')
-      }
-      const version = response.headers.get('ETag')
-      if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, method !== 'GET')
-      return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId }
+      this.sessionId = result.sessionId
+      this.loaded = { fields: keys, etag: result.etag }
+      return { values: values as Record<string, string>, etag: result.etag }
+    } finally { this.busy = false }
+  }
+
+  async patch(changes: Record<string, string | null>, etag: string | null, signal: AbortSignal) {
+    const patch = { ...changes }
+    const loaded = this.loaded
+    if (this.busy || this.pending || !loaded || loaded.etag !== etag || !Object.keys(patch).length ||
+      Object.entries(patch).some(([k, v]) => !loaded.fields.includes(k) ||
+        (v !== null && (typeof v !== 'string' || !v.trim())))) throw new MemberDetailsError('invalid_patch')
+    const id = crypto.randomUUID()
+    this.busy = true
+    this.loaded = undefined
+    this.pending = id
+    try {
+      const result = await this.request('PUT', { ...this.scope, patch }, etag, signal, sectionsPath, id)
+      const saved = receipt(result, id)
+      this.pending = undefined
+      return saved
     } catch (error) {
-      if (signal.aborted) throw signal.reason
-      if (error instanceof MemberDetailsError) throw sent && method !== 'GET' && error.status === 0 ? new MemberDetailsError(error.code, 0, true) : error
-      throw new MemberDetailsError('unavailable', 0, sent && method !== 'GET')
-    } finally { responseKey.fill(0) }
+      if (error instanceof MemberDetailsError && !error.uncertain) this.pending = undefined
+      throw error
+    } finally { this.busy = false }
+  }
+
+  async reconcile(signal: AbortSignal) {
+    const id = this.pending
+    if (!id || this.busy) throw new MemberDetailsError('no_pending_write')
+    this.busy = true
+    try {
+      const result = await this.request('POST', { ...this.scope, receiptId: id }, null, signal, sectionsPath)
+      const saved = receipt(result, id)
+      this.pending = undefined
+      return saved
+    } finally { this.busy = false }
   }
 }
