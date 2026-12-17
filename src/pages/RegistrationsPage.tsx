@@ -11,6 +11,14 @@ type Action = { entry: Entry; subject: string } | { entry: Entry; cancel: true }
 type Problem = 'denied' | 'failed' | 'stale' | 'uncertain'
 const pageSize = 5
 
+// Only server-issued aliases identify people. Array order must match the subject order.
+function participantLabels({ subjects, labels }: Entry) {
+  if (!Array.isArray(labels) || labels.length !== subjects.length
+    || new Set(subjects).size !== subjects.length || new Set(labels).size !== labels.length
+    || subjects.some((_, i) => typeof labels[i] !== 'string' || !/^報名 [A-F0-9]{8}$/.test(labels[i]))) return undefined
+  return labels
+}
+
 function problem(error: unknown, writing: boolean): Problem {
   const status = (error as { status?: number } | null)?.status
   if (status === 401 || status === 403) return 'denied'
@@ -47,7 +55,7 @@ export function RegistrationsPage() {
   }, [])
 
   const request = useCallback(async (action?: Action) => {
-    if (active.current) return
+    if (active.current || (action && !participantLabels(action.entry))) return
     if (!action) clear()
     const controller = new AbortController()
     active.current = controller
@@ -83,7 +91,8 @@ export function RegistrationsPage() {
       if (!Array.isArray(result.rows) || !Number.isSafeInteger(result.total) || result.total < result.rows.length || typeof result.intakeEnabled !== 'boolean'
         || result.rows.some(row => !['pending', 'confirmed', 'cancel_pending'].includes(row.state)
           || !Number.isFinite(Date.parse(row.endsAt)) || !Array.isArray(row.subjects) || !row.subjects.length
-          || !row.eventId || !row.entryId || !row.eventVersion || !row.entryVersion
+          || ![row.eventId, row.entryId].every(id => typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
+          || !row.eventVersion || !row.entryVersion
           || row.subjects.some(id => typeof id !== 'string' || !id))) throw new Error()
       if (page > 1 && result.rows.length === 0) setPage(1)
       else setData(result)
@@ -124,41 +133,61 @@ export function RegistrationsPage() {
       {!data && !error && <Skeleton className="account-page-skeleton" label={messages.profile.loading} />}
       {data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
       {data?.total === 0 && <p role="status">{t.empty}</p>}
-      {data?.rows.map((entry, index) => (
-        <Card key={entry.entryId} className="panel-card settings-card">
-          <Card.Header>
-            <Card.Title>{t.entry} {(page - 1) * pageSize + index + 1}</Card.Title>
-          </Card.Header>
-          <Card.Content className="grid gap-3">
-            <p>{t.ends} · <time dateTime={entry.endsAt}>{new Date(entry.endsAt).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}</time></p>
-            <p role="status">{t[entry.state]}</p>
-            {confirm === entry ? <div className="grid gap-3">
-              <p role="alert">{t.confirm}</p>
-              <Button isDisabled={busy} onPress={() => setConfirm(undefined)} variant="secondary">{t.back}</Button>
-              <Button isDisabled={busy} onPress={() => void request({ entry, cancel: true })}>{t.send}</Button>
-            </div> : <div className="flex flex-wrap gap-3">
-              {entry.state !== 'pending' && Date.parse(entry.endsAt) > Date.now() && entry.subjects.map((subject, i) =>
-                <Button key={subject} isDisabled={busy} onPress={() => { setConfirm(undefined); void request({ entry, subject }) }}>
-                  {t.pass} · {i + 1}
-                </Button>)}
-              {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { setPass(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
-            </div>}
-            {pass?.entry === entry && <div className="grid gap-3">
-              <QRCodeSVG
-                aria-label={t.pass + ' · ' + (entry.subjects.indexOf(pass.subject) + 1)}
-                className="mx-auto h-auto max-w-full"
-                level="M"
-                ref={qr}
-                marginSize={4}
-                size={224}
-                value={pass.code}
-              />
-              <p role="status">{t.pass} · {entry.subjects.indexOf(pass.subject) + 1} <code className="block wrap-anywhere">{pass.code}</code></p>
-              <Button onPress={() => setPass(undefined)} variant="secondary">{t.hide}</Button>
-            </div>}
-          </Card.Content>
-        </Card>
-      ))}
+      {data?.rows.map(entry => {
+        const labels = participantLabels(entry)
+        const eventCode = entry.eventId.slice(0, 8).toUpperCase()
+        const entryCode = entry.entryId.slice(0, 8).toUpperCase()
+        const activePass = pass?.entry === entry ? pass : undefined
+        const passTitle = labels && activePass ? t.pass + ' · ' + labels[entry.subjects.indexOf(activePass.subject)] : ''
+        const canCheckIn = entry.state !== 'pending' && Date.parse(entry.endsAt) > Date.now()
+        return (
+          <Card key={entry.entryId} className="panel-card settings-card wrap-anywhere">
+            <Card.Header>
+              <Card.Title>{t.event} · {eventCode}</Card.Title>
+            </Card.Header>
+            <Card.Content className="grid gap-3">
+              <p>{t.entry} · {entryCode}</p>
+              <p>{t.ends} · <time dateTime={entry.endsAt}>{new Date(entry.endsAt).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}</time></p>
+              <p role="status">{t[entry.state]}</p>
+              {!labels ? <p role="alert">{t.noLabels}</p> : confirm === entry ? (
+                <div className="grid gap-3">
+                  <div role="alert">
+                    <p>{t.confirm}</p>
+                    <p>{t.event} · {eventCode}</p>
+                    <p>{t.entry} · {entryCode}</p>
+                    <p>{t.participants} · {labels.length}</p>
+                    <ul>{labels.map(label => <li key={label}>{label}</li>)}</ul>
+                  </div>
+                  <Button isDisabled={busy} onPress={() => setConfirm(undefined)} variant="secondary">{t.back}</Button>
+                  <Button isDisabled={busy} onPress={() => void request({ entry, cancel: true })}>{t.send}</Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-3">
+                  {canCheckIn ? labels.map((label, i) => (
+                    <Button key={label} isDisabled={busy} onPress={() => { setConfirm(undefined); void request({ entry, subject: entry.subjects[i] }) }}>
+                      {t.pass} · {label}
+                    </Button>
+                  )) : <ul>{labels.map(label => <li key={label}>{label}</li>)}</ul>}
+                  {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { setPass(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
+                </div>
+              )}
+              {labels && activePass && <div className="grid gap-3">
+                <QRCodeSVG
+                  aria-label={passTitle}
+                  className="mx-auto h-auto max-w-full"
+                  level="M"
+                  ref={qr}
+                  marginSize={4}
+                  size={224}
+                  value={activePass.code}
+                />
+                <p role="status">{passTitle} <code className="block wrap-anywhere">{activePass.code}</code></p>
+                <Button onPress={() => setPass(undefined)} variant="secondary">{t.hide}</Button>
+              </div>}
+            </Card.Content>
+          </Card>
+        )
+      })}
       {(data || error) && <div className="flex flex-wrap gap-3">
         {data && page > 1 && <Button isDisabled={busy} onPress={() => { clear(); setPage(page - 1) }}>{t.prev}</Button>}
         <Button isDisabled={busy} variant="secondary" onPress={() => void request()}>{t.reload}</Button>

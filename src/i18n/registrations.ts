@@ -1,7 +1,9 @@
 export const registrationMessages = {
   en: {
     title: 'My event registrations', closed: 'New registrations are closed.', empty: 'No active registrations.',
-    entry: 'Registration', ends: 'Ends', confirmed: 'Confirmed', pending: 'Under review',
+    event: 'Event code', entry: 'Application code', participants: 'Participants',
+    noLabels: 'Cannot verify participant labels. Please contact staff before checking in or requesting cancellation.',
+    ends: 'Ends', confirmed: 'Confirmed', pending: 'Under review',
     cancel_pending: 'Cancellation under review. Existing arrangements remain valid.',
     cancel: 'Request cancellation', confirm: 'Request cancellation for everyone in this registration? Arrangements remain valid until approval.',
     send: 'Submit request', back: 'Back', pass: 'Check-in code', hide: 'Hide code',
@@ -11,7 +13,9 @@ export const registrationMessages = {
   },
   'zh-Hant': {
     title: '我的活動報名', closed: '目前未開放新報名。', empty: '目前沒有進行中的報名。',
-    entry: '報名', ends: '活動結束', confirmed: '已確認', pending: '報名待審核',
+    event: '活動代碼', entry: '申請代碼', participants: '參加人數',
+    noLabels: '無法核對參加者標籤，請聯繫同工協助報到或申請取消。',
+    ends: '活動結束', confirmed: '已確認', pending: '報名待審核',
     cancel_pending: '取消申請待審核，原安排仍有效。',
     cancel: '申請取消', confirm: '要為這筆報名的所有人申請取消嗎？同工核准前，原安排仍有效。',
     send: '送出申請', back: '返回', pass: '報到碼', hide: '隱藏報到碼',
@@ -21,7 +25,9 @@ export const registrationMessages = {
   },
   'zh-Hans': {
     title: '我的活动报名', closed: '目前未开放新报名。', empty: '目前没有进行中的报名。',
-    entry: '报名', ends: '活动结束', confirmed: '已确认', pending: '报名待审核',
+    event: '活动代码', entry: '申请代码', participants: '参加人数',
+    noLabels: '无法核对参加者标签，请联系工作人员协助签到或申请取消。',
+    ends: '活动结束', confirmed: '已确认', pending: '报名待审核',
     cancel_pending: '取消申请待审核，原安排仍有效。',
     cancel: '申请取消', confirm: '要为这笔报名的所有人申请取消吗？工作人员批准前，原安排仍有效。',
     send: '提交申请', back: '返回', pass: '报到码', hide: '隐藏报到码',
@@ -31,7 +37,9 @@ export const registrationMessages = {
   },
   ja: {
     title: 'イベント申込一覧', closed: '新規受付は停止中です。', empty: '現在の申し込みはありません。',
-    entry: '申し込み', ends: '終了日時', confirmed: '確定済み', pending: '審査中',
+    event: 'イベントコード', entry: '申込コード', participants: '参加人数',
+    noLabels: '参加者の識別情報を確認できません。受付やキャンセルはスタッフにお問い合わせください。',
+    ends: '終了日時', confirmed: '確定済み', pending: '審査中',
     cancel_pending: 'キャンセル審査中です。承認までは予約が有効です。',
     cancel: 'キャンセル申請', confirm: 'この申し込みの全員分をキャンセルしますか？承認までは予約が有効です。',
     send: '申請を送信', back: '戻る', pass: '受付コード', hide: 'コードを隠す',
@@ -41,7 +49,9 @@ export const registrationMessages = {
   },
   ko: {
     title: '내 행사 신청', closed: '신규 신청이 중단되었습니다.', empty: '진행 중인 신청이 없습니다.',
-    entry: '신청', ends: '종료 일시', confirmed: '확정', pending: '심사 중',
+    event: '행사 코드', entry: '신청 코드', participants: '참가 인원',
+    noLabels: '참가자 표시를 확인할 수 없습니다. 체크인 또는 취소는 담당자에게 문의하세요.',
+    ends: '종료 일시', confirmed: '확정', pending: '심사 중',
     cancel_pending: '취소 심사 중입니다. 승인 전까지 기존 예약이 유지됩니다.',
     cancel: '취소 신청', confirm: '이 신청에 포함된 모든 분의 취소를 요청할까요? 승인 전까지 기존 예약이 유지됩니다.',
     send: '신청서 제출', back: '뒤로', pass: '체크인 코드', hide: '코드 숨기기',
