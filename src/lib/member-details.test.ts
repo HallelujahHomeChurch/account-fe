@@ -43,11 +43,21 @@ function fixture(scenario = '', serverOffset?: number) {
       expect(new Headers(init.headers).has('X-HHC-Member-Envelope')).toBe(false)
       const read = request.payload.fields
       const operationId = request.payload.receiptId ?? request.operationId.split('.')[1]
+      if (scenario.startsWith('recovery-') && !read) {
+        if (request.method === 'PUT') throw new Error('response lost')
+        if (scenario === 'recovery-plain') return new Response('', { status: 412 })
+        const missing = scenario === 'recovery-absent'
+        Object.assign(response, { status: missing ? 412 : 400,
+          payload: { error_code: missing ? 'ACC_MEMBER_DETAILS_CONFLICT' : 'ACC_MEMBER_DETAILS_INVALID' } })
+      } else if (scenario === 'section-denied' && request.method === 'PUT') {
+        Object.assign(response, { status: 403, payload: { error_code: 'ACC_MEMBER_DETAILS_FORBIDDEN' } })
+      } else {
       if (scenario === 'section-lost' && request.method === 'PUT') throw new Error('connection lost')
       if (scenario === 'section-conflict' && request.method === 'PUT') return new Response('', { status: 409 })
       Object.assign(response, { payload: read
         ? (scenario === 'section-extra' ? { emergencyName: 'SyntheticPrivate', emergencyMobile: '+12345' } : { emergencyName: 'SyntheticPrivate' })
         : { operationId: scenario === 'section-other' ? crypto.randomUUID() : operationId, expiresAt: request.issuedAt + 300, version: etag.slice(1, -1) } })
+      }
     }
     if (scenario === 'invalid-details' && currentSession !== sessionId) Object.assign(response, { payload: { details: { ...details, familyName: 42 } } })
     if (scenario === 'owner') response.subject = 'different'
@@ -64,7 +74,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: 200, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' ? {} : { ETag: etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' ? {} : { ETag: etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -222,6 +232,33 @@ describe('encrypted member profile sections', () => {
     expect(requests[1].precondition).toEqual({ ifMatch: etag.slice(1, -1) })
     expect(new Headers(calls[1].headers).get('If-Match')).toBe(etag)
     expect(receipt.operationId).toBe(String(requests[1].operationId).split('.')[1])
+  })
+  it.each(['recovery-expired', 'recovery-absent', 'recovery-plain'])('requires an authenticated terminal receipt result before reloading %s', async scenario => {
+    const { section } = setup(scenario)
+    await section.read(['emergencyName'], signal)
+    await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toMatchObject({ uncertain: true })
+    await expect(section.reconcile(signal)).rejects.toThrow()
+    await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toThrow()
+    const read = section.read(['emergencyName'], signal)
+    if (scenario === 'recovery-plain') await expect(read).rejects.toThrow()
+    else await expect(read).resolves.toMatchObject({ etag })
+  })
+  it('keeps the operation when a post-write authorization check fails', async () => {
+    const { section, requests } = setup('section-denied')
+    await section.read(['emergencyName'], signal)
+    await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toMatchObject({ status: 403, uncertain: true })
+    expect((await section.reconcile(signal)).operationId).toBe(String(requests[1].operationId).split('.')[1])
+  })
+  it('distinguishes cancellation before and after dispatch', async () => {
+    const { section, requests } = setup()
+    await section.read(['emergencyName'], signal)
+    await expect(section.patch({ emergencyName: null }, etag, AbortSignal.abort())).rejects.toThrow()
+    expect(requests).toHaveLength(1)
+    await section.read(['emergencyName'], signal)
+    const controller = new AbortController()
+    section.onDispatch = () => controller.abort()
+    await expect(section.patch({ emergencyName: null }, etag, controller.signal)).rejects.toMatchObject({ uncertain: true })
+    await expect(section.reconcile(signal)).resolves.toHaveProperty('operationId')
   })
   it('retains the same operation across a lost result and only reconciles by POST', async () => {
     const { section, requests } = setup('section-lost')

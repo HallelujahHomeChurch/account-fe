@@ -16,6 +16,8 @@ export class MemberDetailsError extends Error {
   readonly uncertain: boolean
   constructor(code: string, status = 0, uncertain = false) { super('Member details request could not be completed'); this.name = 'MemberDetailsError'; this.code = code; this.status = status; this.uncertain = uncertain }
 }
+// Only an authenticated envelope can establish a terminal receipt result.
+class VerifiedMemberFailure extends MemberDetailsError {}
 function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value) }
 function exact(value: unknown, fields: string[]): value is Record<string, unknown> { return object(value) && Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field)) }
 
@@ -84,12 +86,13 @@ class MemberTransport {
   onDispatch?:()=>void
   get binding() { return this.sessionId }
   constructor(send: MemberTransportFetch, subject: string) { this.send = send; this.subject = subject }
-  protected async request(method: Method, payload: unknown, etag: string | null, signal: AbortSignal, endpoint: Endpoint = '/member-details', operation = crypto.randomUUID()) {
+  protected async request(method: Method, payload: unknown, etag: string | null, signal: AbortSignal, endpoint: Endpoint = '/member-details', operation = crypto.randomUUID(), markSent?: () => void) {
     const write = method === 'PUT' || method === 'DELETE'
     let sent = false
     const dispatch = () => {
       if (write) this.onDispatch?.()
       sent = true
+      markSent?.()
     }
     return memberDeadline(signal, scoped => this.exchange(method,payload,etag,scoped,dispatch,endpoint,operation),
       () => new MemberDetailsError('timeout', 0, sent && write))
@@ -146,7 +149,8 @@ class MemberTransport {
       signal.throwIfAborted()
       if (!response.ok) {
         if (!exact(decoded.payload, ['error_code']) || typeof decoded.payload.error_code !== 'string' || !/^ACC_[A-Z_]+$/.test(decoded.payload.error_code)) throw new MemberDetailsError('invalid_response', 0, write)
-        throw new MemberDetailsError(decoded.payload.error_code, response.status, response.status >= 500 && write)
+        const postWriteCheck = endpoint === '/member-profile/sections' && (response.status === 401 || response.status === 403)
+        throw new VerifiedMemberFailure(decoded.payload.error_code, response.status, write && (response.status >= 500 || postWriteCheck))
       }
       const version = response.headers.get('ETag')
       if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, write)
@@ -249,13 +253,17 @@ export class MemberSectionClient extends MemberTransport {
     const id = crypto.randomUUID()
     this.busy = true
     this.loaded = undefined
-    this.pending = id
+    let sent = false
     try {
-      const result = await this.request('PUT', { ...this.scope, patch }, etag, signal, sectionsPath, id)
+      const result = await this.request('PUT', { ...this.scope, patch }, etag, signal, sectionsPath, id, () => {
+        sent = true
+        this.pending = id
+      })
       const saved = receipt(result, id)
       this.pending = undefined
       return saved
     } catch (error) {
+      if (sent && signal.aborted) throw new MemberDetailsError('aborted', 0, true)
       if (error instanceof MemberDetailsError && !error.uncertain) this.pending = undefined
       throw error
     } finally { this.busy = false }
@@ -270,6 +278,13 @@ export class MemberSectionClient extends MemberTransport {
       const saved = receipt(result, id)
       this.pending = undefined
       return saved
+    } catch (error) {
+      if (error instanceof VerifiedMemberFailure &&
+        ((error.status === 412 && error.code === 'ACC_MEMBER_DETAILS_CONFLICT') ||
+         (error.status === 400 && error.code === 'ACC_MEMBER_DETAILS_INVALID'))) {
+        this.pending = undefined
+      }
+      throw error
     } finally { this.busy = false }
   }
 }

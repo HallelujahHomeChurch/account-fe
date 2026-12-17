@@ -86,7 +86,10 @@ function sanitizeText(value: string) {
     .replace(sensitiveValue, '$1=[redacted]')
 }
 
-const memberPrivateFields = new Set(['familyName', 'givenName', 'gender', 'identityDocument', 'mobile', 'responseKey', 'X-HHC-Member-Envelope'])
+const memberPrivateFields = new Set(['familyName', 'givenName', 'gender', 'identityDocument', 'mobile',
+  'passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry',
+  'issuingCountry', 'birthDate', 'address', 'emergencyName', 'emergencyMobile',
+  'emergencyRelationship', 'responseKey', 'X-HHC-Member-Envelope'])
 function memberPrivateContext(event?: Record<string, unknown>) {
   if (typeof location !== 'undefined' && ['/profile/member-details', '/data-requests'].some(path => location.pathname === path || location.pathname.startsWith(path + '/'))) return true
   const request = event?.request
