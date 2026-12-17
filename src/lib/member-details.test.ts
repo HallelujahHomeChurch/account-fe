@@ -21,12 +21,12 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals())
 afterEach(() => vi.useRealTimers())
 
-function fixture(scenario = '') {
+function fixture(scenario = '', serverOffset?: number) {
   let currentSession = sessionId
   const calls: RequestInit[] = []
   const requests: Record<string, unknown>[] = []
   const send: MemberTransportFetch = async (path, init) => {
-    if (path.endsWith('/transport-key')) return Response.json({ version: 1, subject: scenario === 'bootstrap-owner' ? 'different' : subject, sessionId: currentSession, keyId: 'transport-v1', expiresAt: Math.floor(Date.now() / 1000) + 120, publicJwk: { kty: publicJwk.kty, n: publicJwk.n, e: publicJwk.e, alg: 'RSA-OAEP-256', kid: 'transport-v1', use: 'enc' } })
+    if (path.endsWith('/transport-key')) return Response.json({ version: 1, subject: scenario === 'bootstrap-owner' ? 'different' : subject, sessionId: currentSession, keyId: 'transport-v1', expiresAt: Math.floor(Date.now() / 1000) + (serverOffset ?? 0) + 120, publicJwk: { kty: publicJwk.kty, n: publicJwk.n, e: publicJwk.e, alg: 'RSA-OAEP-256', kid: 'transport-v1', use: 'enc' } }, { headers: serverOffset === undefined ? {} : { 'X-HHC-Member-Server-Time': String(Math.floor(Date.now()/1000) + serverOffset) } })
     calls.push(init)
     const wire = init.body ?? new Headers(init.headers).get('X-HHC-Member-Envelope')
     expect(typeof wire).toBe('string')
@@ -121,4 +121,26 @@ it('does not re-pin an editor after an invalid GET in a replacement session', as
  await expect(client.load(signal)).rejects.toMatchObject({ code: 'invalid_response' })
  await expect(client.save(details, etag, signal)).rejects.toMatchObject({ code: 'session_changed', status: 401 })
  expect(calls).toHaveLength(2)
+})
+
+it.each([-30, -3, -1, 1, 3, 30])('uses server clock across request and response with offset %s', async offset => {
+ vi.useFakeTimers()
+ const { client, requests } = fixture('', offset)
+ const signal = new AbortController().signal
+ await client.load(signal)
+ await client.save(details, etag, signal)
+ for (const request of requests) {
+  expect(request.issuedAt).toBe(Math.floor(Date.now()/1000) + offset)
+  expect(String(request.operationId).split('.')[0]).toBe(String(request.issuedAt))
+ }
+})
+
+it.each(['1, 1','00','-1','1.5','not-time'])('rejects malformed bootstrap clock %s', async header => {
+ const {readMemberClock} = await import('./member-details')
+ expect(()=>readMemberClock(new Response(null,{headers:{'X-HHC-Member-Server-Time':header}}),0,10)).toThrow()
+})
+it('charges the full round trip and refuses the last second', async () => {
+ const {readMemberClock} = await import('./member-details')
+ const clock = readMemberClock(new Response(null,{headers:{'X-HHC-Member-Server-Time':'1700000000'}}),0,1100)
+ expect(()=>clock.check(1700000002)).toThrow()
 })

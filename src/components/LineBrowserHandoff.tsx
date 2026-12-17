@@ -2,10 +2,11 @@ import { Button, Dialog } from '@hallelujahhomechurch/ui'
 import { useEffect, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { useLocale } from '../i18n/locale-context'
-import { externalBrowserHref } from '../lib/line-browser-handoff'
+import { memberDetailsMessages } from '../i18n/member-details'
+import { externalBrowserHref, memberHandoffLink } from '../lib/line-browser-handoff'
 
 export function LineBrowserHandoff() {
-  const { messages } = useLocale()
+  const { messages, locale } = useLocale()
   const copy = messages.lineBrowser
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -14,7 +15,15 @@ export function LineBrowserHandoff() {
   }, [])
   const restarting = new URLSearchParams(window.location.search).has('auth_request_id')
   const description = restarting ? copy.restartAuth : copy.description
-  const href = externalBrowserHref(window.location.href)
+  const link = memberHandoffLink()
+  const href = externalBrowserHref(link ?? window.location.href)
+  const [copyState, setCopyState] = useState<'manual'|'copied'>()
+  const labels=memberDetailsMessages[locale]
+  async function copyLink(){
+    if(!link)return
+    try{await navigator.clipboard.writeText(link);setCopyState('copied')}
+    catch{setCopyState('manual')}
+  }
 
   return <main className="line-browser-handoff">
     <section aria-labelledby="line-browser-brand">
@@ -29,6 +38,9 @@ export function LineBrowserHandoff() {
         </div>
       </Dialog>
       {!restarting && <p className="line-browser-handoff__manual">{copy.manual}</p>}
+      {link && !open && <><Button onPress={()=>void copyLink()}>{labels.copy}</Button>
+       {copyState==='manual' && <input readOnly aria-label={labels.copy} value={link} ref={input=>{input?.focus();input?.select()}}/>}
+       {copyState==='copied' && <p role="status">{labels.copied}</p>}</>}
     </section>
   </main>
 }
