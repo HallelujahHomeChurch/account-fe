@@ -1,18 +1,21 @@
 import { Input, Label, Select, TextField } from '@hallelujahhomechurch/ui'
 import { useLocale } from '../i18n/locale-context'
+import { registrationMemberMessages } from '../i18n/registration-member'
+import { registrationField, type RegistrationField } from '../lib/registration-member'
 import { formMessages } from '../i18n/registration-form'
 import type { FormField } from '../lib/registration-form'
 
 type Props = {
   field: FormField
   scope: string
+  available?: readonly RegistrationField[]
   reviewing: boolean
   disabled: boolean
   invalid: boolean
   change: (values: string[]) => void
 }
 
-export function RegistrationAnswer({ field, scope, reviewing, disabled, invalid, change }: Props) {
+export function RegistrationAnswer({ field, scope, available, reviewing, disabled, invalid, change }: Props) {
   const { locale } = useLocale()
   const t = formMessages[locale]
   const { question: q, values } = field
@@ -21,7 +24,16 @@ export function RegistrationAnswer({ field, scope, reviewing, disabled, invalid,
   const options = q.Options ?? []
   const value = values[0] ?? ''
   function control() {
-    if (q.Kind === 'member') return <><strong>{label}</strong><p>{t.profile}</p></>
+    if (q.Kind === 'member') {
+      const m = registrationMemberMessages[locale]
+      if (!available || !registrationField(q.Field)) return <><strong>{label}</strong><p>{t.profile}</p></>
+      const ready = available.includes(q.Field)
+      return <>
+        <strong>{label}</strong>
+        <p role={invalid ? 'alert' : undefined}>{m[q.Field]} · {ready ? m.ready : m.missing}</p>
+        {!ready && <a className="underline" href="/profile/member-details">{m.complete}</a>}
+      </>
+    }
     if (reviewing) return <dl><dt className="font-semibold">{label}</dt>
       <dd className="whitespace-pre-wrap">{values.map(v => options.find(o => o.ID === v)?.Label ?? v).join(' / ') || t.none}</dd></dl>
     if (q.Kind === 'single' || q.Kind === 'multi') return (

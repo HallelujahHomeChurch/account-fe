@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App, { PostLoginContinuation } from './App'
 import { AuthProvider, useAuth, type AuthApi } from './auth/auth-context'
 import { LocaleProvider } from './i18n/locale-context'
-import { MemberDetailsClient } from './lib/member-details'
+import { MemberDetailsClient, MemberSubjectClient } from './lib/member-details'
 import { ApiError } from './lib/api'
 import { clearLineLinkAutoContinue, markLineLinkAutoContinue } from './lib/line-link-intent'
 import { clearPostLoginReturnTo, hasPostLoginReturnTo, savePostLoginReturnTo } from './auth/auth-routes'
@@ -954,6 +954,110 @@ describe('My event registrations', () => {
       else expect(screen.queryByText('Try a form')).toBeNull()
       expect(operations.registrationForms.listRegistrationForms).not.toHaveBeenCalled()
     } finally { vi.unstubAllEnvs() }
+  })
+
+  it.each([
+    { self: true, details: true, eligible: true, mfa: true, intake: false, dev: true, expected: 'form' },
+    { self: true, details: true, eligible: true, mfa: false, intake: false, dev: true, expected: 'setup' },
+    { self: true, details: true, eligible: true, mfa: true, intake: true, dev: true, expected: 'hidden' },
+    { self: true, details: true, eligible: true, mfa: true, intake: false, dev: false, expected: 'hidden' },
+    { self: false, details: true, eligible: true, mfa: true, intake: false, dev: true, expected: 'hidden' },
+    { self: true, details: false, eligible: true, mfa: true, intake: false, dev: true, expected: 'hidden' },
+    { self: true, details: true, eligible: false, mfa: true, intake: false, dev: true, expected: 'hidden' },
+  ])('gates self review with $self / $details / $eligible / $mfa / $intake / $dev', async ({ self, details, eligible, mfa, intake, dev, expected }) => {
+    vi.stubEnv('VITE_REGISTRATION_PILOT', '1')
+    vi.stubEnv('DEV', dev)
+    try {
+      const account: AuthApi = {
+        ...signedInApi, me: async () => ({ id: 'u1', email: 'synthetic@example.test', mfa: { enabled: mfa } }),
+        memberTransportFetch: vi.fn(async () => new Response()),
+        getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false,
+          memberProfileSelfEnabled: self, memberDetailsEnabled: details }),
+      }
+      const operations = {
+        listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ memberDetailsEligible: eligible, responsibilities: [] }),
+        queryMyRegistrations: vi.fn().mockResolvedValue({ total: 0, intakeEnabled: intake, rows: [] }),
+        registrationForms: { listRegistrationForms: vi.fn() },
+      }
+      render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+      await waitFor(() => expect(operations.queryMyRegistrations).toHaveBeenCalled())
+      if (details && eligible) await waitFor(() => expect(account.memberTransportFetch).toHaveBeenCalled())
+      if (expected === 'form') expect(await screen.findByRole('button', { name: 'Try a form' })).toBeVisible()
+      else expect(screen.queryByText('Try a form')).toBeNull()
+      if (expected === 'setup') expect(await screen.findByText(/Set up an authenticator in Security/)).toBeVisible()
+      else expect(screen.queryByText(/Set up an authenticator in Security/)).toBeNull()
+      expect(operations.registrationForms.listRegistrationForms).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  it('keeps only the pending code step through membership and list refresh on app switch', async () => {
+    vi.stubEnv('VITE_REGISTRATION_PILOT', '1')
+    const hidden = vi.spyOn(document, 'hidden', 'get')
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    const directory = vi.spyOn(MemberSubjectClient.prototype, 'subjects').mockResolvedValue([{subjectId:crypto.randomUUID(),kind:'self'}])
+    const session = vi.spyOn(MemberSubjectClient.prototype, 'sameSession').mockResolvedValue(true)
+    const consent = vi.spyOn(MemberSubjectClient.prototype, 'reviewRegistration')
+    const change = (value: boolean) => {
+      hidden.mockReturnValue(value)
+      visibility.mockReturnValue(value ? 'hidden' : 'visible')
+      fireEvent(document, new Event('visibilitychange'))
+    }
+    try {
+      const account: AuthApi = {
+        ...signedInApi, me: async () => ({ id: 'u1', email: 'synthetic@example.test', mfa: { enabled: true } }),
+        memberTransportFetch: vi.fn(async () => new Response()),
+        getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false,
+          memberProfileSelfEnabled: true, memberDetailsEnabled: true }),
+      }
+      const end = '2099-01-01T00:00:00Z'
+      const operations = {
+        listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ memberDetailsEligible: true, responsibilities: [] }),
+        queryMyRegistrations: vi.fn().mockResolvedValue({ total: 0, intakeEnabled: false, rows: [] }),
+        registrationForms: {listRegistrationForms: vi.fn().mockResolvedValue({rows:[{
+          eventId:crypto.randomUUID(), endsAt:end, visibleUntil:end, submissionEnabled:false,
+          form:{Pages:[{Title:'Sample event', Questions:[{Kind:'member', Individual:true, Field:'name'}]}]},
+        }]})},
+      }
+      render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+      fireEvent.click(await screen.findByText('Try a form'))
+      const code = 'Authenticator code'
+      fireEvent.change(screen.getByLabelText(code), {target:{value:'123'}})
+      change(true)
+      expect(screen.queryByLabelText(code)).toBeNull()
+      change(false)
+      expect(await screen.findByLabelText(code)).toHaveValue('')
+      expect(directory).not.toHaveBeenCalled()
+      fireEvent.change(screen.getByLabelText(code), {target:{value:'120001'}})
+      fireEvent.click(screen.getByText('Verify my identity'))
+      fireEvent.click(await screen.findByText('Find events'))
+      fireEvent.click(await screen.findByText(/Sample event/))
+      const agree = /I agree to check these fields/
+      fireEvent.click(screen.getByLabelText(agree))
+      fireEvent.change(screen.getByLabelText(code), {target:{value:'123'}})
+      change(true)
+      expect(screen.queryByLabelText(agree)).toBeNull()
+      change(false)
+      fireEvent(window, new Event('focus'))
+      expect(await screen.findByLabelText(agree)).toBeChecked()
+      expect(screen.getByLabelText(code)).toHaveValue('')
+      expect(consent).not.toHaveBeenCalled()
+      expect(directory).toHaveBeenCalledOnce()
+      expect(session.mock.calls.length).toBeGreaterThan(1)
+      expect(operations.queryMyRegistrations.mock.calls.length).toBeGreaterThan(1)
+      change(true)
+      operations.getMyAccess.mockResolvedValue({memberDetailsEligible:false, responsibilities:[]})
+      change(false)
+      await screen.findByText('New registrations are closed.')
+      expect(screen.queryByLabelText(agree)).toBeNull()
+      expect(screen.queryByText('Try a form')).toBeNull()
+    } finally {
+      hidden.mockRestore()
+      visibility.mockRestore()
+      directory.mockRestore()
+      session.mockRestore()
+      consent.mockRestore()
+      vi.unstubAllEnvs()
+    }
   })
 
   const row = {

@@ -32,8 +32,12 @@ export function project(form: FormDefinition, count: number, input: Draft) {
   return { pages, draft, common, people }
 }
 
-export function validate({ question, values }: FormField) {
-  if (question.Kind === 'member') return question.Required ? 'profile' : undefined
+export function validate(field: FormField) {
+  return validateWithProfile(field, [])
+}
+
+export function validateWithProfile({ question, values }: FormField, available: readonly string[]) {
+  if (question.Kind === 'member') return question.Required && !available.includes(question.Field ?? '') ? 'profile' : undefined
   if (!values.length) return question.Required ? 'invalid' : undefined
   const value = values[0]
   if (question.Kind !== 'multi' && values.length !== 1) return 'invalid'
