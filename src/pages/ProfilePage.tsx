@@ -1,3 +1,4 @@
+import { FamilyLinkEntry } from '../components/FamilyLinkEntry'
 import { markProfileSaved } from '../lib/analytics-events'
 import { Button, Card, FieldError, Form, Input, Label, Modal, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -15,7 +16,7 @@ import { useAuthCapabilitiesState } from '../auth/use-auth-capabilities'
 import { authErrorMessage } from '../auth/auth-form'
 import { displayAccountName } from '../lib/account-display'
 
-export function ProfilePage({ memberDetailsAvailable = false, sectionsAvailable = false }: { memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
+export function ProfilePage({ familyEnabled = false, memberDetailsAvailable = false, sectionsAvailable = false }: { familyEnabled?: boolean; memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
   const auth = useAuth()
   const navigate = useNavigate()
   const { capabilities, error: capabilityError, retry: retryCapabilities } = useAuthCapabilitiesState()
@@ -121,6 +122,7 @@ export function ProfilePage({ memberDetailsAvailable = false, sectionsAvailable 
               </Button>
             </div>
           ) : null}
+          {familyEnabled && <div className="settings-row"><FamilyLinkEntry /></div>}
           <NewsletterPreferenceRow key={profile.id} />
         </Card.Content>
       </Card>

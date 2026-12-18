@@ -9,10 +9,11 @@
   overflow-wrap: anywhere;
 }
 
-.member-section-nav {
+.member-subsection {
   display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 1rem;
+  padding-block-start: 1.25rem;
+  border-top: 1px solid var(--color-line);
 }
 
 .member-details-page :is(.member-details-fields, .profile-section-fields) {

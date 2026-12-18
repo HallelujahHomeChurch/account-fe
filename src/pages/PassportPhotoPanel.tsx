@@ -22,7 +22,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   const base = passportPhotoMessages[locale]
   const labels = selfProfileMessages[locale]
   const t = { ...base, interrupted: labels.interrupted, ...(selfService && {
-    hint: labels.photoHint, format: labels.format, invalid: labels.invalidPhoto,
+    failed: labels.failed, hint: labels.photoHint, format: labels.format, invalid: labels.invalidPhoto,
   }) }
   const [status, setStatus] = useState(client.status)
   const [file, setFile] = useState<File>()
@@ -35,7 +35,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   const camera = useRef<HTMLInputElement>(null)
   const preparing = useRef<AbortController | null>(null)
   const [resizing, setResizing] = useState(false)
-  const canSubmit = !paused && !resizing && !busy && /^\d{6}$/.test(code)
+  const canSubmit = !paused && !resizing && !busy && (selfService || /^\d{6}$/.test(code))
   const expiresAt = status?.expiresAt
 
   // Keep the native file input mounted across a camera handoff. The parent
@@ -129,7 +129,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
     setProblem(undefined)
     setCode('')
     try {
-      const result = await client.perform(action, code, attempt.signal, action === 'upload' ? file : undefined)
+      const result = await client.perform(action, selfService ? null : code, attempt.signal, action === 'upload' ? file : undefined)
       if (attempt.signal.aborted || document.hidden) return
       if (result) setPreview(result)
     } catch (error) {
@@ -174,10 +174,10 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
       </>}
     </>}
     {!paused && (!selfService || !status || !!expiresAt || !!file) && <>
-      <TextField value={code} onChange={setCode} isDisabled={busy}>
+      {!selfService && <TextField value={code} onChange={setCode} isDisabled={busy}>
         <Label>{sectionMessages[locale].code}</Label>
         <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} />
-      </TextField>
+      </TextField>}
       {!status && <Button isDisabled={!canSubmit} onPress={() => void submit('status')}>{t.check}</Button>}
       {file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{t.upload}</Button>}
       {expiresAt && <>

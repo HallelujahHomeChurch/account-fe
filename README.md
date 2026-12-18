@@ -178,8 +178,9 @@ and passport details each have independent read, save and clear actions.
 Clearing a section leaves every other section and the photo intact.
 
 The additional sections require a single self subject for `member_edit`
-bound to the same session, plus a fresh authenticator code at each step.
-Link members without an authenticator to Security. The app masks private
+bound to the same session. No extra authenticator enrollment or code is
+required to manage one's own data. The main card displays all text fields.
+The second card checks photo status without fetching a preview. The app masks private
 fields on backgrounding and verifies eligibility and session on return.
 Additional drafts and camera selections stay in memory for up to 90 seconds
 while hidden. They are dropped on navigation, session change or expiry.
@@ -207,9 +208,11 @@ service version that predates entry-bound passes.
 
 At `/family`, `family_links_enabled` enables member-to-member links independently
 of `family_review_enabled` for dependent applications. Both require member
-eligibility. Share the invitation once, then compare the check code privately
-before confirming. A link grants no proxy access. Consent to automatic grouping
-is per link and must be mutual. Leaving a group stops automatic rejoining for
+eligibility. Enter the verified email of a family member. The generic acknowledgement
+does not reveal whether it matched. Only the recipient sees a pending invitation
+in their account, valid for 15 minutes. No external email is sent. Confirming
+a direct family link groups both members automatically for shared events.
+A link grants no proxy access. Leaving a group stops automatic rejoining for
 that event. Members still register individually.
 
 At `/registrations`, enable payment reminders for one participant to receive

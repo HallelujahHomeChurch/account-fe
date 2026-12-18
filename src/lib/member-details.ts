@@ -229,8 +229,8 @@ function receipt(result: { payload: unknown; etag: string | null; serverTime: nu
 
 export type ProfileSubject = { subjectId: string; kind: 'self' | 'child' | 'elder' }
 
-function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string) {
-  if (purpose !== 'member_edit') return {}
+function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string | null) {
+  if (purpose !== 'member_edit' || mfaCode === null) return {}
   if (!mfaCode || !/^[0-9]{6}$/.test(mfaCode)) throw new MemberDetailsError('factor_required')
   return { mfaCode }
 }
@@ -270,9 +270,9 @@ export class MemberSubjectClient extends MemberTransport {
     return { available: data.available as RegistrationField[], remainingMs }
   }
 
-  async subjects(code: string, signal: AbortSignal, expectedSession?: string): Promise<ProfileSubject[]> {
-    // Only the explicit, fresh-factor unlock may start a new binding.
+  async subjects(code: string | null, signal: AbortSignal, expectedSession?: string): Promise<ProfileSubject[]> {
     this.self = undefined
+    if (code === null && !expectedSession) throw new MemberDetailsError('session_required')
     this.sessionId = expectedSession ?? null
     const { payload, etag, sessionId } = await this.request('POST', {
       purpose: 'member_edit', action: 'subjects', ...factor('member_edit', code),
@@ -316,7 +316,7 @@ export class MemberSectionClient extends MemberTransport {
     this.sessionId = expectedSession ?? null
   }
 
-  async read(fields: readonly string[], signal: AbortSignal, code?: string) {
+  async read(fields: readonly string[], signal: AbortSignal, code?: string | null) {
     const keys = [...fields]
     if (this.busy || this.pending || !keys.length || new Set(keys).size !== keys.length ||
       !keys.every(k => sectionFields[this.scope.section].includes(k))) throw new MemberDetailsError('invalid_read')
@@ -336,7 +336,7 @@ export class MemberSectionClient extends MemberTransport {
     } finally { this.busy = false }
   }
 
-  async patch(changes: Record<string, string | null>, etag: string | null, signal: AbortSignal, code?: string) {
+  async patch(changes: Record<string, string | null>, etag: string | null, signal: AbortSignal, code?: string | null) {
     const patch = { ...changes }
     const loaded = this.loaded
     if (this.busy || this.pending || !loaded || loaded.etag !== etag || !Object.keys(patch).length ||
@@ -363,7 +363,7 @@ export class MemberSectionClient extends MemberTransport {
 
   get hasPendingWrite() { return this.pending !== undefined }
 
-  async reconcile(signal: AbortSignal, code?: string) {
+  async reconcile(signal: AbortSignal, code?: string | null) {
     const id = this.pending
     if (!id || this.busy) throw new MemberDetailsError('no_pending_write')
     this.busy = true
@@ -436,7 +436,7 @@ export class PassportPhotoClient extends MemberTransport {
     return this.current
   }
 
-  async perform(action: PhotoAction, code: string, signal: AbortSignal, file?: File) {
+  async perform(action: PhotoAction, code: string | null, signal: AbortSignal, file?: File) {
     const prior = this.status
     if (this.busy || (action !== 'status' && !prior) ||
         ((action === 'preview' || action === 'delete') && !prior?.expiresAt) ||

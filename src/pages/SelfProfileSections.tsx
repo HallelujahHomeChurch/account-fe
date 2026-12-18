@@ -1,8 +1,7 @@
 import './profile-sections.css'
 import { AlertDialog, Button, Card, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { useAuth } from '../auth/auth-context'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { FamilyLinkEntry } from '../components/FamilyLinkEntry'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { useLocale } from '../i18n/locale-context'
 import { memberDetailsMessages } from '../i18n/member-details'
@@ -18,36 +17,34 @@ import { PassportPhotoPanel } from './PassportPhotoPanel'
 type TextSection = 'additional' | 'travel' | 'emergency'
 type Section = 'basic' | TextSection | 'photo'
 type Context = { owner: string; send: MemberTransportFetch; session: string; paused: boolean; onDirty: (dirty: boolean) => void }
-type Props = Context & { children: ReactNode; photoEnabled: boolean; basicBusy: boolean; basicDirty: boolean }
-const sections: Section[] = ['basic', 'additional', 'emergency', 'travel', 'photo']
+type Props = Context & { children: ReactNode; photoEnabled: boolean; familyEnabled: boolean }
+const sections: TextSection[] = ['additional', 'emergency', 'travel']
 
-export function SelfProfileSections(props: Props) {
-  const { locale, messages } = useLocale()
+export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, children, onDirty }: Props) {
+  const { locale } = useLocale()
   const t = selfProfileMessages[locale]
   const m = memberDetailsMessages[locale]
-  const { paused, photoEnabled, basicBusy, basicDirty, children, onDirty } = props
-  const mfa = useAuth().profile?.mfa
-  const verified = mfa?.enabled && (!mfa.methods || mfa.methods.some(method => method.type === 'totp'))
-  const [selected, select] = useState<Section>('basic')
   const [person, setPerson] = useState<ProfileSubject>()
+  const [failed, setFailed] = useState(false)
   const [expired, setExpired] = useState(false)
-  const [dirty, setDirty] = useState(false)
+  const dirty = useRef(new Set<Section>())
   const hiddenSince = useRef<number | undefined>(undefined)
-  const title = (id: Section) => id === 'emergency' ? sectionMessages[locale].emergency : t[id]
-
-  useLayoutEffect(() => {
-    onDirty(dirty)
-    return () => onDirty(false)
-  }, [dirty, onDirty])
-
-  // The access gate rechecks membership and the basic client rechecks the
-  // session before unmasking. A new binding remounts this component.
+  const report = useCallback((section: Section, value: boolean) => {
+    if (value) dirty.current.add(section)
+    else dirty.current.delete(section)
+    onDirty(dirty.current.size > 0)
+  }, [onDirty])
+  const lock = useCallback(() => {
+    setPerson(undefined)
+    setFailed(true)
+    dirty.current.clear()
+    onDirty(false)
+  }, [onDirty])
+  useLayoutEffect(() => () => onDirty(false), [onDirty])
   useLayoutEffect(() => {
     function clear() {
       setExpired(true)
-      setDirty(false)
-      select('basic')
-      setPerson(undefined)
+      lock()
     }
     if (paused) hiddenSince.current ??= Date.now()
     if (hiddenSince.current !== undefined && Date.now() - hiddenSince.current >= 90_000) clear()
@@ -58,50 +55,83 @@ export function SelfProfileSections(props: Props) {
       clearTimeout(timer)
       window.removeEventListener('pagehide', clear)
     }
-  }, [paused])
+  }, [paused, lock])
 
-  function change(key: Section) {
-    if (key === selected || (basicBusy && key !== 'basic') || paused || (dirty && !window.confirm(m.leave))) return
-    setDirty(false)
-    setExpired(false)
-    select(key)
-  }
+  useEffect(() => {
+    if (paused || failed || person) return
+    const attempt = new AbortController()
+    const directory = new MemberSubjectClient(send, owner)
+    void directory.subjects(null, attempt.signal, session).then(rows => {
+      attempt.signal.throwIfAborted()
+      if (directory.binding !== session || rows.length !== 1 || rows[0].kind !== 'self') throw new Error()
+      setPerson(rows[0])
+    }).catch(() => { if (!attempt.signal.aborted) lock() })
+    return () => attempt.abort()
+  }, [send, owner, session, paused, failed, person, lock])
 
-  const options = sections.filter(id => id !== 'photo' || photoEnabled)
-  const current = options.includes(selected) ? selected : 'basic'
+  const context = { owner, send, session, paused, lock, report }
   return <>
     {paused && <Skeleton className="account-page-skeleton" label={m.loading} />}
     <div hidden={paused}>
-      <div className="profile-section-fields grid gap-4">
-        <p>{t.intro}</p>
-        <nav className="member-section-nav" aria-label={m.title}>
-          {options.map(id => <Button key={id} variant={current === id ? 'primary' : 'secondary'}
-            aria-pressed={current === id} isDisabled={basicBusy && id !== 'basic'} onPress={() => change(id)}>
-            {title(id)}
-          </Button>)}
-        </nav>
-        {expired && <p role="alert">{t.expired}</p>}
-        {current === 'basic' ? !paused && children : <Card className="panel-card settings-card wrap-anywhere">
-          <Card.Header><Card.Title>{title(current)}</Card.Title></Card.Header>
+      <div className="profile-section-fields grid gap-5">
+        <Card className="panel-card settings-card">
+          <Card.Header>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Card.Title className="font-semibold">{t.form}</Card.Title>
+              {familyEnabled && !paused && <FamilyLinkEntry />}
+            </div>
+          </Card.Header>
+          <Card.Content className="profile-section-fields grid gap-5">
+            <p>{t.intro}</p>
+            <section aria-label={t.basic}><h2 className="mb-3 font-semibold">{t.basic}</h2>{!paused && children}</section>
+            {failed ? <div role="alert"><p>{expired ? t.expired : t.failed}</p>
+              <Button onPress={() => { setExpired(false); setFailed(false) }}>{m.retry}</Button></div>
+              : !person ? <Skeleton label={m.loading} /> : sections.map(section => {
+                const title = section === 'emergency' ? sectionMessages[locale].emergency : t[section]
+                return <section key={section} aria-label={title} className="member-subsection">
+                  <h2 className="font-semibold">{title}</h2>
+                  <SectionEditor {...context} person={person} section={section} />
+                </section>
+              })}
+          </Card.Content>
+        </Card>
+        {photoEnabled && person && <Card className="panel-card settings-card">
+          <Card.Header><Card.Title className="font-semibold">{t.upload}</Card.Title></Card.Header>
           <Card.Content className="profile-section-fields grid gap-3">
-            {!verified ? <>
-              <p>{t.mfa}</p>
-              <Link className="underline" to="/security#mfa">{messages.security.enableMfa}</Link>
-            </> : <SectionEditor key={current} section={current} person={person} paused={paused}
-              owner={props.owner} send={props.send} session={props.session} setPerson={setPerson} onDirty={setDirty} />}
+            <SelfPhoto {...context} person={person} />
           </Card.Content>
         </Card>}
-        {basicDirty && current !== 'basic' && <p role="status">{t.unsaved}</p>}
       </div>
     </div>
   </>
 }
 
 type Editor = { client: MemberSectionClient; original: Record<string, string>; etag: string | null }
-type EditorProps = Context & {
-  section: TextSection | 'photo'
-  person?: ProfileSubject
-  setPerson: (person?: ProfileSubject) => void
+type EditorProps = Omit<Context, 'onDirty'> & {
+  person: ProfileSubject
+  lock: () => void
+  report: (section: Section, dirty: boolean) => void
+}
+
+function SelfPhoto({ send, owner, person, session, paused, lock, report }: EditorProps) {
+  const { locale } = useLocale()
+  const [client, setClient] = useState<PassportPhotoClient>()
+  const onDirty = useCallback((value: boolean) => report('photo', value), [report])
+  useEffect(() => {
+    if (paused || client) return
+    const request = new AbortController()
+    const next = new PassportPhotoClient(send, owner, person, session)
+    void next.perform('status', null, request.signal).then(() => {
+      if (!request.signal.aborted) setClient(next)
+    }).catch(error => {
+      if (request.signal.aborted) return
+      if (error instanceof MemberDetailsError && [401, 403].includes(error.status)) lock()
+      else setClient(next)
+    })
+    return () => request.abort()
+  }, [client, send, owner, person, session, paused, lock])
+  return client ? <PassportPhotoPanel client={client} person={sectionMessages[locale].self} onLocked={lock}
+    selfService paused={paused} onDirty={onDirty} /> : <Skeleton label={memberDetailsMessages[locale].loading} />
 }
 
 const fieldLimits: Record<string, number> = {
@@ -120,49 +150,50 @@ function invalidValue(key: string, value: string) {
   return [...value].length > fieldLimits[key] || /\p{Cc}/u.test(value)
 }
 
-function SectionEditor({ section, person, setPerson, owner, send, session, paused, onDirty }: EditorProps) {
+function SectionEditor({ section, person, lock, owner, send, session, paused, report }: EditorProps & { section: TextSection }) {
   const { locale, messages } = useLocale()
   const s = sectionMessages[locale]
   const t = selfProfileMessages[locale]
-  const [code, setCode] = useState('')
   const [editor, setEditor] = useState<Editor>()
   const [draft, setDraft] = useState<Record<string, string>>()
   const [values, setValues] = useState<Record<string, string>>({})
   const [phone, setPhone] = useState(splitMobile(null))
-  const [photo, setPhoto] = useState(() => section === 'photo' && person
-    ? new PassportPhotoClient(send, owner, person, session) : undefined)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<'failed' | 'uncertain' | 'reread' | 'changed' | 'interrupted'>()
   const [saved, setSaved] = useState(false)
   const [invalid, setInvalid] = useState<string>()
   const request = useRef<AbortController | null>(null)
-  const fields = section === 'photo' ? [] : sectionFields[section]
+  const fields = sectionFields[section]
   const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
   const dirty = !!draft || !!Object.keys(changes).length
   const pending = editor?.client.hasPendingWrite
-  const canSubmit = !paused && !busy && /^\d{6}$/.test(code)
+  const canSubmit = !paused && !busy
   const notices = { ...s, ...t }
   const m = memberDetailsMessages[locale]
   useLayoutEffect(() => {
-    if (!photo) onDirty(dirty || !!pending)
-  }, [dirty, pending, onDirty, photo])
+    report(section, dirty || !!pending)
+  }, [dirty, pending, report, section])
   useLayoutEffect(() => () => request.current?.abort(), [])
-  useLayoutEffect(() => {
-    if (paused) setCode('')
-  }, [paused])
-
-  function lock() {
-    setPerson(undefined)
-    setDraft(undefined)
-    setPhoto(undefined)
-    setEditor(undefined)
-    setValues({})
-    setPhone(splitMobile(null))
-    setProblem('failed')
-    onDirty(false)
-  }
+  useEffect(() => {
+    if (paused || editor || problem) return
+    const attempt = new AbortController()
+    const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', subjectId: person.subjectId, section }, session)
+    void client.read(fields, attempt.signal, null).then(result => {
+      attempt.signal.throwIfAborted()
+      if (client.binding !== session) return lock()
+      setEditor({ client, original: result.values, etag: result.etag })
+      setValues(result.values)
+      setPhone(splitMobile(result.values.emergencyMobile ?? null))
+    }).catch(error => {
+      if (attempt.signal.aborted) return
+      if (error instanceof MemberDetailsError && [401, 403].includes(error.status)) lock()
+      else setProblem('failed')
+    })
+    return () => attempt.abort()
+  }, [paused, person, session, owner, section, send, editor, problem, lock, fields])
   function edit(key: string, next: string) {
+    setSaved(false)
     setInvalid(undefined)
     setValues(previous => ({ ...previous, [key]: next }))
   }
@@ -175,7 +206,7 @@ function SectionEditor({ section, person, setPerson, owner, send, session, pause
   }
 
   async function submit(clear = false) {
-    if (paused || document.hidden || request.current || !canSubmit) return
+    if (!editor || paused || document.hidden || request.current || !canSubmit) return
     const invalidKey = !clear && !pending && fields.find(key => invalidValue(key, values[key]?.trim() ?? ''))
     if (invalidKey) {
       setInvalid(invalidKey)
@@ -185,34 +216,13 @@ function SectionEditor({ section, person, setPerson, owner, send, session, pause
     const attempt = new AbortController()
     request.current = attempt
     const { signal } = attempt
-    setCode('')
     setBusy(true)
     setProblem(undefined)
     setSaved(false)
     setInvalid(undefined)
     try {
-      if (!person) {
-        const directory = new MemberSubjectClient(send, owner)
-        const rows = await directory.subjects(code, signal, session)
-        signal.throwIfAborted()
-        if (directory.binding !== session || rows.length !== 1 || rows[0].kind !== 'self') throw new Error()
-        setPerson(rows[0])
-        if (section === 'photo') setPhoto(new PassportPhotoClient(send, owner, rows[0], session))
-        return
-      }
-      if (section === 'photo') return
-      if (!editor) {
-        const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', subjectId: person.subjectId, section }, session)
-        const result = await client.read(fields, signal, code)
-        signal.throwIfAborted()
-        if (client.binding !== session) throw new Error()
-        setEditor({ client, original: result.values, etag: result.etag })
-        setValues(result.values)
-        setPhone(splitMobile(result.values.emergencyMobile ?? null))
-        return
-      }
-      if (pending) await editor.client.reconcile(signal, code)
-      else await editor.client.patch(clear ? Object.fromEntries(fields.map(k => [k, null])) : changes, editor.etag, signal, code)
+      if (pending) await editor.client.reconcile(signal, null)
+      else await editor.client.patch(clear ? Object.fromEntries(fields.map(k => [k, null])) : changes, editor.etag, signal, null)
       signal.throwIfAborted()
       setSaved(true)
       setValues({})
@@ -237,22 +247,20 @@ function SectionEditor({ section, person, setPerson, owner, send, session, pause
     }
   }
 
-  if (photo) return <PassportPhotoPanel client={photo} person={s.self} onLocked={lock}
-    selfService paused={paused} onDirty={onDirty} />
   if (paused) return null
+  if (!editor) return problem ? <div role="alert"><p>{notices[problem]}</p>
+    <Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div> : <Skeleton label={m.loading} />
   if (draft && editor) return <>
     <p role="alert">{m.conflict}</p>
     <ul>{Object.keys(draft).map(key => <li key={key}>{s[key as keyof typeof s]}</li>)}</ul>
     <Button onPress={() => restore(true)}>{m.keep}</Button>
     <Button variant="secondary" onPress={() => restore(false)}>{m.latest}</Button>
   </>
-  const label = !person ? t.unlock : pending ? s.reconcile : editor ? s.save : s.read
+  const label = pending ? s.reconcile : s.save
   return <>
-    <p>{t.verify}</p>
     {problem && <p className="form-error" role="alert">{notices[problem]}</p>}
     {saved && <p role="status">{s.saved}</p>}
     {editor && !pending && <>
-      <p>{t.clearField}</p>
       <div className="member-text-fields grid min-w-0 gap-3">
         {fields.map(key => key === 'emergencyMobile'
           ? <MobileNumberField key={key} draft={phone} label={s.emergencyMobile} name={key}
@@ -267,10 +275,7 @@ function SectionEditor({ section, person, setPerson, owner, send, session, pause
       </div>
       {invalid && <p role="alert" className="form-error">{s[invalid as keyof typeof s]} · {t.invalid}</p>}
     </>}
-    <TextField value={code} onChange={setCode} isDisabled={busy}>
-      <Label>{s.code}</Label>
-      <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} />
-    </TextField>
+    <div className="member-details-actions">
     <Button isDisabled={!canSubmit || (!!editor && !pending && !dirty)} isPending={busy}
       onPress={() => void submit()}>{label}</Button>
     {editor && !pending && Object.keys(editor.original).length > 0 &&
@@ -278,5 +283,6 @@ function SectionEditor({ section, person, setPerson, owner, send, session, pause
         trigger={<Button variant="secondary" isDisabled={!canSubmit}>{t.clearSection}</Button>}
         closeLabel={messages.security.cancel} cancelLabel={messages.security.cancel}
         confirmLabel={t.clearSection} onConfirm={() => submit(true)} />}
+    </div>
   </>
 }

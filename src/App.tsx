@@ -237,9 +237,9 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
+              <Route element={<><ProfilePage key={owner} familyEnabled={familyLinks && !!familyClient} memberDetailsAvailable={memberAllowed} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route path="/profile/member-details" element={memberAllowed || (selfEnabled && memberStatus === 'checking')
-                ? <MemberDetailsPage key={owner} draft={draft} selfEnabled={selfEnabled}
+                ? <MemberDetailsPage key={owner} draft={draft} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
                 : sections ? <Navigate replace to="/profile/sections" />
                 : memberStatus === 'unavailable' || (editorTransport && currentMemberAccess?.failed) ? memberRetry
