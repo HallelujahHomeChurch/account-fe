@@ -826,6 +826,7 @@ describe('My event registrations', () => {
     const operations = {
       listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ responsibilities: [] }),
       queryMyRegistrations: vi.fn().mockResolvedValue({ total: 1, intakeEnabled: false, rows: [row] }),
+      myRegistrationPreferences: vi.fn(),
       issueMyRegistrationPass: vi.fn().mockResolvedValue({ code: passCode }),
       requestMyRegistrationCancellation: vi.fn().mockResolvedValue(receipt),
     }
@@ -837,12 +838,37 @@ describe('My event registrations', () => {
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/login'))
     expect(ops.queryMyRegistrations).not.toHaveBeenCalled()
   })
+  it('binds a ticket change and reminder consent to the selected participant and latest revision', async () => {
+    const ops = open()
+    const user = userEvent.setup()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, intakeEnabled: false, preferencesEnabled: true, rows: [row] })
+    const base = { travel: true, reminders: false, ticket: 'self' }
+    ops.myRegistrationPreferences.mockResolvedValueOnce({ ...base, revision: passCode })
+      .mockResolvedValueOnce({ ...base, revision: row.entryVersion, pending: 'group' })
+      .mockResolvedValueOnce({ ...base, revision: receipt.entryVersion, pending: 'group', reminders: true })
+      .mockRejectedValueOnce({ status: 409 })
+    await user.click(await screen.findByText('Travel and reminders · 報名 ACED0002'))
+    const selection = { eventVersion: row.eventVersion, entryId: row.entryId, subjectId: row.subjects[1] }
+    expect(ops.myRegistrationPreferences).toHaveBeenCalledExactlyOnceWith(row.eventId, { ...selection, action: 'query' }, expect.any(AbortSignal))
+    await user.click(await screen.findByText('Request group ticket'))
+    expect(await screen.findByText('Under review · Group ticket')).toBeVisible()
+    expect(screen.getByText('Current · Own ticket')).toBeVisible()
+    expect(ops.myRegistrationPreferences.mock.calls[1][1]).toEqual({ ...selection, action: 'ticket', ticket: 'group', revision: passCode })
+    await user.click(screen.getByText('Allow payment reminders'))
+    expect(ops.myRegistrationPreferences.mock.calls[2][1]).toEqual({ ...selection, action: 'reminders', allow: true, revision: row.entryVersion })
+    expect(await screen.findByText('Stop payment reminders')).toBeVisible()
+    await user.click(screen.getByText('Withdraw ticket request'))
+    expect(ops.myRegistrationPreferences.mock.calls[3][1]).toEqual({ ...selection, action: 'withdraw', revision: receipt.entryVersion })
+    expect(await screen.findByText(/Registration changed/)).toBeVisible()
+    expect(screen.queryByText(/Current ·/)).toBeNull()
+  })
   it('keeps passes available with intake closed and confirms versioned cancellation', async () => {
     const ops = open()
     const user = userEvent.setup()
     expect(await screen.findByText('New registrations are closed.')).toBeVisible()
     expect(screen.getByText('報名 BEEF0001 · 回程 · 接駁 A')).toBeVisible()
     for (const id of [row.entryId, row.eventId, ...row.subjects]) expect(document.body.innerHTML).not.toContain(id)
+    expect(screen.queryByText(/Travel and reminders/)).toBeNull()
     expect(ops.issueMyRegistrationPass).not.toHaveBeenCalled()
     await user.click(screen.getByText('Check-in code · 報名 ACED0002'))
     expect(await screen.findByText(passCode)).toBeVisible()
