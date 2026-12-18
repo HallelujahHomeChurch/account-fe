@@ -92,6 +92,8 @@ export function FamilyPage({ client }: { client: AccountFamilyClient }) {
             {!rows.length && <p role="status">{t.empty}</p>}
             {rows.map(row => <div key={row.requestId} className="flex flex-wrap items-center gap-3">
               <strong>{t[row.kind]} · {row.requestId.slice(0, 8)}</strong><span>{t[row.state]}</span>
+              {row.state === 'approved' && row.subjectId && row.kind !== 'claim' &&
+                <span>{t.reference} · {row.subjectId.slice(0, 8).toUpperCase()}</span>}
               {row.state === 'pending' && <Button variant="secondary" onPress={() => setChoice(row)}>{t.withdraw}</Button>}
             </div>)}
           </>}

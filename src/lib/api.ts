@@ -75,6 +75,7 @@ export type AuthCapabilities = {
   providers: string[]
   registrationEnabled: boolean
   nicknameWriteEnabled?: boolean
+  memberProfileEditEnabled?: boolean
   familyReviewEnabled?: boolean
   memberDetailsEnabled?: boolean
   emailCorrectionEnabled?: boolean
@@ -536,7 +537,7 @@ export class AccountApi {
   }
 
   async getAuthCapabilities(): Promise<AuthCapabilities> {
-    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; family_review_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
+    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; family_review_enabled?: boolean; member_profile_edit_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
       '/oauth-providers',
       { auth: false },
     )
@@ -544,6 +545,7 @@ export class AccountApi {
       providers: response.providers ?? [],
       registrationEnabled: response.registration_enabled === true,
       nicknameWriteEnabled: response.nickname_write_enabled === true,
+      memberProfileEditEnabled: response.member_profile_edit_enabled === true,
       familyReviewEnabled: response.family_review_enabled === true,
       memberDetailsEnabled: response.member_details_enabled === true,
       emailCorrectionEnabled: response.dataRequests?.emailCorrection?.enabled === true,

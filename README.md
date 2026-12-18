@@ -178,3 +178,11 @@ change or reload, check the current list before making another request.
 No travel document or supporting identity data is accepted here. Event
 passes include the selected entry ID. Roll back this consumer before a
 service version that predates entry-bound passes.
+
+The private sections page at /profile/sections requires a verified eligible
+member, member_profile_edit_enabled and the encrypted transport. Use only
+synthetic pilot accounts. Read a subject and section before changing values.
+Use a fresh authenticator code at each step. A blank field explicitly clears
+the old value. An uncertain write can only be reconciled with the matching
+encrypted receipt. Hiding the page clears the form. Photo upload and event
+disclosure are unavailable. This rollout does not enable registrations.

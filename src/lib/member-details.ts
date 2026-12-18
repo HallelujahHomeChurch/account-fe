@@ -183,7 +183,7 @@ export class MemberDetailsClient extends MemberTransport {
   }
 }
 
-const sectionFields = {
+export const sectionFields = {
   travel: ['passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry', 'issuingCountry'],
   additional: ['birthDate', 'address'],
   emergency: ['emergencyName', 'emergencyMobile', 'emergencyRelationship'],
@@ -205,6 +205,35 @@ function receipt(result: { payload: unknown; etag: string | null; serverTime: nu
   return { operationId: id, version: data.version, expiresAt: Number(data.expiresAt) }
 }
 
+export type ProfileSubject = { subjectId: string; kind: 'self' | 'child' | 'elder' }
+
+function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string) {
+  if (purpose !== 'member_edit') return {}
+  if (!mfaCode || !/^[0-9]{6}$/.test(mfaCode)) throw new MemberDetailsError('factor_required')
+  return { mfaCode }
+}
+
+export class MemberSubjectClient extends MemberTransport {
+  async subjects(code: string, signal: AbortSignal): Promise<ProfileSubject[]> {
+    const { payload, etag } = await this.request('POST', {
+      purpose: 'member_edit', action: 'subjects', ...factor('member_edit', code),
+    }, null, signal, sectionsPath)
+    signal.throwIfAborted()
+    if (etag !== null || !exact(payload, ['subjects']) || !Array.isArray(payload.subjects) || !payload.subjects.length) {
+      throw new MemberDetailsError('invalid_response')
+    }
+    const seen = new Set<string>()
+    return payload.subjects.map((row, index) => {
+      if (!exact(row, ['subjectId', 'kind']) || typeof row.subjectId !== 'string' || !uuid.test(row.subjectId)
+        || seen.has(row.subjectId) || (index === 0 ? row.kind !== 'self' : row.kind !== 'child' && row.kind !== 'elder')) {
+        throw new MemberDetailsError('invalid_response')
+      }
+      seen.add(row.subjectId)
+      return row as ProfileSubject
+    })
+  }
+}
+
 // Each editor owns one immutable purpose, subject and section. Only the last
 // validated read can authorize a patch. Never keep plaintext for a retry.
 export class MemberSectionClient extends MemberTransport {
@@ -224,14 +253,14 @@ export class MemberSectionClient extends MemberTransport {
     this.scope = Object.freeze({ ...scope })
   }
 
-  async read(fields: readonly string[], signal: AbortSignal) {
+  async read(fields: readonly string[], signal: AbortSignal, code?: string) {
     const keys = [...fields]
     if (this.busy || this.pending || !keys.length || new Set(keys).size !== keys.length ||
       !keys.every(k => sectionFields[this.scope.section].includes(k))) throw new MemberDetailsError('invalid_read')
     this.loaded = undefined
     this.busy = true
     try {
-      const result = await this.request('POST', { ...this.scope, fields: keys }, null, signal, sectionsPath)
+      const result = await this.request('POST', { ...this.scope, ...factor(this.scope.purpose, code), fields: keys }, null, signal, sectionsPath)
       const values = result.payload
       if (!object(values) || (result.etag === null && Object.keys(values).length) ||
         Object.entries(values).some(([k, v]) => !keys.includes(k) || typeof v !== 'string' || !v.trim())) {
@@ -244,7 +273,7 @@ export class MemberSectionClient extends MemberTransport {
     } finally { this.busy = false }
   }
 
-  async patch(changes: Record<string, string | null>, etag: string | null, signal: AbortSignal) {
+  async patch(changes: Record<string, string | null>, etag: string | null, signal: AbortSignal, code?: string) {
     const patch = { ...changes }
     const loaded = this.loaded
     if (this.busy || this.pending || !loaded || loaded.etag !== etag || !Object.keys(patch).length ||
@@ -255,7 +284,7 @@ export class MemberSectionClient extends MemberTransport {
     this.loaded = undefined
     let sent = false
     try {
-      const result = await this.request('PUT', { ...this.scope, patch }, etag, signal, sectionsPath, id, () => {
+      const result = await this.request('PUT', { ...this.scope, ...factor(this.scope.purpose, code), patch }, etag, signal, sectionsPath, id, () => {
         sent = true
         this.pending = id
       })
@@ -269,12 +298,12 @@ export class MemberSectionClient extends MemberTransport {
     } finally { this.busy = false }
   }
 
-  async reconcile(signal: AbortSignal) {
+  async reconcile(signal: AbortSignal, code?: string) {
     const id = this.pending
     if (!id || this.busy) throw new MemberDetailsError('no_pending_write')
     this.busy = true
     try {
-      const result = await this.request('POST', { ...this.scope, receiptId: id }, null, signal, sectionsPath)
+      const result = await this.request('POST', { ...this.scope, ...factor(this.scope.purpose, code), receiptId: id }, null, signal, sectionsPath)
       const saved = receipt(result, id)
       this.pending = undefined
       return saved

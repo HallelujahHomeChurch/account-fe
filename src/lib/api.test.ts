@@ -549,6 +549,7 @@ describe('AccountApi', () => {
 	  registrationEnabled: true,
 	  nicknameWriteEnabled: true,
       familyReviewEnabled: false,
+      memberProfileEditEnabled: false,
       memberDetailsEnabled: false,
       emailCorrectionEnabled: false,
 	})

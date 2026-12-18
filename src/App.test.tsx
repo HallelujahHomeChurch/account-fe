@@ -760,6 +760,34 @@ it('offers retry if initial capability lookup never returns',async()=>{
  }finally{vi.useRealTimers()}
 })
 
+describe('Private profile sections', () => {
+  function open(enabled: boolean) {
+    const send = vi.fn().mockResolvedValue(new Response(null, {status: 403}))
+    const account: AuthApi = {...signedInApi, memberTransportFetch: send, getAuthCapabilities: async () => ({
+      providers: [], registrationEnabled: false, memberProfileEditEnabled: enabled,
+    })}
+    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible:true,responsibilities:[]}),listMyResources:vi.fn().mockResolvedValue([])}
+    render(<MemoryRouter initialEntries={['/profile/sections']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+    return send
+  }
+  it('requires the server gate before revealing the profile editor', async () => {
+    const send = open(false)
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent(/^\/profile$/))
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('waits for explicit verification before requesting any encrypted information', async () => {
+    const send = open(true)
+    const user = userEvent.setup()
+    const code = await screen.findByLabelText(/Authenticator code/)
+    expect(send).not.toHaveBeenCalled()
+    await user.type(code, '123456')
+    await user.click(screen.getByRole('button',{name:'Verify and choose person'}))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(send).toHaveBeenCalledOnce()
+    expect(document.body.innerHTML).not.toContain('123456')
+  })
+})
+
 describe('Family review pilot', () => {
   function familyPage(enabled: boolean) {
     const family = {

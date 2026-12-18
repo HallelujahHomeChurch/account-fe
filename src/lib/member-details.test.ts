@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto'
 import { CompactEncrypt, compactDecrypt, exportJWK, generateKeyPair } from 'jose'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { MemberSectionClient, MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
+import { MemberSubjectClient, MemberSectionClient, MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
 
 const subject = 'c4015644-700b-4385-934e-d928bb8b93a3'
 const sessionId = 'a'.repeat(64)
@@ -59,6 +59,10 @@ function fixture(scenario = '', serverOffset?: number) {
         : { operationId: scenario === 'section-other' ? crypto.randomUUID() : operationId, expiresAt: request.issuedAt + 300, version: etag.slice(1, -1) } })
       }
     }
+    if (request.payload?.action === 'subjects') {
+      const self = { subjectId: subject, kind: 'self' }
+      Object.assign(response, { etag: '', payload: { subjects: scenario === 'duplicate' ? [self, self] : [self] } })
+    }
     if (scenario === 'invalid-details' && currentSession !== sessionId) Object.assign(response, { payload: { details: { ...details, familyName: 42 } } })
     if (scenario === 'owner') response.subject = 'different'
     if (scenario === 'message') response.messageId = crypto.randomUUID()
@@ -74,7 +78,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' ? {} : { ETag: etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || request.payload?.action === 'subjects' ? {} : { ETag: etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -291,5 +295,24 @@ describe('encrypted member profile sections', () => {
         scenario === 'section-other' ? { uncertain: true } : { status: 409, uncertain: false })
       expect(requests).toHaveLength(2)
     }
+  })
+})
+
+describe('profile editor', () => {
+  it('encrypts a fresh factor for subject selection, scoped reads and writes', async () => {
+    const {send, calls, requests} = fixture()
+    const signal = new AbortController().signal
+    const list = new MemberSubjectClient(send, subject)
+    expect(await list.subjects('123450', signal)).toEqual([{ subjectId: subject, kind: 'self' }])
+    const section = new MemberSectionClient(send, subject, {purpose:'member_edit', subjectId:subject, section:'emergency'})
+    await expect(section.read(['emergencyName'], signal)).rejects.toThrow()
+    await section.read(['emergencyName'], signal, '123451')
+    await section.patch({emergencyName:'SyntheticPrivate'},etag,signal,'123452')
+    expect(requests.map(r => (r.payload as {mfaCode:string}).mfaCode)).toEqual(['123450','123451','123452'])
+    expect(JSON.stringify(calls)).not.toMatch(/12345[012]|SyntheticPrivate/)
+  })
+  it('refuses duplicate subject responses', async () => {
+    const {send} = fixture('duplicate')
+    await expect(new MemberSubjectClient(send, subject).subjects('123450',new AbortController().signal)).rejects.toThrow()
   })
 })
