@@ -50,6 +50,7 @@ function fixture(scenario = '', serverOffset?: number) {
       } })
       if (scenario === 'photo-leak') Object.assign(response.payload, { imageBase64: 'unexpected' })
       if (scenario === 'photo-etag') Object.assign(response.payload, { version: crypto.randomUUID() })
+      if (scenario === 'photo-edge') Object.assign(response.payload, { present: true, expiresAt: request.issuedAt + 1 })
       if (scenario === 'photo-expired') Object.assign(response.payload, { present: true, expiresAt: request.issuedAt })
       if (scenario === 'photo-conflict' && action === 'upload') Object.assign(response,
         { status: 412, payload: { error_code: 'ACC_MEMBER_DETAILS_CONFLICT' } })
@@ -382,6 +383,12 @@ describe('isolated passport photo transport', () => {
       expect(new Headers(call.headers).has('If-None-Match')).toBe(false)
       expect(call.body).not.toContain('unused-fixture-name')
     }
+  })
+
+  it('refuses a photo inside the server clock rounding margin', async () => {
+    const client = new PassportPhotoClient(fixture('photo-edge', 60).send, subject, self, sessionId)
+    await expect(client.perform('status', '100001', signal)).rejects.toMatchObject({code: 'expired'})
+    expect(client.status).toBeUndefined()
   })
 
   it.each(['photo-etag', 'photo-leak', 'photo-expired'])('rejects invalid status %s', async scenario => {

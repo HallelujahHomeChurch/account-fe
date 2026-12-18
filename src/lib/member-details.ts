@@ -63,7 +63,7 @@ export function isMemberDetails(value: unknown): value is MemberDetails {
 export function readMemberClock(response: Response, startedMs: number, receivedMs: number) {
   const raw = response.headers.get('X-HHC-Member-Server-Time')
   if (raw === null) {
-    return { issuedAt: Math.floor(Date.now()/1000), check(expires: number) {
+    return { issuedAt: Math.floor(Date.now()/1000), remainingMs: (expires: number) => expires * 1000 - Date.now(), check(expires: number) {
       const now = Math.floor(Date.now()/1000)
       if (now >= expires) throw new MemberDetailsError('expired')
       return now
@@ -72,7 +72,9 @@ export function readMemberClock(response: Response, startedMs: number, receivedM
   if (!/^[1-9]\d{0,11}$/.test(raw) || receivedMs < startedMs) throw new MemberDetailsError('invalid_response')
   const issuedAt = Number(raw)
   const wall = Date.now()
-  return { issuedAt, check(expires: number) {
+  const remainingMs = (expires: number) => (expires - issuedAt - 1) * 1000 - (receivedMs - startedMs)
+    - Math.max(performance.now() - receivedMs, Date.now() - wall, 0)
+  return { issuedAt, remainingMs, check(expires: number) {
     const elapsed = Math.max(performance.now() - receivedMs, Date.now() - wall, 0)
     const latest = issuedAt + 1 + Math.floor((receivedMs - startedMs + elapsed)/1000)
     if (latest >= expires) throw new MemberDetailsError('expired')
@@ -171,7 +173,7 @@ class MemberTransport {
       }
       const version = response.headers.get('ETag')
       if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, write)
-      return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse, status: response.status }
+      return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse, remainingMs: clock.remainingMs, status: response.status }
     } catch (error) {
       if (signal.aborted) throw signal.reason
       if (error instanceof MemberDetailsError) throw sent && write && error.status === 0 ? new MemberDetailsError(error.code, 0, true) : error
@@ -340,7 +342,7 @@ export class MemberSectionClient extends MemberTransport {
   }
 }
 
-type PhotoStatus = { version: string; expiresAt?: number }
+type PhotoStatus = { version: string; expiresAt?: number; remainingMs?: () => number }
 export type PhotoAction = 'status' | 'preview' | 'upload' | 'delete'
 
 export function validPhotoFile(file: File) {
@@ -416,8 +418,11 @@ export class PassportPhotoClient extends MemberTransport {
       }
       const preview = action === 'preview' ? decodePreview(data.imageBase64) : undefined
       const expiresAt = data.present ? Number(data.expiresAt) : undefined
-      this.current = Object.freeze({ version: data.version, expiresAt })
-      if (preview && expiresAt) return { preview, lifetimeMs: Math.min(30, expiresAt - result.serverTime) * 1000 }
+      const remainingMs = expiresAt ? () => result.remainingMs(expiresAt) : undefined
+      const lifetimeMs = Math.floor(Math.min(30_000, remainingMs?.() ?? 0))
+      if (expiresAt && lifetimeMs <= 0) throw new MemberDetailsError('expired')
+      this.current = Object.freeze({ version: data.version, expiresAt, remainingMs })
+      if (preview && expiresAt) return { preview, lifetimeMs }
     } finally { this.busy = false }
   }
 }

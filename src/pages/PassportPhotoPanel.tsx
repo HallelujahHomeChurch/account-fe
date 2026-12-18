@@ -19,7 +19,6 @@ export function PassportPhotoPanel({ client, person, onLocked }: PhotoPanelProps
   const [preview, setPreview] = useState<{ preview: Blob; lifetimeMs: number }>()
   const image = useRef<HTMLImageElement>(null)
   const request = useRef<AbortController | null>(null)
-  const camera = useRef<HTMLInputElement>(null)
   const canSubmit = !busy && /^\d{6}$/.test(code)
   const expiresAt = status?.expiresAt
 
@@ -44,6 +43,18 @@ export function PassportPhotoPanel({ client, person, onLocked }: PhotoPanelProps
     }
   }, [preview])
 
+  useLayoutEffect(() => {
+    if (!status?.remainingMs) return
+    const timer = setTimeout(() => {
+      setStatus(undefined)
+      setCode('')
+      setPreview(undefined)
+      setFile(undefined)
+      if (!request.current) setProblem('changed')
+    }, Math.min(2_147_483_647, status.remainingMs()))
+    return () => clearTimeout(timer)
+  }, [status])
+
   function choose(next?: File) {
     if (document.hidden || request.current) return
     const invalid = next && !validPhotoFile(next)
@@ -66,7 +77,7 @@ export function PassportPhotoPanel({ client, person, onLocked }: PhotoPanelProps
       if (attempt.signal.aborted) return
       if (error instanceof MemberDetailsError) {
         if (error.status === 401 || error.status === 403) return onLocked()
-        if (error.status === 412) return setProblem('changed')
+        if (error.code === 'expired' || error.status === 412) return setProblem('changed')
         if (error.code === 'invalid_file' || (error.status === 400 && action === 'upload')) return setProblem('invalid')
       }
       setProblem(action === 'upload' || action === 'delete' ? 'unknown' : 'failed')
@@ -94,14 +105,6 @@ export function PassportPhotoPanel({ client, person, onLocked }: PhotoPanelProps
         labels={{ add: t.select, drop: t.drop, selectedFiles: t.selected, tooManyFiles: t.format,
           totalSizeExceeded: t.format, filesAdded: () => t.selected, fileRemoved: () => t.discarded }}
         onFilesAdded={files => choose(files[0])} onRemove={() => choose()} />
-      {!file && <>
-        <input ref={camera} type="file" hidden accept="image/jpeg,image/png" capture="environment"
-          onChange={event => {
-            choose(event.currentTarget.files?.[0])
-            event.currentTarget.value = ''
-          }} />
-        <Button variant="secondary" isDisabled={busy} onPress={() => camera.current?.click()}>{t.camera}</Button>
-      </>}
     </>}
     <TextField value={code} onChange={setCode} isDisabled={busy}>
       <Label>{sectionMessages[locale].code}</Label>
