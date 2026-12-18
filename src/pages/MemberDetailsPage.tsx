@@ -43,8 +43,9 @@ function normalized(editor: Draft) {
   }
 }
 
-export function MemberDetailsPage({ draft, selfEnabled = false, photoEnabled = false, suspended = false }: {
+export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = false, photoEnabled = false, suspended = false }: {
   draft?: MemberDraft
+  familyEnabled?: boolean
   selfEnabled?: boolean
   photoEnabled?: boolean
   suspended?: boolean
@@ -63,6 +64,7 @@ export function MemberDetailsPage({ draft, selfEnabled = false, photoEnabled = f
     typeof globalThis.AbortSignal?.prototype.throwIfAborted === 'function' &&
     typeof Intl.DisplayNames === 'function',
   )
+  const send = useMemo(() => auth.api.memberTransportFetch?.bind(auth.api), [auth.api])
   const client = useMemo(
     () =>
       supported && owner && auth.api.memberTransportFetch
@@ -305,71 +307,64 @@ export function MemberDetailsPage({ draft, selfEnabled = false, photoEnabled = f
       {state === 'loading' ? (
         <Skeleton className="account-page-skeleton" label={t.loading} />
       ) : editor ? (
-        <Card className="panel-card settings-card">
-          <Card.Header>
-            <Card.Title>{selfEnabled ? labels.basic : t.title}</Card.Title>
-          </Card.Header>
-          <Card.Content>
-            <Form onSubmit={submit} autoComplete="off">
-              <fieldset disabled={state !== 'ready'} className="member-details-fields">
-                <legend className="sr-only">{t.title}</legend>
-                {(['familyName', 'givenName', 'gender', 'identityDocument'] as const).map((field) =>
-                  field === 'gender' ? (
-                    <MemberGenderSelect
-                      key={field}
-                      value={editor.fields.gender}
-                      isDisabled={state !== 'ready'}
-                      onChange={gender => edit({ ...editor, fields: { ...editor.fields, gender } })}
-                    />
-                  ) : (
-                    <TextField
-                      key={field}
-                      name={field}
-                      type="text"
-                      value={editor.fields[field] ?? ''}
-                      isInvalid={invalid === field}
-                      onChange={(value) => edit({ ...editor, fields: { ...editor.fields, [field]: value || null } })}
-                      autoComplete="off"
-                    >
-                      <Label>{t[field]}</Label>
-                      <Input aria-describedby={invalid === field ? 'member-field-help' : undefined} />
-                      {invalid === field && (
-                        <span id="member-field-help" className="form-error">
-                          {field === 'identityDocument' ? t.idFormat : t.invalid}
-                        </span>
-                      )}
-                    </TextField>
-                  ),
-                )}
-                <MobileNumberField
-                  draft={editor.phone}
+        <Form onSubmit={submit} autoComplete="off">
+          <fieldset disabled={state !== 'ready'} className="member-details-fields">
+            <legend className="sr-only">{t.title}</legend>
+            {(['familyName', 'givenName', 'gender', 'identityDocument'] as const).map((field) =>
+              field === 'gender' ? (
+                <MemberGenderSelect
+                  key={field}
+                  value={editor.fields.gender}
                   isDisabled={state !== 'ready'}
-                  invalid={invalid === 'mobile'}
-                  onDirty={(phone) => edit({ ...editor, phone })}
+                  onChange={gender => edit({ ...editor, fields: { ...editor.fields, gender } })}
                 />
-              </fieldset>
-              {invalid && (
-                <p role="alert" className="form-error">
-                  {t[invalid]} · {t.invalid}
-                </p>
-              )}
-              <div className="member-details-actions">
-                <Button type="submit" isDisabled={state !== 'ready'}>
-                  {t.save}
-                </Button>
-                <Button
-                  variant="ghost"
-                  isDisabled={!editor.etag || state !== 'ready'}
-                  onPress={() => {
-                    if (window.confirm(selfEnabled ? labels.confirmBasic : t.confirm)) void write(null)
-                  }}
+              ) : (
+                <TextField
+                  key={field}
+                  name={field}
+                  type="text"
+                  value={editor.fields[field] ?? ''}
+                  isInvalid={invalid === field}
+                  onChange={(value) => edit({ ...editor, fields: { ...editor.fields, [field]: value || null } })}
+                  autoComplete="off"
                 >
-                  {selfEnabled ? labels.clearBasic : t.remove}
-                </Button>
-              </div>
-            </Form>
-          </Card.Content>
-        </Card>
+                  <Label>{t[field]}</Label>
+                  <Input aria-describedby={invalid === field ? 'member-field-help' : undefined} />
+                  {invalid === field && (
+                    <span id="member-field-help" className="form-error">
+                      {field === 'identityDocument' ? t.idFormat : t.invalid}
+                    </span>
+                  )}
+                </TextField>
+              ),
+            )}
+            <MobileNumberField
+              draft={editor.phone}
+              isDisabled={state !== 'ready'}
+              invalid={invalid === 'mobile'}
+              onDirty={(phone) => edit({ ...editor, phone })}
+            />
+          </fieldset>
+          {invalid && (
+            <p role="alert" className="form-error">
+              {t[invalid]} · {t.invalid}
+            </p>
+          )}
+          <div className="member-details-actions">
+            <Button type="submit" isDisabled={state !== 'ready'}>
+              {t.save}
+            </Button>
+            <Button
+              variant="ghost"
+              isDisabled={!editor.etag || state !== 'ready'}
+              onPress={() => {
+                if (window.confirm(selfEnabled ? labels.confirmBasic : t.confirm)) void write(null)
+              }}
+            >
+              {selfEnabled ? labels.clearBasic : t.remove}
+            </Button>
+          </div>
+        </Form>
       ) : null}
   </>
   return (
@@ -379,14 +374,16 @@ export function MemberDetailsPage({ draft, selfEnabled = false, photoEnabled = f
         <h1>{t.title}</h1>
         <Link to="/profile">{t.back}</Link>
       </div>
-      {selfEnabled && owner && editor?.session && auth.api.memberTransportFetch && state !== 'failed' ? (
+      {selfEnabled && owner && editor?.session && send && state !== 'failed' ? (
         <SelfProfileSections key={editor.session} owner={owner} session={editor.session}
           paused={suspended || state === 'loading'} photoEnabled={photoEnabled}
-          send={auth.api.memberTransportFetch.bind(auth.api)} onDirty={setSectionDirty}
-          basicBusy={state === 'busy' || state === 'compare' || state === 'recover'} basicDirty={dirty}>
+          send={send} onDirty={setSectionDirty} familyEnabled={familyEnabled}>
           {basic}
         </SelfProfileSections>
-      ) : suspended ? <Skeleton className="account-page-skeleton" label={t.loading} /> : basic}
+      ) : suspended ? <Skeleton className="account-page-skeleton" label={t.loading} /> :
+        <Card className="panel-card settings-card"><Card.Header><Card.Title>{t.title}</Card.Title></Card.Header>
+          <Card.Content>{basic}</Card.Content>
+        </Card>}
     </section>
   )
 }
