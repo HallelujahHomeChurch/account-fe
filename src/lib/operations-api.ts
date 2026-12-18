@@ -18,7 +18,8 @@ export type ResourceReservation = Schemas['ResourceReservation']
 export type OperationsAccess = Schemas['AccessSnapshot'] & { memberDetailsEligible?: boolean }
 export type MyRegistrationPage = Schemas['MyRegistrationPage']
 export type RegistrationPreferences = Schemas['RegistrationPreferences']
-type RegistrationMethods = Pick<OperationsClient, 'myRegistrationPreferences' | 'queryMyRegistrations' | 'issueMyRegistrationPass' | 'requestMyRegistrationCancellation'>
+export type RegistrationCompanions = Schemas['RegistrationCompanions']
+type RegistrationMethods = Pick<OperationsClient, 'myRegistrationCompanions' | 'myRegistrationPreferences' | 'queryMyRegistrations' | 'issueMyRegistrationPass' | 'requestMyRegistrationCancellation'>
 export type RegistrationFormClient = Pick<OperationsClient, 'listRegistrationForms' | 'reviewRegistrationForm' | 'submitMyRegistration'>
 export type OperationsApiClient = RegistrationMethods & {
   readonly registrationForms?: RegistrationFormClient
@@ -64,6 +65,10 @@ export class OperationsApi implements OperationsApiClient {
 
   queryMyRegistrations(...args: Parameters<OperationsClient['queryMyRegistrations']>) {
     return this.client.queryMyRegistrations(...args)
+  }
+
+  myRegistrationCompanions(...args: Parameters<OperationsClient['myRegistrationCompanions']>) {
+    return this.client.myRegistrationCompanions(...args)
   }
 
   myRegistrationPreferences(...args: Parameters<OperationsClient['myRegistrationPreferences']>) {

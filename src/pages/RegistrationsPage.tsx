@@ -6,19 +6,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/auth-context'
 import { useLocale } from '../i18n/locale-context'
 import { registrationMessages } from '../i18n/registrations'
-import type { MyRegistrationPage, RegistrationPreferences } from '../lib/operations-api'
+import { companionMessages } from '../i18n/companions'
+import { RegistrationCompanionPanel } from './RegistrationCompanionPanel'
+import { isRegistrationUuid, validCompanions, type CompanionAction } from '../lib/registration-companions'
+import type { MyRegistrationPage, RegistrationPreferences, RegistrationCompanions } from '../lib/operations-api'
 
 type Entry = MyRegistrationPage['rows'][number]
 type PreferenceChange = { action: 'ticket'; ticket: 'self' | 'group' } | { action: 'withdraw' } | { action: 'reminders'; allow: boolean }
 type Selection = { entry: Entry; subject: string; preferences: RegistrationPreferences }
-type Action = { entry: Entry; subject: string; setting: { action: 'query' } | PreferenceChange; revision?: string } | { entry: Entry; subject: string } | { entry: Entry; cancel: true }
-type Problem = 'denied' | 'failed' | 'stale' | 'uncertain'
+type CompanionSelection = { entry: Entry; subject: string; group: RegistrationCompanions }
+type Action = { entry: Entry; subject: string; companion: CompanionAction; revision?: string } | { entry: Entry; subject: string; setting: { action: 'query' } | PreferenceChange; revision?: string } | { entry: Entry; subject: string } | { entry: Entry; cancel: true }
+type Problem = 'invitation' | 'denied' | 'failed' | 'stale' | 'uncertain'
 const pageSize = 5
-
-function isRegistrationUuid(value: unknown): value is string {
-  return typeof value === 'string' && value !== '00000000-0000-0000-0000-000000000000'
-    && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
-}
 
 // Only server-issued aliases identify people. Array order must match the subject order.
 function participantLabels({ subjects, labels }: Entry) {
@@ -45,6 +44,14 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
   const [confirm, setConfirm] = useState<Entry>()
   const [pass, setPass] = useState<{ subject: string; entry: Entry; code: string }>()
   const [selection, select] = useState<Selection>()
+  const [companions, setCompanions] = useState<CompanionSelection>()
+  const c = companionMessages[locale]
+  useEffect(() => {
+    const expiry = companions?.group.expiresAt
+    if (!expiry) return
+    const timer = window.setTimeout(() => setCompanions(undefined), Date.parse(expiry) - Date.now())
+    return () => window.clearTimeout(timer)
+  }, [companions])
   const [busy, setBusy] = useState(false)
   const qr = useRef<SVGSVGElement>(null)
   useEffect(() => {
@@ -58,6 +65,7 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
     active.current?.abort()
     active.current = null
     select(undefined)
+    setCompanions(undefined)
     setData(undefined)
     setError(undefined)
     setPass(undefined)
@@ -71,7 +79,8 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
-    const writing = !!action && (!('setting' in action) || action.setting.action !== 'query')
+    const writing = !!action && !('setting' in action && action.setting.action === 'query')
+      && !('companion' in action && action.companion.action === 'query')
     const timer = window.setTimeout(() => {
       clear()
       setError(writing ? 'uncertain' : 'failed')
@@ -85,6 +94,17 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
         setPass(undefined)
         select(undefined)
         setConfirm(undefined)
+        setCompanions(undefined)
+        if ('companion' in action) {
+          const { subject, companion, revision } = action
+          const group = await operationsApi.myRegistrationCompanions(eventId, {
+            eventVersion, entryId, subjectId: subject, ...companion, ...(revision && { revision }),
+          }, signal)
+          if (signal.aborted) return
+          if (!validCompanions(group, companion, revision, entry.endsAt)) throw new Error()
+          setCompanions({ subject, entry, group })
+          return
+        }
         if ('setting' in action) {
           const { subject, setting, revision } = action
           const preferences = await operationsApi.myRegistrationPreferences(eventId, {
@@ -132,7 +152,8 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
     } catch (cause) {
       if (signal.aborted) return
       clear()
-      setError(problem(cause, writing))
+      const issue = problem(cause, writing)
+      setError(issue === 'stale' && action && 'companion' in action && action.companion.action === 'join' ? 'invitation' : issue)
     } finally {
       window.clearTimeout(timer)
       if (!signal.aborted) {
@@ -162,7 +183,7 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
   return (
     <section className="account-document registrations" data-sentry-block data-sentry-mask>
       <div className="page-heading"><h1>{t.title}</h1></div>
-      {error && <p className="form-error" role="alert">{t[error]}</p>}
+      {error && <p className="form-error" role="alert">{error === 'invitation' ? c.invalid : t[error]}</p>}
       {!data && !error && <Skeleton className="account-page-skeleton" label={messages.profile.loading} />}
       {data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
       {import.meta.env.DEV && import.meta.env.VITE_REGISTRATION_PILOT === '1'
@@ -179,6 +200,7 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
         const change = (setting: PreferenceChange) => {
           if (selected) void request({ entry, subject: selected.subject, setting, revision: prefs?.revision })
         }
+        const linked = companions?.entry === entry ? companions : undefined
         const activePass = pass?.entry === entry ? pass : undefined
         const passTitle = labels && activePass ? t.pass + ' · ' + labels[entry.subjects.indexOf(activePass.subject)] : ''
         const canCheckIn = entry.state !== 'pending' && Date.parse(entry.endsAt) > Date.now()
@@ -218,11 +240,19 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
                       {t.pass} · {label}
                     </Button>
                   )) : <ul>{labels.map(label => <li key={label}>{label}</li>)}</ul>}
-                  {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { select(undefined); setPass(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
+                  {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { select(undefined); setPass(undefined); setCompanions(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
                 </div>
               )}
               {labels && data.preferencesEnabled === true && canCheckIn && confirm !== entry && (
-                selected && prefs ? <div className="grid gap-3">
+                linked ? <RegistrationCompanionPanel
+                  label={labels[entry.subjects.indexOf(linked.subject)]}
+                  group={linked.group}
+                  onClose={() => setCompanions(undefined)}
+                  onChange={companion => void request({
+                    entry, subject: linked.subject, companion,
+                    revision: companion.action === 'query' ? undefined : linked.group.revision,
+                  })}
+                /> : selected && prefs ? <div className="grid gap-3">
                   <strong>{t.settings} · {labels[entry.subjects.indexOf(selected.subject)]}</strong>
                   {prefs.travel && <>
                     <p>{t.current} · {t[prefs.ticket ?? 'none']}</p>
@@ -241,6 +271,10 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
                   {labels.map((label, i) => <Button key={label} isDisabled={busy} variant="secondary"
                     onPress={() => void request({ entry, subject: entry.subjects[i], setting: { action: 'query' } })}>
                     {t.settings} · {label}
+                  </Button>)}
+                  {labels.map((label, i) => <Button key={label} isDisabled={busy} variant="secondary"
+                    onPress={() => void request({ entry, subject: entry.subjects[i], companion: { action: 'query' } })}>
+                    {c.title} · {label}
                   </Button>)}
                 </div>
               )}

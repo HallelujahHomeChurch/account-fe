@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App, { PostLoginContinuation } from './App'
-import { AuthProvider, type AuthApi } from './auth/auth-context'
+import { AuthProvider, useAuth, type AuthApi } from './auth/auth-context'
 import { LocaleProvider } from './i18n/locale-context'
 import { MemberDetailsClient } from './lib/member-details'
 import { ApiError } from './lib/api'
@@ -874,6 +874,7 @@ describe('My event registrations', () => {
       listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ responsibilities: [] }),
       queryMyRegistrations: vi.fn().mockResolvedValue({ total: 1, intakeEnabled: false, rows: [row] }),
       myRegistrationPreferences: vi.fn(),
+      myRegistrationCompanions: vi.fn(),
       issueMyRegistrationPass: vi.fn().mockResolvedValue({ code: passCode }),
       requestMyRegistrationCancellation: vi.fn().mockResolvedValue(receipt),
     }
@@ -884,6 +885,130 @@ describe('My event registrations', () => {
     const ops = open(api)
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/login'))
     expect(ops.queryMyRegistrations).not.toHaveBeenCalled()
+  })
+  const companionButton = 'Companions and roommates · 報名 ACED0002'
+  const invitation = 'ABCDEFGHIJKLMNOP'
+  const unlinked = { enabled: true, joined: false, rows: [] }
+  const linked = { ...unlinked, joined: true, revision: passCode }
+  const invitationResult = { ...linked, code: invitation, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }
+  function openCompanions() {
+    const ops = open()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, intakeEnabled: false, preferencesEnabled: true, rows: [row] })
+    return ops.myRegistrationCompanions
+  }
+  it('keeps companion actions hidden without the pilot or confirmed seats', async () => {
+    const ops = open()
+    await screen.findByText('Request cancellation')
+    expect(screen.queryByText(companionButton)).toBeNull()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, intakeEnabled: false, preferencesEnabled: true, rows: [{ ...row, state: 'pending' }] })
+    await userEvent.click(screen.getByText('Reload registrations'))
+    await screen.findByText('Under review')
+    expect(screen.queryByText(companionButton)).toBeNull()
+    expect(ops.myRegistrationCompanions).not.toHaveBeenCalled()
+  })
+  it('issues and revokes a single-use invitation for the selected companion only', async () => {
+    const member = openCompanions().mockResolvedValueOnce(unlinked).mockResolvedValueOnce(invitationResult)
+      .mockResolvedValueOnce({ ...linked, revision: row.entryVersion })
+    const user = userEvent.setup()
+    await user.click(await screen.findByText(companionButton))
+    const selection = { eventVersion: row.eventVersion, entryId: row.entryId, subjectId: row.subjects[1] }
+    expect(member).toHaveBeenCalledExactlyOnceWith(row.eventId, { ...selection, action: 'query' }, expect.any(AbortSignal))
+    await user.click(await screen.findByText('Create invitation'))
+    expect(await screen.findByText(invitation)).toBeVisible()
+    expect(member.mock.calls[1][1]).toEqual({ ...selection, action: 'invite' })
+    expect(JSON.stringify([localStorage, sessionStorage, location.href])).not.toContain(invitation)
+    await user.click(screen.getByText('Revoke invitation'))
+    expect(member.mock.calls[2][1]).toEqual({ ...selection, action: 'revoke', revision: passCode })
+    expect(await screen.findByText('Create invitation')).toBeVisible()
+    expect(screen.queryByText(invitation)).toBeNull()
+  })
+  it('joins companions, shows mutual choices and clears them before leaving', async () => {
+    const peer = { personId: 'cedabcde-0000-4000-8000-000000000009', label: '報名 CEDABCDE', selected: false, mutual: false }
+    const group = { ...linked, rows: [peer] }
+    const member = openCompanions().mockResolvedValueOnce(unlinked).mockResolvedValueOnce(group)
+      .mockResolvedValueOnce({ ...group, revision: row.entryVersion, rows: [{ ...peer, selected: true, mutual: true }] })
+      .mockResolvedValueOnce({ ...group, revision: receipt.entryVersion })
+      .mockResolvedValueOnce({ ...unlinked, revision: row.eventVersion })
+    const user = userEvent.setup()
+    await user.click(await screen.findByText(companionButton))
+    const code = await screen.findByLabelText('Invitation code')
+    await user.type(code, 'bad0')
+    expect(screen.getByText('Join group').closest('button')).toBeDisabled()
+    await user.clear(code)
+    await user.type(code, invitation.toLowerCase())
+    await user.click(screen.getByText('Join group'))
+    expect(member.mock.calls[1][1]).toMatchObject({ action: 'join', code: invitation })
+    await user.click(await screen.findByText('Choose roommate · 報名 CEDABCDE'))
+    expect(member.mock.calls[2][1]).toMatchObject({ action: 'choose', revision: passCode, personId: peer.personId })
+    expect(await screen.findByText('Mutual choice')).toBeVisible()
+    await user.click(screen.getByText('Clear choice'))
+    expect(member.mock.calls[3][1]).toMatchObject({ action: 'clear', revision: row.entryVersion })
+    await user.click(await screen.findByText('Leave group'))
+    expect(member).toHaveBeenCalledTimes(4)
+    await user.click(screen.getByText('Confirm leaving'))
+    expect(member.mock.calls[4][1]).toMatchObject({ action: 'leave', revision: receipt.entryVersion })
+    expect(await screen.findByLabelText('Invitation code')).toHaveValue('')
+    expect(screen.queryByText(peer.label)).toBeNull()
+  })
+  it('clears an on-screen companion invitation when the authenticated owner changes', async () => {
+    const operations = {
+      listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ responsibilities: [] }),
+      queryMyRegistrations: vi.fn().mockResolvedValueOnce({ total: 1, intakeEnabled: false, preferencesEnabled: true, rows: [row] })
+        .mockResolvedValue({ total: 0, intakeEnabled: false, rows: [] }),
+      myRegistrationCompanions: vi.fn().mockResolvedValueOnce(unlinked).mockResolvedValueOnce(invitationResult),
+    }
+    let owner = 'first'
+    const account = { ...signedInApi, me: async () => ({ ...await signedInApi.me(), id: owner }) }
+    function SwitchAccount() {
+      const auth = useAuth()
+      return <button onClick={() => void auth.refreshProfile()}>Switch account</button>
+    }
+    render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider>
+      <AuthProvider api={account} operationsApi={operations as never}><SwitchAccount /><App /></AuthProvider>
+    </LocaleProvider></MemoryRouter>)
+    const user = userEvent.setup()
+    await user.click(await screen.findByText(companionButton))
+    await user.click(await screen.findByText('Create invitation'))
+    expect(await screen.findByText(invitation)).toBeVisible()
+    owner = 'second'
+    await user.click(screen.getByText('Switch account'))
+    expect(await screen.findByText('No active registrations.')).toBeVisible()
+    expect(screen.queryByText(invitation)).toBeNull()
+    expect(screen.queryByText(companionButton)).toBeNull()
+  })
+  it('identifies rejected companion codes without retaining the submitted value', async () => {
+    const member = openCompanions().mockResolvedValueOnce(unlinked).mockRejectedValueOnce({ status: 409 })
+    const user = userEvent.setup()
+    await user.click(await screen.findByText(companionButton))
+    await user.type(await screen.findByLabelText('Invitation code'), invitation)
+    await user.click(screen.getByText('Join group'))
+    expect(await screen.findByText(/invitation is unavailable/)).toBeVisible()
+    expect(screen.queryByDisplayValue(invitation)).toBeNull()
+    expect(member).toHaveBeenCalledTimes(2)
+  })
+  it('drops a late companion code when leaving the page and does not replay writes', async () => {
+    let resolve!: (result: typeof invitationResult) => void
+    const member = openCompanions().mockResolvedValueOnce(unlinked).mockReturnValueOnce(new Promise(done => { resolve = done }))
+    await userEvent.click(await screen.findByText(companionButton))
+    await userEvent.click(await screen.findByText('Create invitation'))
+    fireEvent(window, new PageTransitionEvent('pagehide'))
+    expect(member.mock.calls[1][2].aborted).toBe(true)
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+    await act(async () => resolve(invitationResult))
+    expect(await screen.findByText(companionButton)).toBeVisible()
+    expect(screen.queryByText(invitation)).toBeNull()
+    expect(member).toHaveBeenCalledTimes(2)
+  })
+  it('hides unexpected secrets on companion queries and rejects an ambiguous write', async () => {
+    const member = openCompanions().mockResolvedValueOnce(invitationResult).mockResolvedValueOnce(linked).mockResolvedValueOnce(linked)
+    await userEvent.click(await screen.findByText(companionButton))
+    expect(await screen.findByText('Cannot load registrations.')).toBeVisible()
+    expect(screen.queryByText(invitation)).toBeNull()
+    await userEvent.click(screen.getByText('Reload registrations'))
+    await userEvent.click(await screen.findByText(companionButton))
+    await userEvent.click(await screen.findByText('Create invitation'))
+    expect(await screen.findByText(/Result unknown/)).toBeVisible()
+    expect(member).toHaveBeenCalledTimes(3)
   })
   it('binds a ticket change and reminder consent to the selected participant and latest revision', async () => {
     const ops = open()
