@@ -26,7 +26,8 @@ export const sectionMessages = {
     "emergencyMobile": "Phone (+country code)",
     "emergencyRelationship": "Relationship",
     "birthDate": "Birth date (YYYY-MM-DD)",
-    "address": "Address"
+    "address": "Address",
+    "reread": "The receipt is no longer available. Read the current details before editing again."
   },
   "zh-Hant": {
     "title": "個人與家屬資料",
@@ -55,7 +56,8 @@ export const sectionMessages = {
     "emergencyMobile": "電話（含 + 國碼）",
     "emergencyRelationship": "關係",
     "birthDate": "生日（YYYY-MM-DD）",
-    "address": "地址"
+    "address": "地址",
+    "reread": "已無法查詢回執，請重新讀取目前資料，再決定是否修改。"
   },
   "zh-Hans": {
     "title": "个人与家属资料",
@@ -84,7 +86,8 @@ export const sectionMessages = {
     "emergencyMobile": "电话（含 + 国家代码）",
     "emergencyRelationship": "关系",
     "birthDate": "生日（YYYY-MM-DD）",
-    "address": "地址"
+    "address": "地址",
+    "reread": "已无法查询回执，请重新读取当前资料再决定是否修改。"
   },
   "ja": {
     "title": "本人と家族の情報",
@@ -113,7 +116,8 @@ export const sectionMessages = {
     "emergencyMobile": "電話（国番号付き）",
     "emergencyRelationship": "続柄",
     "birthDate": "生年月日（YYYY-MM-DD）",
-    "address": "住所"
+    "address": "住所",
+    "reread": "保存結果を確認できません。現在の情報を読み直してください。"
   },
   "ko": {
     "title": "본인과 가족 정보",
@@ -142,6 +146,7 @@ export const sectionMessages = {
     "emergencyMobile": "전화 (+ 국가 코드)",
     "emergencyRelationship": "관계",
     "birthDate": "생년월일 (YYYY-MM-DD)",
-    "address": "주소"
+    "address": "주소",
+    "reread": "저장 결과를 확인할 수 없습니다. 현재 정보를 다시 불러오세요."
   }
 } as const

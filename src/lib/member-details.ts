@@ -85,6 +85,16 @@ class MemberTransport {
   protected sessionId: string | null = null
   onDispatch?:()=>void
   get binding() { return this.sessionId }
+
+  async sameSession(signal: AbortSignal) {
+    if (!this.binding) return false
+    return memberDeadline(signal, async scoped => {
+      const response = await this.send('/member-details/transport-key', { method: 'GET', signal: scoped, cache: 'no-store' })
+      if (!response.ok) return false
+      const current: unknown = JSON.parse(await readBody(response, 4096))
+      return object(current) && current.subject === this.subject && current.sessionId === this.binding
+    })
+  }
   constructor(send: MemberTransportFetch, subject: string) { this.send = send; this.subject = subject }
   protected async request(method: Method, payload: unknown, etag: string | null, signal: AbortSignal, endpoint: Endpoint = '/member-details', operation = crypto.randomUUID(), markSent?: () => void) {
     const write = method === 'PUT' || method === 'DELETE'
@@ -215,13 +225,14 @@ function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string) {
 
 export class MemberSubjectClient extends MemberTransport {
   async subjects(code: string, signal: AbortSignal): Promise<ProfileSubject[]> {
-    const { payload, etag } = await this.request('POST', {
+    const { payload, etag, sessionId } = await this.request('POST', {
       purpose: 'member_edit', action: 'subjects', ...factor('member_edit', code),
     }, null, signal, sectionsPath)
     signal.throwIfAborted()
     if (etag !== null || !exact(payload, ['subjects']) || !Array.isArray(payload.subjects) || !payload.subjects.length) {
       throw new MemberDetailsError('invalid_response')
     }
+    this.sessionId = sessionId
     const seen = new Set<string>()
     return payload.subjects.map((row, index) => {
       if (!exact(row, ['subjectId', 'kind']) || typeof row.subjectId !== 'string' || !uuid.test(row.subjectId)

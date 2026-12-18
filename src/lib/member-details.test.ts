@@ -312,6 +312,15 @@ describe('profile editor', () => {
     expect(requests.map(r => (r.payload as {mfaCode:string}).mfaCode)).toEqual(['123450','123451','123452'])
     expect(JSON.stringify(calls)).not.toMatch(/12345[012]|SyntheticPrivate/)
   })
+  it('verifies the original session before revealing a masked draft', async () => {
+    const {send,setSession} = fixture()
+    const list = new MemberSubjectClient(send, subject)
+    const signal = new AbortController().signal
+    await list.subjects('123450',signal)
+    expect(await list.sameSession(signal)).toBe(true)
+    setSession('b'.repeat(64))
+    expect(await list.sameSession(signal)).toBe(false)
+  })
   it('refuses duplicate subject responses', async () => {
     const {send} = fixture('duplicate')
     await expect(new MemberSubjectClient(send, subject).subjects('123450',new AbortController().signal)).rejects.toThrow()

@@ -13,13 +13,14 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
   const { locale, messages } = useLocale()
   const t = sectionMessages[locale]
   const f = familyMessages[locale]
+  const [directory] = useState(() => new MemberSubjectClient(send, owner))
   const [people, setPeople] = useState<ProfileSubject[]>([])
   const [person, setPerson] = useState<ProfileSubject>()
   const [category, setCategory] = useState<Category>()
   const [editor, setEditor] = useState<Editor>()
   const [values, setValues] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<MemberSectionClient>()
-  const [problem, setProblem] = useState<'failed' | 'uncertain' | 'saved'>()
+  const [problem, setProblem] = useState<'failed' | 'uncertain' | 'saved' | 'reread'>()
   const [masked, setMasked] = useState(document.hidden)
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState('')
@@ -46,24 +47,38 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
     // A short switch to the authenticator must not discard the draft or operation ID.
     let timeout: ReturnType<typeof setTimeout> | undefined
     let hiddenAt = 0
+    let resume: AbortController | undefined
     const hide = () => {
       clearTimeout(timeout)
       setCode('')
-      setMasked(document.hidden)
+      resume?.abort()
+      setMasked(true)
       if (document.hidden) {
         hiddenAt = Date.now()
         timeout = setTimeout(reset, 90000)
-      } else if (hiddenAt && Date.now() - hiddenAt >= 90000) reset()
+      } else if (!directory.binding || !hiddenAt || Date.now() - hiddenAt >= 90000) {
+        reset()
+        setMasked(false)
+      } else {
+        const attempt = new AbortController()
+        resume = attempt
+        void directory.sameSession(attempt.signal).catch(() => false).then(ok => {
+          if (attempt.signal.aborted || document.hidden) return
+          if (!ok || Date.now() - hiddenAt >= 90000) reset()
+          setMasked(false)
+        })
+      }
     }
     document.addEventListener('visibilitychange', hide)
     window.addEventListener('pagehide', reset)
     return () => {
       clearTimeout(timeout)
+      resume?.abort()
       controller.current?.abort()
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', reset)
     }
-  }, [])
+  }, [directory])
 
   async function submit() {
     if (document.hidden || !allowed || controller.current || !/^\d{6}$/.test(code)) return
@@ -77,7 +92,7 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
       if (pending) {
         await pending.reconcile(signal, code)
       } else if (!people.length) {
-        const rows = await new MemberSubjectClient(send, owner).subjects(code, signal)
+        const rows = await directory.subjects(code, signal)
         if (!signal.aborted) setPeople(rows)
         return
       } else if (editor) {
@@ -86,6 +101,7 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
         const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', section: category, subjectId: person.subjectId })
         const result = await client.read(fields, signal, code)
         if (!signal.aborted) {
+          if (!directory.binding || client.binding !== directory.binding) throw new Error()
           setEditor({ client, original: result.values, etag: result.etag })
           setValues(result.values)
         }
@@ -99,7 +115,7 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
       const check = pending ?? (error instanceof MemberDetailsError && error.uncertain ? editor?.client : undefined)
       reset()
       setPending(check?.hasPendingWrite ? check : undefined)
-      setProblem(check ? 'uncertain' : 'failed')
+      setProblem(check?.hasPendingWrite ? 'uncertain' : check ? 'reread' : 'failed')
     } finally {
       if (controller.current === request) {
         controller.current = null
