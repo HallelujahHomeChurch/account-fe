@@ -3,6 +3,8 @@ import {
   AccountSessionError,
   createAccountDataRequestsClient,
   createAccountFamilyClient,
+  type FamilyLinkInput,
+  type FamilyInput,
   createAccountLegalClient,
   isLegalSnapshot,
   type LegalLocale,
@@ -181,6 +183,8 @@ export type LineBindingPreparation = {
 }
 
 type RequestOptions = {
+  signal?: AbortSignal
+  bindSession?: boolean
   method?: string
   body?: unknown
   auth?: boolean
@@ -221,9 +225,20 @@ export class AccountApi {
   private readonly setAccessToken?: (token: string | null) => void
   private readonly refreshAfterUnauthorized?: (rejectedToken: string) => Promise<string | null>
   private csrfToken: string | null = null
-  readonly family = createAccountFamilyClient((path, options) => this.request<unknown>(path, {
-    ...options, retry: false, csrfRetry: false, recoverWithoutReplay: true,
-  }))
+  private familyClient(signal?: AbortSignal) {
+    return createAccountFamilyClient((path, options) => this.request<unknown>(path, {
+      ...options, signal, bindSession: true, retry: false, csrfRetry: false, recoverWithoutReplay: true,
+    }))
+  }
+
+  readonly family = {
+    ...this.familyClient(),
+    listMyFamilyRequests: (signal?: AbortSignal) => this.familyClient(signal).listMyFamilyRequests(),
+    submitFamilyRequest: (input: FamilyInput, signal?: AbortSignal) => this.familyClient(signal).submitFamilyRequest(input),
+    listFamilyLinks: (signal?: AbortSignal) => this.familyClient(signal).listFamilyLinks(),
+    changeFamilyLink: (input: FamilyLinkInput, signal?: AbortSignal) => this.familyClient(signal).changeFamilyLink(input),
+  }
+
   readonly dataRequests = createAccountDataRequestsClient((path, options) => this.request<unknown>(path, {
     ...options,
     // Writes reconcile their nonce/version in the controller; never replay a lost response.
@@ -575,6 +590,14 @@ export class AccountApi {
   }
 
   private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const initialToken = options.bindSession ? this.getAccessToken?.() : undefined
+    const checkSession = () => {
+      options.signal?.throwIfAborted()
+      if (options.bindSession && (!initialToken || this.getAccessToken?.() !== initialToken)) {
+        throw new DOMException('Account session changed', 'AbortError')
+      }
+    }
+    checkSession()
     const method = options.method ?? 'GET'
     const headers: Record<string, string> = { accept: 'application/json' }
 
@@ -592,7 +615,9 @@ export class AccountApi {
       headers['x-csrf-token'] = await this.getCsrfToken()
     }
 
-    const previousToken = this.getAccessToken?.() ?? null
+    // CSRF acquisition is shared. A late completion cannot authorize an obsolete caller.
+    checkSession()
+    const previousToken = initialToken ?? this.getAccessToken?.() ?? null
     if (options.auth !== false) {
       if (previousToken) {
         headers.authorization = `Bearer ${previousToken}`
@@ -602,12 +627,14 @@ export class AccountApi {
     const response = await this.fetcher(`${this.baseUrl}${path}`, {
       method,
       credentials: options.credentials ?? 'include',
+      ...(options.signal && { signal: options.signal }),
       ...(options.redirect ? { redirect: options.redirect } : {}),
       ...(options.cache ? { cache: options.cache } : {}),
       headers,
       body: requestBody,
     })
 
+    checkSession()
     if (response.status === 403 && options.csrf !== false && this.needsCsrf(method)) {
       const data = await response.clone().json().catch(() => undefined) as { error_code?: string } | undefined
       if (['ACC_AUTH_CSRF_INVALID', 'ACC_CSRF_TOKEN_INVALID', 'ACC_CSRF_TOKEN_MISSING'].includes(data?.error_code ?? '')) {

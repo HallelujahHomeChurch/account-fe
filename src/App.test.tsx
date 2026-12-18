@@ -834,7 +834,7 @@ describe('Family review pilot', () => {
     expect(screen.queryByText(code)).toBeNull()
     await user.click(screen.getByText('Codes match, link accounts'))
     expect(await screen.findByText('Automatic grouping off')).toBeVisible()
-    expect(family.changeFamilyLink.mock.calls).toEqual([[{ action: 'invite' }], [{ action: 'confirm', linkId: rotated }]])
+    expect(family.changeFamilyLink.mock.calls.map(([input]) => input)).toEqual([{ action: 'invite' }, { action: 'confirm', linkId: rotated }])
     expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
   })
   it('discards expired invites without hiding other family links', async () => {
@@ -862,7 +862,7 @@ describe('Family review pilot', () => {
     expect(screen.queryByText('Codes match, link accounts')).toBeNull()
     expect(screen.queryByLabelText(/Family code/)).toBeNull()
     expect(screen.getByText('Claim my record')).toBeVisible()
-    expect(family.changeFamilyLink).toHaveBeenCalledExactlyOnceWith({ action: 'accept', code })
+    expect(family.changeFamilyLink).toHaveBeenCalledExactlyOnceWith({ action: 'accept', code }, expect.any(AbortSignal))
   })
   it('changes one link at a time and reloads the new ID after withdrawing consent', async () => {
     const family = familyPage(false, true)
@@ -876,6 +876,7 @@ describe('Family review pilot', () => {
     family.changeFamilyLink.mockResolvedValue({ ok: true })
     await user.click(within(await screen.findByRole('region', { name: /One/ })).getByText('Allow automatic grouping'))
     expect(await screen.findByText(/Waiting for their consent/)).toBeVisible()
+    expect(screen.getByText(/My event registrations/, { selector: 'p' })).toBeVisible()
     await user.click(screen.getByText('Refresh links'))
     expect(await screen.findByText('Automatic grouping on for both')).toBeVisible()
     await user.click(screen.getByText('Stop automatic grouping'))
@@ -884,8 +885,8 @@ describe('Family review pilot', () => {
     await user.click(screen.getByText('Confirm unlinking'))
     expect(await screen.findByText('Two')).toBeVisible()
     expect(screen.queryByText('One')).toBeNull()
-    expect(family.changeFamilyLink.mock.calls).toEqual([
-      [{ action: 'enable', linkId }], [{ action: 'disable', linkId }], [{ action: 'remove', linkId: rotated }],
+    expect(family.changeFamilyLink.mock.calls.map(([input]) => input)).toEqual([
+      { action: 'enable', linkId }, { action: 'disable', linkId }, { action: 'remove', linkId: rotated },
     ])
   })
   it('lets a member correct a denied claim without replaying the rejected application', async () => {
@@ -917,7 +918,7 @@ describe('Family review pilot', () => {
     expect(family.submitFamilyRequest).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', {name: 'Confirm request'}))
     expect(await screen.findByText('Pending verification')).toBeVisible()
-    expect(family.submitFamilyRequest).toHaveBeenCalledExactlyOnceWith({action: 'apply', requestId: expect.stringMatching(/^[a-f0-9-]{36}$/), kind: 'child'})
+    expect(family.submitFamilyRequest).toHaveBeenCalledExactlyOnceWith({action: 'apply', requestId: expect.stringMatching(/^[a-f0-9-]{36}$/), kind: 'child'}, expect.any(AbortSignal))
     expect(family.listFamilyRequests).not.toHaveBeenCalled()
   })
 })

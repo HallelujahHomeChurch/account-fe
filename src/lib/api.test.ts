@@ -10,6 +10,27 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 describe('AccountApi', () => {
+  it.each(['switch', 'sign out', 'abort'])('blocks pending family writes after a delayed CSRF response and %s', async reason => {
+    let token: string | null = 'original'
+    const controller = new AbortController()
+    let release!: (response: Response) => void
+    const csrf = new Promise<Response>(resolve => { release = resolve })
+    const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/csrf-token') ? csrf : jsonResponse({ ok: true }))
+    const api = new AccountApi({ baseUrl: '/api/account/v1', getAccessToken: () => token, fetcher })
+    const result = api.family.changeFamilyLink({ action: 'accept', code: 'ABCDEFGHIJKLMNOPQRST' }, controller.signal)
+    const application = api.family.submitFamilyRequest({
+      action: 'apply', kind: 'child', requestId: 'aace8eca-2608-4d99-88b5-20d450a27a03',
+    }, controller.signal)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    if (reason === 'abort') controller.abort()
+    else token = reason === 'switch' ? 'another' : null
+    release(jsonResponse({ csrf_token: 'shared' }))
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(application).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it('reads the non-rotating account session summary', async () => {
     const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = []
     const api = new AccountApi({

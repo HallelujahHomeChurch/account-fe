@@ -1,6 +1,7 @@
 export const familyLinkMessages = {
   en: {
     title: 'Family with accounts', hint: 'Link once and register separately. If you both opt in, you can be grouped automatically when your registrations are confirmed for the same event.',
+    leave: 'Stopping automatic grouping or unlinking won’t leave existing groups. To leave, go to My event registrations.',
     invite: 'Invite family', enter: 'Enter a code', refresh: 'Refresh links',
     code: 'Family code (20 characters, A–Z and 2–7)', accept: 'Accept invitation',
     once: 'Shown once. Share privately with one family member.', invited: 'Waiting for acceptance', expires: 'Expires',
@@ -14,6 +15,7 @@ export const familyLinkMessages = {
   },
   'zh-Hant': {
     title: '有帳號的家人', hint: '連結一次，各自報名。雙方都同意後，同場活動的報名確認時可自動同行。',
+    leave: '停止自動同行或解除連結不會退出已加入的活動。需退出同行群組，請到「我的活動報名」操作。',
     invite: '邀請家人', enter: '輸入邀請碼', refresh: '更新名單',
     code: '家人邀請碼（20 碼，A–Z 和 2–7）', accept: '接受邀請',
     once: '只顯示一次，請私下交給一位家人。', invited: '等待家人接受邀請', expires: '有效至',
@@ -27,6 +29,7 @@ export const familyLinkMessages = {
   },
   'zh-Hans': {
     title: '有账号的家人', hint: '关联一次，各自报名。双方都同意后，同场活动的报名确认时可自动同行。',
+    leave: '停止自动同行或解除关联不会退出已加入的活动。需退出同行群组，请到“我的活动报名”操作。',
     invite: '邀请家人', enter: '输入邀请码', refresh: '更新名单',
     code: '家人邀请码（20 位，A–Z 和 2–7）', accept: '接受邀请',
     once: '仅显示一次，请私下交给一位家人。', invited: '等待家人接受邀请', expires: '有效至',
@@ -40,6 +43,7 @@ export const familyLinkMessages = {
   },
   ja: {
     title: 'アカウントのある家族', hint: '一度連携した後も申込は各自で行います。双方が同意すると同じイベントの申込確定時に自動で同行できます。',
+    leave: '自動同行を停止したり連携を解除したりしても、参加中のグループからは退出しません。退出するには「イベント申込一覧」を開いてください。',
     invite: '家族を招待', enter: 'コードを入力', refresh: '一覧を更新',
     code: '家族の招待コード（A–Z と 2–7 の20文字）', accept: '招待を受ける',
     once: '表示は一度だけです。家族1人だけに直接伝えてください。', invited: '招待の承諾待ち', expires: '有効期限',
@@ -53,6 +57,7 @@ export const familyLinkMessages = {
   },
   ko: {
     title: '계정이 있는 가족', hint: '한 번 연결한 뒤 각자 신청하세요. 두 분 모두 동의하면 같은 행사 신청 확정 시 자동으로 동행할 수 있습니다.',
+    leave: '자동 동행을 중지하거나 연결을 해제해도 기존 그룹에서 나가지 않습니다. 그룹에서 나가려면 ‘내 행사 신청’을 여세요.',
     invite: '가족 초대', enter: '코드 입력', refresh: '목록 새로고침',
     code: '가족 초대 코드 (A–Z 및 2–7, 20자)', accept: '초대 수락',
     once: '한 번만 표시됩니다. 가족 한 명에게만 직접 전하세요.', invited: '초대 수락 대기 중', expires: '만료',

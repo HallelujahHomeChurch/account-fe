@@ -1,9 +1,10 @@
-import type { AccountFamilyClient, FamilyLink, FamilyLinkInput } from '@hallelujahhomechurch/account-client'
+import type { FamilyLink, FamilyLinkInput } from '@hallelujahhomechurch/account-client'
 import { Button, Card, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { familyMessages } from '../i18n/family'
 import { familyLinkMessages } from '../i18n/family-links'
 import { useLocale } from '../i18n/locale-context'
+import type { AccountApi } from '../lib/api'
 import { memberDeadline } from '../lib/member-deadline'
 
 type View = { items: FamilyLink[]; invitation?: string; expired?: boolean }
@@ -19,7 +20,7 @@ function currentLinks({ items, invitation, expired }: View): View {
   }
 }
 
-export function FamilyLinks({ client }: { client: AccountFamilyClient }) {
+export function FamilyLinks({ client }: { client: AccountApi['family'] }) {
   const { locale, messages } = useLocale()
   const t = familyLinkMessages[locale]
   const common = familyMessages[locale]
@@ -39,10 +40,10 @@ export function FamilyLinks({ client }: { client: AccountFamilyClient }) {
     setRemoving(undefined)
     setCode(undefined)
     try {
-      const result = input && await memberDeadline(request.signal, () => client.changeFamilyLink(input))
+      const result = input && await memberDeadline(request.signal, signal => client.changeFamilyLink(input, signal))
       if (request.signal.aborted) return
       // Accept and withdrawal rotate IDs. Never infer the new list from the old one.
-      const { items } = await memberDeadline(request.signal, () => client.listFamilyLinks())
+      const { items } = await memberDeadline(request.signal, signal => client.listFamilyLinks(signal))
       if (request.signal.aborted) return
       const invite = items.find(item => item.state === 'invited')
       if (items.some(item => item.state !== 'linked' && !item.expiresAt)) throw new Error()
@@ -90,6 +91,7 @@ export function FamilyLinks({ client }: { client: AccountFamilyClient }) {
         <Button onPress={() => change()}>{common.retry}</Button>
       </> : !view ? <Skeleton className="account-page-skeleton" label={messages.profile.loading} /> : <>
         <p>{t.hint}</p>
+        {view.items.some(item => item.state === 'linked') && <p>{t.leave}</p>}
         <div className="flex flex-wrap gap-2">
           {!invited && <Button onPress={() => change({ action: 'invite' })}>{t.invite}</Button>}
           {code === undefined && <Button variant="secondary" onPress={() => setCode('')}>{t.enter}</Button>}

@@ -1,11 +1,13 @@
-import type { AccountFamilyClient, FamilyInput, FamilyKind, FamilyRequest } from '@hallelujahhomechurch/account-client'
+import type { FamilyInput, FamilyKind, FamilyRequest } from '@hallelujahhomechurch/account-client'
 import { Button, Card, Skeleton } from '@hallelujahhomechurch/ui'
 import { useEffect, useRef, useState } from 'react'
+import type { AccountApi } from '../lib/api'
+import { memberDeadline } from '../lib/member-deadline'
 import { FamilyLinks } from './FamilyLinks'
 import { familyMessages } from '../i18n/family'
 import { useLocale } from '../i18n/locale-context'
 
-type Props = { client: AccountFamilyClient; links: boolean; review: boolean }
+type Props = { client: AccountApi['family']; links: boolean; review: boolean }
 
 export function FamilyPage({ client, links, review }: Props) {
   const { locale } = useLocale()
@@ -17,7 +19,7 @@ export function FamilyPage({ client, links, review }: Props) {
   </section>
 }
 
-function FamilyRequests({ client, showTitle }: { client: AccountFamilyClient; showTitle: boolean }) {
+function FamilyRequests({ client, showTitle }: { client: AccountApi['family']; showTitle: boolean }) {
   const { locale, messages } = useLocale()
   const t = familyMessages[locale]
   const [rows, setRows] = useState<FamilyRequest[]>()
@@ -25,16 +27,20 @@ function FamilyRequests({ client, showTitle }: { client: AccountFamilyClient; sh
   const [reference, setReference] = useState('')
   const [issue, setIssue] = useState<'unavailable' | 'unknown'>()
   const [refresh, setRefresh] = useState(0)
-  const writing = useRef(false)
+  const writing = useRef<AbortController | null>(null)
   const pending = useRef<{ input: FamilyInput; started: number } | undefined>(undefined)
   const valid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(reference) && reference !== '00000000-0000-0000-0000-000000000000'
 
   useEffect(() => {
-    let active = true
-    void client.listMyFamilyRequests().then(({ items }) => {
-      if (active) setRows(items)
-    }).catch(() => { if (active) setIssue('unavailable') })
-    return () => { active = false }
+    const request = new AbortController()
+    void memberDeadline(request.signal, signal => client.listMyFamilyRequests(signal)).then(({ items }) => {
+      if (!request.signal.aborted) setRows(items)
+    }).catch(() => { if (!request.signal.aborted) setIssue('unavailable') })
+    return () => {
+      request.abort()
+      writing.current?.abort()
+      writing.current = null
+    }
   }, [client, refresh])
 
   function reset() {
@@ -61,14 +67,17 @@ function FamilyRequests({ client, showTitle }: { client: AccountFamilyClient; sh
       setIssue('unavailable')
       return
     }
-    writing.current = true
+    const request = new AbortController()
+    writing.current = request
     setIssue(undefined)
     setRows(undefined)
     try {
-      await client.submitFamilyRequest(attempt.input)
+      await memberDeadline(request.signal, signal => client.submitFamilyRequest(attempt.input, signal))
+      if (request.signal.aborted) return
       pending.current = undefined
       setRefresh(v => v + 1)
     } catch (error) {
+      if (request.signal.aborted) return
       const status = (error as { status?: number } | null)?.status
       if (attempt.input.action === 'apply' && ![400, 401, 403, 404, 409, 410, 422].includes(status ?? 0)) {
         setIssue('unknown')
@@ -77,7 +86,7 @@ function FamilyRequests({ client, showTitle }: { client: AccountFamilyClient; sh
         setIssue('unavailable')
       }
     } finally {
-      writing.current = false
+      if (writing.current === request) writing.current = null
     }
   }
 
