@@ -760,12 +760,111 @@ it('offers retry if initial capability lookup never returns',async()=>{
  }finally{vi.useRealTimers()}
 })
 
+describe('Private profile sections', () => {
+  function open(enabled: boolean) {
+    const send = vi.fn().mockResolvedValue(new Response(null, {status: 403}))
+    const account: AuthApi = {...signedInApi, memberTransportFetch: send, getAuthCapabilities: async () => ({
+      providers: [], registrationEnabled: false, memberProfileEditEnabled: enabled,
+    })}
+    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible:true,responsibilities:[]}),listMyResources:vi.fn().mockResolvedValue([])}
+    render(<MemoryRouter initialEntries={['/profile/sections']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+    return send
+  }
+  it('requires the server gate before revealing the profile editor', async () => {
+    const send = open(false)
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent(/^\/profile$/))
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('waits for explicit verification before requesting any encrypted information', async () => {
+    const send = open(true)
+    const user = userEvent.setup()
+    const code = await screen.findByLabelText(/Authenticator code/)
+    expect(send).not.toHaveBeenCalled()
+    await user.type(code, '123456')
+    await user.click(screen.getByRole('button',{name:'Verify and choose person'}))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(send).toHaveBeenCalledOnce()
+    expect(document.body.innerHTML).not.toContain('123456')
+  })
+})
+
+describe('Family review pilot', () => {
+  function familyPage(enabled: boolean) {
+    const family = {
+      listMyFamilyRequests: vi.fn().mockResolvedValueOnce({items: []}).mockResolvedValue({items: [{requestId: 'aace8eca-2608-4d99-88b5-20d450a27a03', kind: 'child', state: 'pending'}]}),
+      submitFamilyRequest: vi.fn().mockResolvedValue({state: 'pending'}),
+      listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
+    }
+    const account: AuthApi = {...signedInApi, family, getAuthCapabilities: async () => ({providers: [], registrationEnabled: false, familyReviewEnabled: enabled})}
+    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible: true, responsibilities: []}), listMyResources: vi.fn().mockResolvedValue([])}
+    render(<MemoryRouter initialEntries={['/family']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+    return family
+  }
+  it('does not load the pilot without the server capability', async () => {
+    const family = familyPage(false)
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/profile'))
+    expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
+  })
+  it('lets a member correct a denied claim without replaying the rejected application', async () => {
+    const family = familyPage(true)
+    family.submitFamilyRequest.mockRejectedValueOnce({status: 403})
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', {name: 'Claim my record'}))
+    await user.type(screen.getByLabelText('Record reference'), 'c9a0863d-fea1-450f-9cf4-8706ac779abb')
+    await user.click(screen.getByRole('button', {name: 'Confirm request'}))
+    await user.click(await screen.findByRole('button', {name: 'Reload'}))
+    await user.click(await screen.findByRole('button', {name: 'Claim my record'}))
+    expect(screen.getByLabelText('Record reference')).toHaveValue('')
+    expect(family.submitFamilyRequest).toHaveBeenCalledTimes(1)
+  })
+  it('checks the original UUID after a lost family reply, without making a second application', async () => {
+    const family = familyPage(true)
+    family.submitFamilyRequest.mockRejectedValueOnce(new Error('response lost'))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', {name: 'Elder'}))
+    await user.click(screen.getByRole('button', {name: 'Confirm request'}))
+    await user.click(await screen.findByRole('button', {name: 'Retry original request'}))
+    expect(family.submitFamilyRequest.mock.calls[1][0]).toEqual(family.submitFamilyRequest.mock.calls[0][0])
+    expect(await screen.findByText('Pending verification')).toBeVisible()
+  })
+  it('requires review before submitting a request and refreshes the pending list', async () => {
+    const family = familyPage(true)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', {name: 'Child'}))
+    expect(family.submitFamilyRequest).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', {name: 'Confirm request'}))
+    expect(await screen.findByText('Pending verification')).toBeVisible()
+    expect(family.submitFamilyRequest).toHaveBeenCalledExactlyOnceWith({action: 'apply', requestId: expect.stringMatching(/^[a-f0-9-]{36}$/), kind: 'child'})
+    expect(family.listFamilyRequests).not.toHaveBeenCalled()
+  })
+})
+
 describe('My event registrations', () => {
+  it.each([[false, true], [true, false], [true, true]])('requires explicit pilot=%s and member access=%s before unlocking forms', async (flag, eligible) => {
+    vi.stubEnv('VITE_REGISTRATION_PILOT', flag ? '1' : '0')
+    try {
+      const account: AuthApi = { ...signedInApi, memberTransportFetch: vi.fn(), getAuthCapabilities: async () => ({
+        providers: [], registrationEnabled: false, memberProfileEditEnabled: true, memberDetailsEnabled: false,
+      }) }
+      const operations = {
+        listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ memberDetailsEligible: eligible, responsibilities: [] }),
+        queryMyRegistrations: vi.fn().mockResolvedValue({ total: 0, intakeEnabled: false, rows: [] }),
+        registrationForms: { listRegistrationForms: vi.fn() },
+      }
+      render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+      expect(await screen.findByText('New registrations are closed.')).toBeVisible()
+      if (flag && eligible) expect(await screen.findByRole('button', { name: 'Try a form' })).toBeVisible()
+      else expect(screen.queryByText('Try a form')).toBeNull()
+      expect(operations.registrationForms.listRegistrationForms).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+
   const row = {
     eventId: 'abcde123-0000-4000-8000-000000000001', entryId: '123abcde-0000-4000-8000-000000000002',
     entryVersion: 'abcde123-0000-4000-8000-000000000007', eventVersion: 'abcde123-0000-4000-8000-000000000008', state: 'confirmed', endsAt: '2032-01-01T00:00:00Z',
     subjects: ['00112233-0000-4000-8000-000000000003', '44556677-0000-4000-8000-000000000004'],
     labels: ['報名 BEEF0001', '報名 ACED0002'],
+    groups: [{subjectId: '00112233-0000-4000-8000-000000000003', category: '回程', name: '接駁 A', details: '南門'}],
   }
   const passCode = 'abcde123-0000-4000-8000-000000000009'
   const zero = '00000000-0000-0000-0000-000000000000'
@@ -774,6 +873,7 @@ describe('My event registrations', () => {
     const operations = {
       listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ responsibilities: [] }),
       queryMyRegistrations: vi.fn().mockResolvedValue({ total: 1, intakeEnabled: false, rows: [row] }),
+      myRegistrationPreferences: vi.fn(),
       issueMyRegistrationPass: vi.fn().mockResolvedValue({ code: passCode }),
       requestMyRegistrationCancellation: vi.fn().mockResolvedValue(receipt),
     }
@@ -785,18 +885,44 @@ describe('My event registrations', () => {
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/login'))
     expect(ops.queryMyRegistrations).not.toHaveBeenCalled()
   })
+  it('binds a ticket change and reminder consent to the selected participant and latest revision', async () => {
+    const ops = open()
+    const user = userEvent.setup()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, intakeEnabled: false, preferencesEnabled: true, rows: [row] })
+    const base = { travel: true, reminders: false, ticket: 'self' }
+    ops.myRegistrationPreferences.mockResolvedValueOnce({ ...base, revision: passCode })
+      .mockResolvedValueOnce({ ...base, revision: row.entryVersion, pending: 'group' })
+      .mockResolvedValueOnce({ ...base, revision: receipt.entryVersion, pending: 'group', reminders: true })
+      .mockRejectedValueOnce({ status: 409 })
+    await user.click(await screen.findByText('Travel and reminders · 報名 ACED0002'))
+    const selection = { eventVersion: row.eventVersion, entryId: row.entryId, subjectId: row.subjects[1] }
+    expect(ops.myRegistrationPreferences).toHaveBeenCalledExactlyOnceWith(row.eventId, { ...selection, action: 'query' }, expect.any(AbortSignal))
+    await user.click(await screen.findByText('Request group ticket'))
+    expect(await screen.findByText('Under review · Group ticket')).toBeVisible()
+    expect(screen.getByText('Current · Own ticket')).toBeVisible()
+    expect(ops.myRegistrationPreferences.mock.calls[1][1]).toEqual({ ...selection, action: 'ticket', ticket: 'group', revision: passCode })
+    await user.click(screen.getByText('Allow payment reminders'))
+    expect(ops.myRegistrationPreferences.mock.calls[2][1]).toEqual({ ...selection, action: 'reminders', allow: true, revision: row.entryVersion })
+    expect(await screen.findByText('Stop payment reminders')).toBeVisible()
+    await user.click(screen.getByText('Withdraw ticket request'))
+    expect(ops.myRegistrationPreferences.mock.calls[3][1]).toEqual({ ...selection, action: 'withdraw', revision: receipt.entryVersion })
+    expect(await screen.findByText(/Registration changed/)).toBeVisible()
+    expect(screen.queryByText(/Current ·/)).toBeNull()
+  })
   it('keeps passes available with intake closed and confirms versioned cancellation', async () => {
     const ops = open()
     const user = userEvent.setup()
     expect(await screen.findByText('New registrations are closed.')).toBeVisible()
+    expect(screen.getByText('報名 BEEF0001 · 回程 · 接駁 A')).toBeVisible()
     for (const id of [row.entryId, row.eventId, ...row.subjects]) expect(document.body.innerHTML).not.toContain(id)
+    expect(screen.queryByText(/Travel and reminders/)).toBeNull()
     expect(ops.issueMyRegistrationPass).not.toHaveBeenCalled()
     await user.click(screen.getByText('Check-in code · 報名 ACED0002'))
     expect(await screen.findByText(passCode)).toBeVisible()
     const qr = screen.getByRole('img', { name: 'Check-in code · 報名 ACED0002' })
     expect(qr.tagName).toBe('svg')
     expect(qr.querySelector('image, use, [href]')).toBeNull()
-    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(row.eventId, {eventVersion: row.eventVersion, subjectId: row.subjects[1]}, expect.any(AbortSignal))
+    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(row.eventId, {eventVersion: row.eventVersion, entryId: row.entryId, subjectId: row.subjects[1]}, expect.any(AbortSignal))
     await user.click(screen.getByText('Request cancellation'))
     expect(screen.queryByText(passCode)).toBeNull()
     expect(qr).not.toBeInTheDocument()
@@ -882,7 +1008,7 @@ describe('My event registrations', () => {
     expect(await screen.findByText('Event code · ABCDE123')).toBeVisible()
     expect(screen.getByText('Event code · DF123ABC')).toBeVisible()
     await user.click(screen.getByText('Check-in code · 報名 0000BEEF'))
-    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(second.eventId, {eventVersion: second.eventVersion, subjectId: second.subjects[1]}, expect.any(AbortSignal))
+    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(second.eventId, {eventVersion: second.eventVersion, entryId: second.entryId, subjectId: second.subjects[1]}, expect.any(AbortSignal))
     await user.click(screen.getAllByText('Request cancellation')[1])
     const confirmation = screen.getByRole('alert')
     for (const value of ['Event code · DF123ABC', 'Application code · B1234CCD', 'Participants · 2', ...second.labels]) {

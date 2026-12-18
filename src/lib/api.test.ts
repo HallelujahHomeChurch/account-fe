@@ -548,6 +548,8 @@ describe('AccountApi', () => {
 	  providers: ['google'],
 	  registrationEnabled: true,
 	  nicknameWriteEnabled: true,
+      familyReviewEnabled: false,
+      memberProfileEditEnabled: false,
       memberDetailsEnabled: false,
       emailCorrectionEnabled: false,
 	})

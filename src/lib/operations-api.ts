@@ -17,8 +17,11 @@ type ResourceReservationInput = Schemas['ResourceReservationInput'] & { expected
 export type ResourceReservation = Schemas['ResourceReservation']
 export type OperationsAccess = Schemas['AccessSnapshot'] & { memberDetailsEligible?: boolean }
 export type MyRegistrationPage = Schemas['MyRegistrationPage']
-type RegistrationMethods = Pick<OperationsClient, 'queryMyRegistrations' | 'issueMyRegistrationPass' | 'requestMyRegistrationCancellation'>
+export type RegistrationPreferences = Schemas['RegistrationPreferences']
+type RegistrationMethods = Pick<OperationsClient, 'myRegistrationPreferences' | 'queryMyRegistrations' | 'issueMyRegistrationPass' | 'requestMyRegistrationCancellation'>
+export type RegistrationFormClient = Pick<OperationsClient, 'listRegistrationForms' | 'reviewRegistrationForm' | 'submitMyRegistration'>
 export type OperationsApiClient = RegistrationMethods & {
+  readonly registrationForms?: RegistrationFormClient
   listMyResources: (signal?: AbortSignal) => Promise<ReservableResource[]>
   getAvailability: (resourceKey: string, from: string, to: string, signal?: AbortSignal) => Promise<Schemas['Availability']>
   createReservation: (input: ResourceReservationInput, idempotencyKey: string) => Promise<ResourceReservation>
@@ -55,8 +58,16 @@ export class OperationsApi implements OperationsApiClient {
     })
   }
 
+  get registrationForms(): RegistrationFormClient {
+    return this.client
+  }
+
   queryMyRegistrations(...args: Parameters<OperationsClient['queryMyRegistrations']>) {
     return this.client.queryMyRegistrations(...args)
+  }
+
+  myRegistrationPreferences(...args: Parameters<OperationsClient['myRegistrationPreferences']>) {
+    return this.client.myRegistrationPreferences(...args)
   }
 
   issueMyRegistrationPass(...args: Parameters<OperationsClient['issueMyRegistrationPass']>) {

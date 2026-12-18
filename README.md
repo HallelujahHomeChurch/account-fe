@@ -167,3 +167,23 @@ original receipt before reloading. An expired or conflicting receipt requires
 a fresh read and a new user decision. Do not persist the client, plaintext,
 response keys or pending operation across sessions. A saved section does
 not confirm registration. No live route or collection is enabled here.
+
+### Family and event pilot
+
+Family requests use a separate account route only for an authenticated
+eligible member when Account advertises the pilot. Review and identity
+verification happen in the staff console. A lost application result can be
+retried with its original ID for 30 minutes in the same page. On account
+change or reload, check the current list before making another request.
+No travel document or supporting identity data is accepted here. Event
+passes include the selected entry ID. Roll back this consumer before a
+service version that predates entry-bound passes.
+
+The private sections page at /profile/sections requires a verified eligible
+member, member_profile_edit_enabled and the encrypted transport. Use only
+synthetic pilot accounts. Read a subject and section before changing values.
+Use a fresh authenticator code at each step. A blank field explicitly clears
+the old value. An uncertain write can only be reconciled with the matching
+encrypted receipt. Switching to the authenticator hides the form and clears the code.
+The in-memory draft expires after 90 seconds hidden or when leaving the page. Photo upload and event
+disclosure are unavailable. This rollout does not enable registrations.

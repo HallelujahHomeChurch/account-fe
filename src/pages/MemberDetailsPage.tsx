@@ -1,7 +1,8 @@
+import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, Navigate, UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom'
+import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { useAuth } from '../auth/auth-context'
@@ -17,16 +18,6 @@ import {
 
 const empty: MemberDetails = { familyName: null, givenName: null, gender: null, identityDocument: null, mobile: null }
 
-function DirtyNavigationGuard({ dirty, message }: { dirty: boolean; message: string }) {
-  const blocker = useBlocker(dirty)
-  useEffect(() => {
-    if (blocker.state === 'blocked') {
-      if (window.confirm(message)) blocker.proceed()
-      else blocker.reset()
-    }
-  }, [blocker, message])
-  return null
-}
 type Latest = { details: MemberDetails | null; etag: string | null }
 type Field = keyof MemberDetails
 function normalizeID(value: string | null) {

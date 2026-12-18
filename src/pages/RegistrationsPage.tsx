@@ -1,13 +1,17 @@
+import { RegistrationFormPilot } from './RegistrationFormPilot'
+import type { MemberTransportFetch } from '../lib/member-details'
 import { Button, Card, Skeleton } from '@hallelujahhomechurch/ui'
 import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/auth-context'
 import { useLocale } from '../i18n/locale-context'
 import { registrationMessages } from '../i18n/registrations'
-import type { MyRegistrationPage } from '../lib/operations-api'
+import type { MyRegistrationPage, RegistrationPreferences } from '../lib/operations-api'
 
 type Entry = MyRegistrationPage['rows'][number]
-type Action = { entry: Entry; subject: string } | { entry: Entry; cancel: true }
+type PreferenceChange = { action: 'ticket'; ticket: 'self' | 'group' } | { action: 'withdraw' } | { action: 'reminders'; allow: boolean }
+type Selection = { entry: Entry; subject: string; preferences: RegistrationPreferences }
+type Action = { entry: Entry; subject: string; setting: { action: 'query' } | PreferenceChange; revision?: string } | { entry: Entry; subject: string } | { entry: Entry; cancel: true }
 type Problem = 'denied' | 'failed' | 'stale' | 'uncertain'
 const pageSize = 5
 
@@ -31,7 +35,7 @@ function problem(error: unknown, writing: boolean): Problem {
   return writing ? 'uncertain' : 'failed'
 }
 
-export function RegistrationsPage() {
+export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: MemberTransportFetch } }) {
   const { operationsApi } = useAuth()
   const { locale, messages } = useLocale()
   const t = registrationMessages[locale]
@@ -40,6 +44,7 @@ export function RegistrationsPage() {
   const [error, setError] = useState<Problem>()
   const [confirm, setConfirm] = useState<Entry>()
   const [pass, setPass] = useState<{ subject: string; entry: Entry; code: string }>()
+  const [selection, select] = useState<Selection>()
   const [busy, setBusy] = useState(false)
   const qr = useRef<SVGSVGElement>(null)
   useEffect(() => {
@@ -52,6 +57,7 @@ export function RegistrationsPage() {
   const clear = useCallback(() => {
     active.current?.abort()
     active.current = null
+    select(undefined)
     setData(undefined)
     setError(undefined)
     setPass(undefined)
@@ -65,9 +71,10 @@ export function RegistrationsPage() {
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
+    const writing = !!action && (!('setting' in action) || action.setting.action !== 'query')
     const timer = window.setTimeout(() => {
       clear()
-      setError(action ? 'uncertain' : 'failed')
+      setError(writing ? 'uncertain' : 'failed')
     }, 20000)
     signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true })
     setBusy(true)
@@ -76,10 +83,29 @@ export function RegistrationsPage() {
         const { entry } = action
         const { eventId, eventVersion, entryId, entryVersion } = entry
         setPass(undefined)
+        select(undefined)
+        setConfirm(undefined)
+        if ('setting' in action) {
+          const { subject, setting, revision } = action
+          const preferences = await operationsApi.myRegistrationPreferences(eventId, {
+            eventVersion, entryId, subjectId: subject, ...setting, ...(revision && { revision }),
+          }, signal)
+          if (signal.aborted) return
+          const { travel, reminders, ticket, pending, revision: next } = preferences
+          if (typeof travel !== 'boolean' || typeof reminders !== 'boolean'
+            || (next !== undefined && !isRegistrationUuid(next))
+            || ((writing || pending || ticket || reminders) && !next)
+            || (writing && next === revision)
+            || [pending, ticket].some(value => value !== undefined && (!travel || !['self', 'group'].includes(value)))
+            || (setting.action === 'reminders' && setting.allow !== reminders)
+            || (setting.action === 'ticket' && pending !== setting.ticket)
+            || (setting.action === 'withdraw' && pending)) throw new Error()
+          select({ subject, entry, preferences })
+          return
+        }
         if ('subject' in action) {
           const { subject } = action
-          // Before re-registration is enabled, pass issuance must also bind the selected entryId.
-          const { code } = await operationsApi.issueMyRegistrationPass(eventId, { eventVersion, subjectId: subject }, signal)
+          const { code } = await operationsApi.issueMyRegistrationPass(eventId, { eventVersion, entryId, subjectId: subject }, signal)
           if (!isRegistrationUuid(code)) throw new Error()
           if (!signal.aborted) setPass({ subject, entry, code })
           return
@@ -106,7 +132,7 @@ export function RegistrationsPage() {
     } catch (cause) {
       if (signal.aborted) return
       clear()
-      setError(problem(cause, !!action))
+      setError(problem(cause, writing))
     } finally {
       window.clearTimeout(timer)
       if (!signal.aborted) {
@@ -139,11 +165,20 @@ export function RegistrationsPage() {
       {error && <p className="form-error" role="alert">{t[error]}</p>}
       {!data && !error && <Skeleton className="account-page-skeleton" label={messages.profile.loading} />}
       {data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
+      {import.meta.env.DEV && import.meta.env.VITE_REGISTRATION_PILOT === '1'
+        && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+        && pilot && operationsApi.registrationForms && data && !error &&
+        <RegistrationFormPilot {...pilot} client={operationsApi.registrationForms} intake={data.intakeEnabled === true} />}
       {data?.total === 0 && <p role="status">{t.empty}</p>}
       {data?.rows.map(entry => {
         const labels = participantLabels(entry)
         const eventCode = entry.eventId.slice(0, 8).toUpperCase()
         const entryCode = entry.entryId.slice(0, 8).toUpperCase()
+        const selected = selection?.entry === entry ? selection : undefined
+        const prefs = selected?.preferences
+        const change = (setting: PreferenceChange) => {
+          if (selected) void request({ entry, subject: selected.subject, setting, revision: prefs?.revision })
+        }
         const activePass = pass?.entry === entry ? pass : undefined
         const passTitle = labels && activePass ? t.pass + ' · ' + labels[entry.subjects.indexOf(activePass.subject)] : ''
         const canCheckIn = entry.state !== 'pending' && Date.parse(entry.endsAt) > Date.now()
@@ -156,6 +191,14 @@ export function RegistrationsPage() {
               <p>{t.entry} · {entryCode}</p>
               <p>{t.ends} · <time dateTime={entry.endsAt}>{new Date(entry.endsAt).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}</time></p>
               <p role="status">{t[entry.state]}</p>
+              {labels && entry.state !== 'pending' && Array.isArray(entry.groups) && entry.groups.map(group => {
+                const label = labels[entry.subjects.indexOf(group.subjectId)]
+                if (!label) return null
+                return <div key={JSON.stringify([label, group.category, group.name, group.details])}>
+                  <strong>{label} · {group.category} · {group.name}</strong>
+                  {group.details && <p>{group.details}</p>}
+                </div>
+              })}
               {!labels ? <p role="alert">{t.noLabels}</p> : confirm === entry ? (
                 <div className="grid gap-3">
                   <div role="alert">
@@ -175,7 +218,30 @@ export function RegistrationsPage() {
                       {t.pass} · {label}
                     </Button>
                   )) : <ul>{labels.map(label => <li key={label}>{label}</li>)}</ul>}
-                  {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { setPass(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
+                  {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { select(undefined); setPass(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
+                </div>
+              )}
+              {labels && data.preferencesEnabled === true && canCheckIn && confirm !== entry && (
+                selected && prefs ? <div className="grid gap-3">
+                  <strong>{t.settings} · {labels[entry.subjects.indexOf(selected.subject)]}</strong>
+                  {prefs.travel && <>
+                    <p>{t.current} · {t[prefs.ticket ?? 'none']}</p>
+                    {prefs.pending ? <>
+                      <p role="status">{t.pending} · {t[prefs.pending]}</p>
+                      <Button variant="secondary" isDisabled={busy} onPress={() => change({ action: 'withdraw' })}>{t.withdraw}</Button>
+                    </> : <div className="flex flex-wrap gap-3">
+                      {prefs.ticket !== 'group' && <Button isDisabled={busy} onPress={() => change({ action: 'ticket', ticket: 'group' })}>{t.requestGroup}</Button>}
+                      {prefs.ticket !== 'self' && <Button isDisabled={busy} onPress={() => change({ action: 'ticket', ticket: 'self' })}>{t.requestSelf}</Button>}
+                    </div>}
+                  </>}
+                  <p>{t.hint}</p>
+                  <Button isDisabled={busy} onPress={() => change({ action: 'reminders', allow: !prefs.reminders })}>{prefs.reminders ? t.stop : t.allow}</Button>
+                  <Button variant="secondary" isDisabled={busy} onPress={() => select(undefined)}>{t.back}</Button>
+                </div> : <div className="flex flex-wrap gap-3">
+                  {labels.map((label, i) => <Button key={label} isDisabled={busy} variant="secondary"
+                    onPress={() => void request({ entry, subject: entry.subjects[i], setting: { action: 'query' } })}>
+                    {t.settings} · {label}
+                  </Button>)}
                 </div>
               )}
               {labels && activePass && <div className="grid gap-3">
