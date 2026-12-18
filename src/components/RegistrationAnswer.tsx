@@ -9,13 +9,14 @@ type Props = {
   field: FormField
   scope: string
   available?: readonly RegistrationField[]
+  memberValues?: Partial<Record<RegistrationField, string>>
   reviewing: boolean
   disabled: boolean
   invalid: boolean
   change: (values: string[]) => void
 }
 
-export function RegistrationAnswer({ field, scope, available, reviewing, disabled, invalid, change }: Props) {
+export function RegistrationAnswer({ field, scope, available, memberValues, reviewing, disabled, invalid, change }: Props) {
   const { locale } = useLocale()
   const t = formMessages[locale]
   const { question: q, values } = field
@@ -30,7 +31,7 @@ export function RegistrationAnswer({ field, scope, available, reviewing, disable
       const ready = available.includes(q.Field)
       return <>
         <strong>{label}</strong>
-        <p role={invalid ? 'alert' : undefined}>{m[q.Field]} · {ready ? m.ready : m.missing}</p>
+        <p role={invalid ? 'alert' : undefined}>{m[q.Field]} · {ready ? memberValues?.[q.Field] ?? m.ready : m.missing}</p>
         {!ready && <a className="underline" href="/profile/member-details">{m.complete}</a>}
       </>
     }

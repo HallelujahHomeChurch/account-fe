@@ -222,11 +222,12 @@ separately even when new email opt-ins are unavailable.
 
 Only the loopback development server with `VITE_REGISTRATION_PILOT=1` offers
 an isolated form preview. Use synthetic fixtures. With `member_details_enabled`
-and `member_profile_self_enabled`, eligible members can verify themselves and
+and `member_profile_self_enabled`, eligible members can use their signed-in session to discover their own subject and
 preview their own form while intake remains closed. For forms using member
 details, review the event and the requested fields, including optional and
 conditional questions, then agree and enter a fresh authenticator code.
-Account returns only availability and an expiry of at most three minutes.
+The encrypted reply includes the requested available values for owner review only.
+They stay in the short-lived React grant, outside answers and stored drafts.
 The form sends no member values, photos or member answers to Operations.
 Changing events or hiding the page clears the local check. Expiry requires
 new consent. Only a self-service user waiting for an authenticator code can

@@ -81,6 +81,7 @@ function fixture(scenario = '', serverOffset?: number) {
     }
     if (request.payload?.action === 'review_registration') {
       Object.assign(response, { etag: '', payload: {
+        values: scenario === 'excess' ? {name:'Example',phone:'123'} : scenario === 'empty-value' ? {name:' '} : {name:'Example'},
         available: scenario === 'duplicate-name' ? ['name','name'] : scenario === 'unsorted' ? ['phone','name']
           : scenario === 'unrequested' ? ['birthday'] : ['name'],
         expiresAt: request.issuedAt + (scenario === 'late' ? 181 : scenario === 'elapsed' ? -1 : 120),
@@ -512,15 +513,24 @@ describe('self profile review for one registration preview', () => {
     await expect(client.reviewRegistration(scope, ['phone'], '', signal)).rejects.toThrow()
     const grant = await client.reviewRegistration(scope, ['name','phone'], '123451', signal)
     expect(grant.available).toEqual(['name'])
+    expect(grant.values).toEqual({name:'Example'})
     expect(grant.remainingMs()).toBeGreaterThan(0)
-    expect(requests[1].payload).toEqual({...scope,purpose:'member_edit',action:'review_registration',fields:['name','phone'],mfaCode:'123451'})
+    expect(requests[1].payload).toEqual({...scope,purpose:'member_edit',action:'review_registration',display:true,fields:['name','phone'],mfaCode:'123451'})
     expect(requests[1].precondition).toBeNull()
     expect(JSON.stringify(calls)).not.toMatch(/"123451"|review_registration|"phone"/)
     setSession('b'.repeat(64))
     await expect(client.reviewRegistration(scope, ['name'], '123452', signal)).rejects.toMatchObject({code:'session_changed'})
     expect(calls).toHaveLength(2)
   })
-  it.each(['raw','duplicate-name','unsorted','unrequested','elapsed','late'])('refuses a malformed %s reply', async scenario => {
+  it('discovers only self without consuming the code for event review', async () => {
+    const { send, requests } = fixture('ok')
+    const client = new MemberSubjectClient(send, subject)
+    expect(await client.registrationSubjects(signal)).toEqual([{kind:'self',subjectId:subject}])
+    expect(requests[0].payload).toEqual({purpose:'member_edit',action:'subjects'})
+    await expect(client.reviewRegistration(scope,['name'],'',signal)).rejects.toThrow()
+    await expect(new MemberSubjectClient(fixture('duplicate').send,subject).registrationSubjects(signal)).rejects.toThrow()
+  })
+  it.each(['excess','empty-value','raw','duplicate-name','unsorted','unrequested','elapsed','late'])('refuses a malformed %s reply', async scenario => {
     const client = new MemberSubjectClient(fixture(scenario).send, subject)
     await client.subjects('123450',signal)
     await expect(client.reviewRegistration(scope,['name','phone'],'123451',signal)).rejects.toThrow()

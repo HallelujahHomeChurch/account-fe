@@ -115,7 +115,7 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
   const hiddenAt = useRef<number | undefined>(undefined)
   const waitingForCode = useEffectEvent(() => {
     const waiting = selfService && !busy && !request.current && !grant && !review &&
-      (!people.length || (selfOnly && needsProfile && consent))
+      selfOnly && needsProfile && consent
     setCode('')
     return waiting
   })
@@ -138,7 +138,7 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
     const controller = new AbortController()
     if (!paused) {
       const restore = async () => {
-        const valid = !people.length || await directory.sameSession(controller.signal).catch(() => false)
+        const valid = await directory.sameSession(controller.signal).catch(() => false)
         if (controller.signal.aborted) return
         if (!valid || elapsed() < 0 || elapsed() >= 90_000) return discard()
         window.clearTimeout(timer)
@@ -216,27 +216,32 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
     let writing = false
     try {
       await memberDeadline(controller.signal, async signal => {
+        let participants = subjects
         if (action === 'verify') {
           const rows = await directory.subjects(code, signal)
           signal.throwIfAborted()
-          if (selfService) {
-            if (rows.length !== 1 || rows[0].kind !== 'self') return close(r.denied)
-            setChecked([rows[0].subjectId])
-          }
           setPeople(rows)
           return
+        }
+        if (selfService && action === 'find' && !people.length) {
+          const rows = await directory.registrationSubjects(signal)
+          signal.throwIfAborted()
+          if (rows.length !== 1 || rows[0].kind !== 'self') return close(r.denied)
+          participants = [rows[0].subjectId]
+          setChecked(participants)
+          setPeople(rows)
         }
         const current = await directory.sameSession(signal).catch(() => false)
         signal.throwIfAborted()
         if (!current) return close(r.denied)
-        if (!subjects.length) return
+        if (!participants.length) return
         if (action === 'find') {
-          const response = await client.listRegistrationForms({ subjects }, signal)
+          const response = await client.listRegistrationForms({ subjects: participants }, signal)
           signal.throwIfAborted()
           setEvents(response.rows.filter(row => {
             if (!(cutoff(row) > Date.now()) || !row.form.Pages.length) return false
             const required = requestedFields(row.form)
-            return !!required && (!required.length || (selfOnly && selfService && row.submissionEnabled === false))
+            return !!required && (!required.length || (selfService && row.submissionEnabled === false))
           }))
           return
         }
@@ -311,12 +316,12 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
       {router && <DirtyNavigationGuard dirty={dirty} message={leave} />}
       <h2 className="text-xl font-semibold">{t.start}</h2>
       <p>{selfService ? m.hint : t.hint}</p>
-      {!people.length ? <>
+      {!people.length && !selfService ? <>
         <TextField value={code} onChange={setCode} isDisabled={busy}>
           <Label>{s.code}</Label>
           <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} />
         </TextField>
-        <Button isDisabled={busy || !/^\d{6}$/.test(code)} onPress={() => void run('verify')}>{selfService ? selfProfileMessages[locale].unlock : s.unlock}</Button>
+        <Button isDisabled={busy || !/^\d{6}$/.test(code)} onPress={() => void run('verify')}>{s.unlock}</Button>
       </> : !events ? <>
         {selfService ? <p>{r.participants} · {s.self}</p> : <fieldset disabled={busy}><legend>{r.participants}</legend>
           {people.map(person => <label key={person.subjectId} className="flex min-h-11 items-center gap-2">
@@ -325,7 +330,7 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
             {label(person)}
           </label>)}
         </fieldset>}
-        <Button isDisabled={busy || !subjects.length} onPress={() => void run('find')}>{t.find}</Button>
+        <Button isDisabled={busy || (!selfService && !subjects.length)} onPress={() => void run('find')}>{t.find}</Button>
       </> : !event ? <>
         <p>{selected.map(label).join(' / ')}</p>
         {!events.length && <p role="status">{t.empty}</p>}
@@ -359,7 +364,7 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
         </div>}
         {projected.pages.map(({ title, fields }, index) => (review || page === index) && <section key={index} className="grid gap-4">
           <h3 className="font-semibold">{index + 1} / {projected.pages.length} · {title}</h3>
-          {fields.map(field => <RegistrationAnswer key={field.key} field={field} available={grant?.available} reviewing={!!review}
+          {fields.map(field => <RegistrationAnswer key={field.key} field={field} available={grant?.available} memberValues={grant?.values} reviewing={!!review}
             scope={field.person < 0 ? t.shared : label(selected[field.person])} disabled={busy} invalid={invalid === field.key}
             change={values => {
               setInvalid('')
