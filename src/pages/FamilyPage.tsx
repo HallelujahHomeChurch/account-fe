@@ -1,10 +1,23 @@
 import type { AccountFamilyClient, FamilyInput, FamilyKind, FamilyRequest } from '@hallelujahhomechurch/account-client'
 import { Button, Card, Skeleton } from '@hallelujahhomechurch/ui'
 import { useEffect, useRef, useState } from 'react'
+import { FamilyLinks } from './FamilyLinks'
 import { familyMessages } from '../i18n/family'
 import { useLocale } from '../i18n/locale-context'
 
-export function FamilyPage({ client }: { client: AccountFamilyClient }) {
+type Props = { client: AccountFamilyClient; links: boolean; review: boolean }
+
+export function FamilyPage({ client, links, review }: Props) {
+  const { locale } = useLocale()
+  const t = familyMessages[locale]
+  return <section className="account-document [&_button]:min-h-11! [&_button]:whitespace-normal! [&_button]:max-w-full" data-sentry-block data-sentry-mask>
+    <div className="page-heading"><h1>{links ? t.members : t.title}</h1></div>
+    {links && <FamilyLinks client={client} />}
+    {review && <FamilyRequests client={client} showTitle={links} />}
+  </section>
+}
+
+function FamilyRequests({ client, showTitle }: { client: AccountFamilyClient; showTitle: boolean }) {
   const { locale, messages } = useLocale()
   const t = familyMessages[locale]
   const [rows, setRows] = useState<FamilyRequest[]>()
@@ -68,9 +81,8 @@ export function FamilyPage({ client }: { client: AccountFamilyClient }) {
     }
   }
 
-  return <section className="account-document" data-sentry-block data-sentry-mask>
-    <div className="page-heading"><h1>{t.title}</h1></div>
-    <Card className="panel-card settings-card wrap-anywhere">
+  return <Card className="panel-card settings-card wrap-anywhere">
+      {showTitle && <Card.Header><Card.Title>{t.title}</Card.Title></Card.Header>}
       <Card.Content className="grid gap-3">
         <p>{t.intro}</p>
         {issue ? <><p role="alert">{t[issue]}</p>{issue === 'unknown'
@@ -99,5 +111,4 @@ export function FamilyPage({ client }: { client: AccountFamilyClient }) {
           </>}
       </Card.Content>
     </Card>
-  </section>
 }

@@ -64,7 +64,10 @@ function LayoutContent() {
   const {capabilities,status:memberStatus,current:currentMemberAccess,retry}=useMemberAccess(owner,!isAuthRoute,['/profile/member-details','/family','/profile/sections'].includes(location.pathname))
   const editorTransport = capabilities?.memberProfileEditEnabled && !capabilities.memberDetailsEnabled && owner && auth.api.memberTransportFetch
   const sections = currentMemberAccess?.eligible && editorTransport
-  const familyClient = capabilities?.familyReviewEnabled && currentMemberAccess?.eligible ? auth.api.family : undefined
+  const familyLinks = capabilities?.familyLinksEnabled === true
+  const familyReview = capabilities?.familyReviewEnabled === true
+  const familyClient = (familyLinks || familyReview) && currentMemberAccess?.eligible ? auth.api.family : undefined
+  const familyTitle = familyLinks ? familyMessages[locale].members : familyMessages[locale].title
   const memberAllowed=memberStatus==='allowed'
   const [draft]=useState(()=>new MemberDraft())
   const memberText=memberDetailsMessages[locale]
@@ -92,7 +95,7 @@ function LayoutContent() {
     ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
     ...(sections ? [{ icon: UserRound, label: sectionMessages[locale].title, path: '/profile/sections' }] : []),
-    ...(familyClient ? [{ icon: UserRound, label: familyMessages[locale].title, path: '/family' }] : []),
+    ...(familyClient ? [{ icon: UserRound, label: familyTitle, path: '/family' }] : []),
     ...(owner ? [{ icon: CalendarDays, label: registrationMessages[locale].title, path: '/registrations' }] : []),
   ]
 
@@ -116,7 +119,7 @@ function LayoutContent() {
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ id: 'resources', label: t.nav.resourceReservations, category: t.search.more, keywords: [], to: '/resources' }] : []),
     ...(memberAllowed ? [{ id: 'member-details', label: memberDetailsMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/member-details' }] : []),
     ...(sections ? [{ id: 'profile-sections', label: sectionMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/sections' }] : []),
-    ...(familyClient ? [{ id: 'family', label: familyMessages[locale].title, category: t.search.more, keywords: [], to: '/family' }] : []),
+    ...(familyClient ? [{ id: 'family', label: familyTitle, category: t.search.more, keywords: [], to: '/family' }] : []),
     { id: 'registrations', label: registrationMessages[locale].title, category: t.search.more, keywords: [], to: '/registrations' },
   ] : []
   const active = (path: string) => location.pathname === path || location.pathname.startsWith(`${path}/`)
@@ -236,9 +239,9 @@ function LayoutContent() {
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || (capabilities.memberProfileEditEnabled && !currentMemberAccess)
                   ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} />
-              <Route path="/family" element={familyClient ? <FamilyPage client={familyClient} key={owner} />
+              <Route path="/family" element={familyClient ? <FamilyPage client={familyClient} key={owner} links={familyLinks} review={familyReview} />
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
-                : !capabilities || (capabilities.familyReviewEnabled && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
+                : !capabilities || ((familyLinks || familyReview) && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
                 : <Navigate replace to="/profile" />} />
               <Route element={owner ? <RegistrationsPage key={owner} pilot={sections ? { owner, send: sections.bind(auth.api) } : undefined} /> : <Navigate replace to="/profile" />} path="/registrations" />
               <Route element={<SecurityPage key={owner} />} path="/security" />

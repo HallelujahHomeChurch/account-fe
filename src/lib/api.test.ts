@@ -549,10 +549,23 @@ describe('AccountApi', () => {
 	  registrationEnabled: true,
 	  nicknameWriteEnabled: true,
       familyReviewEnabled: false,
+      familyLinksEnabled: false,
       memberProfileEditEnabled: false,
       memberDetailsEnabled: false,
       emailCorrectionEnabled: false,
 	})
+  })
+
+  it('opens family links independently and only for a literal true capability', async () => {
+    for (const enabled of [true, false, 'true']) {
+      const api = new AccountApi({
+        baseUrl: '/api/account/v1',
+        fetcher: async () => jsonResponse({ family_links_enabled: enabled }),
+      })
+      await expect(api.getAuthCapabilities()).resolves.toMatchObject({
+        familyLinksEnabled: enabled === true, familyReviewEnabled: false,
+      })
+    }
   })
 
   it('maps policy capabilities and acceptance endpoints', async () => {

@@ -179,6 +179,18 @@ No travel document or supporting identity data is accepted here. Event
 passes include the selected entry ID. Roll back this consumer before a
 service version that predates entry-bound passes.
 
+At `/family`, `family_links_enabled` enables member-to-member links independently
+of `family_review_enabled` for dependent applications. Both require member
+eligibility. Share the invitation once, then compare the check code privately
+before confirming. A link grants no proxy access. Consent to automatic grouping
+is per link and must be mutual. Leaving a group stops automatic rejoining for
+that event. Members still register individually.
+
+At `/registrations`, enable payment reminders for one participant to receive
+inbox reminders through the end of that event. Email requires an additional
+opt-in when the service advertises `emailAvailable`. Members can stop email
+separately even when new email opt-ins are unavailable.
+
 The private sections page at /profile/sections requires a verified eligible
 member, member_profile_edit_enabled and the encrypted transport. Use only
 synthetic pilot accounts. Read a subject and section before changing values.

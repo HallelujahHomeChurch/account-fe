@@ -24,11 +24,11 @@ export function RegistrationCompanionPanel({ label, group, onChange, onClose }: 
   return <div className="grid min-w-0 gap-3" data-sentry-block data-sentry-mask>
     <h3 ref={heading} tabIndex={-1} className="font-semibold">{t.title} · {label}</h3>
     {leaving ? <>
-      <p role="alert">{t.warning}</p>
+      <p role="alert">{group.automatic ? t.leaveAutomatic : t.warning}</p>
       <Button variant="secondary" onPress={() => setLeaving(false)}>{back}</Button>
       <Button onPress={() => onChange({ action: 'leave' })}>{t.confirm}</Button>
     </> : <>
-      <p>{t.hint}</p>
+      <p>{group.automatic ? t.automatic : t.hint}</p>
       {!group.joined ? <>
         <TextField value={code} onChange={value => setCode(value.trim().toUpperCase())}>
           <Label>{t.code}</Label>
@@ -49,11 +49,11 @@ export function RegistrationCompanionPanel({ label, group, onChange, onClose }: 
           </Button> : <strong>{row.label}</strong>}
         </div>)}
       </>}
-      {group.expiresAt ? <>
+      {!group.automatic && (group.expiresAt ? <>
         {group.code && <><p>{t.once}</p><code className="select-all wrap-anywhere text-lg">{group.code}</code></>}
         <p>{t.expires} · <time dateTime={group.expiresAt}>{new Date(group.expiresAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</time></p>
         <Button variant="secondary" onPress={() => onChange({ action: 'revoke' })}>{t.revoke}</Button>
-      </> : <Button variant="secondary" onPress={() => onChange({ action: 'invite' })}>{t.invite}</Button>}
+      </> : <Button variant="secondary" onPress={() => onChange({ action: 'invite' })}>{t.invite}</Button>)}
       {group.joined && <div className="flex flex-wrap gap-3">
         <Button variant="secondary" onPress={() => onChange({ action: 'query' })}>{t.refresh}</Button>
         <Button variant="secondary" onPress={() => setLeaving(true)}>{t.leave}</Button>

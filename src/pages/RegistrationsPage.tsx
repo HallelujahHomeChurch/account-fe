@@ -12,7 +12,7 @@ import { isRegistrationUuid, validCompanions, type CompanionAction } from '../li
 import type { MyRegistrationPage, RegistrationPreferences, RegistrationCompanions } from '../lib/operations-api'
 
 type Entry = MyRegistrationPage['rows'][number]
-type PreferenceChange = { action: 'ticket'; ticket: 'self' | 'group' } | { action: 'withdraw' } | { action: 'reminders'; allow: boolean }
+type PreferenceChange = { action: 'ticket'; ticket: 'self' | 'group' } | { action: 'withdraw' } | { action: 'reminders'; allow: boolean; email?: boolean }
 type Selection = { entry: Entry; subject: string; preferences: RegistrationPreferences }
 type CompanionSelection = { entry: Entry; subject: string; group: RegistrationCompanions }
 type Action = { entry: Entry; subject: string; companion: CompanionAction; revision?: string } | { entry: Entry; subject: string; setting: { action: 'query' } | PreferenceChange; revision?: string } | { entry: Entry; subject: string } | { entry: Entry; cancel: true }
@@ -111,13 +111,18 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
             eventVersion, entryId, subjectId: subject, ...setting, ...(revision && { revision }),
           }, signal)
           if (signal.aborted) return
-          const { travel, reminders, ticket, pending, revision: next } = preferences
+          const { travel, reminders, email, emailAvailable, latestReminder, ticket, pending, revision: next } = preferences
           if (typeof travel !== 'boolean' || typeof reminders !== 'boolean'
+            || [email, emailAvailable].some(value => value !== undefined && typeof value !== 'boolean')
+            || (email && !reminders)
+            || (latestReminder !== undefined && (!reminders || typeof latestReminder !== 'string'
+              || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(latestReminder)
+              || !Number.isFinite(Date.parse(latestReminder))))
             || (next !== undefined && !isRegistrationUuid(next))
             || ((writing || pending || ticket || reminders) && !next)
             || (writing && next === revision)
             || [pending, ticket].some(value => value !== undefined && (!travel || !['self', 'group'].includes(value)))
-            || (setting.action === 'reminders' && setting.allow !== reminders)
+            || (setting.action === 'reminders' && (setting.allow !== reminders || !!setting.email !== !!email))
             || (setting.action === 'ticket' && pending !== setting.ticket)
             || (setting.action === 'withdraw' && pending)) throw new Error()
           select({ subject, entry, preferences })
@@ -265,7 +270,16 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
                     </div>}
                   </>}
                   <p>{t.hint}</p>
-                  <Button isDisabled={busy} onPress={() => change({ action: 'reminders', allow: !prefs.reminders })}>{prefs.reminders ? t.stop : t.allow}</Button>
+                  {prefs.latestReminder && <p role="status">{t.latest} · <time dateTime={prefs.latestReminder}>
+                    {new Date(prefs.latestReminder).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
+                  </time></p>}
+                  {prefs.reminders && (prefs.email || prefs.emailAvailable) && <Button variant="secondary" isDisabled={busy}
+                    onPress={() => change({ action: 'reminders', allow: true, email: !prefs.email })}>
+                    {prefs.email ? t.stopEmail : t.allowEmail}
+                  </Button>}
+                  <Button isDisabled={busy} onPress={() => change({ action: 'reminders', allow: !prefs.reminders })}>
+                    {prefs.reminders ? t.stop : t.allow}
+                  </Button>
                   <Button variant="secondary" isDisabled={busy} onPress={() => select(undefined)}>{t.back}</Button>
                 </div> : <div className="flex flex-wrap gap-3">
                   {labels.map((label, i) => <Button key={label} isDisabled={busy} variant="secondary"
