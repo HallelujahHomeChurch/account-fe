@@ -1,3 +1,4 @@
+import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
@@ -305,26 +306,12 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
                 <legend className="sr-only">{t.title}</legend>
                 {(['familyName', 'givenName', 'gender', 'identityDocument'] as const).map((field) =>
                   field === 'gender' ? (
-                    <label key={field} className="member-gender-field">
-                      {t.gender}
-                      <select
-                        name="gender"
-                        value={editor.fields.gender ?? ''}
-                        onChange={(e) =>
-                          edit({
-                            ...editor,
-                            fields: { ...editor.fields, gender: (e.target.value as MemberDetails['gender']) || null },
-                          })
-                        }
-                      >
-                        <option value="">{t.unspecified}</option>
-                        {(['male', 'female', 'other', 'prefer_not_to_say'] as const).map((gender) => (
-                          <option key={gender} value={gender}>
-                            {t[gender]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <MemberGenderSelect
+                      key={field}
+                      value={editor.fields.gender}
+                      isDisabled={state !== 'ready'}
+                      onChange={gender => edit({ ...editor, fields: { ...editor.fields, gender } })}
+                    />
                   ) : (
                     <TextField
                       key={field}

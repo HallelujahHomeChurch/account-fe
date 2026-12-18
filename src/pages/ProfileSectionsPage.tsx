@@ -1,3 +1,4 @@
+import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { Button, Card, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '../i18n/locale-context'
@@ -25,7 +26,7 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState('')
   const controller = useRef<AbortController | null>(null)
-  const fields = category ? sectionFields[category].filter(k => k !== 'gender') : []
+  const fields = category ? sectionFields[category] : []
   const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
 
@@ -140,7 +141,10 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
           .map(key => <Button variant="secondary" key={key} onPress={() => setCategory(key)}>{t[key]}</Button>)}
         {editor && <>
           <p>{t.clear}</p>
-          {fields.map(key => <TextField key={key} isDisabled={busy} value={values[key] ?? ''}
+          {fields.map(key => key === 'gender'
+            ? <MemberGenderSelect key={key} isDisabled={busy} value={values.gender ?? null}
+                onChange={gender => setValues(previous => ({ ...previous, gender: gender ?? '' }))} />
+            : <TextField key={key} isDisabled={busy} value={values[key] ?? ''}
             onChange={value => setValues(previous => ({ ...previous, [key]: value }))}>
             <Label>{names[key]}</Label>
             <Input autoComplete="off" />
