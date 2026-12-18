@@ -24,9 +24,11 @@ export type RuntimeConfig = {
 type EnvLike = Record<string, string | boolean | undefined>
 
 const accountTransactionKey = 'hhc_account_oauth_transaction'
+const webUICallback = new URL('https://ai.alive.org.tw/hhc/callback')
 const defaultAllowedOrigins = [
   'https://admin.alive.org.tw',
   'https://admin-test.alive.org.tw',
+  webUICallback.origin,
   'https://www.alive.org.tw',
   'https://www-test.alive.org.tw',
   'http://localhost:5173',
@@ -106,6 +108,8 @@ export function isAllowedRedirect(redirectUri: string, config: RuntimeConfig) {
   }
 
   if (url.protocol === 'http:' || url.protocol === 'https:') {
+    // Require the registered URI verbatim, before URL normalization can hide aliases.
+    if (url.hostname === webUICallback.hostname && redirectUri !== webUICallback.href) return false
     return config.allowedRedirectOrigins.includes(url.origin)
   }
 
