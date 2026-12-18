@@ -385,6 +385,19 @@ describe('isolated passport photo transport', () => {
     }
   })
 
+  it('drops expired status and blocks a stale preview before sending a new code', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { send, calls } = fixture('', 60)
+    const client = new PassportPhotoClient(send, subject, self, sessionId)
+    await client.perform('status', '100001', signal)
+    await client.perform('upload', '100002', signal, jpeg)
+    await client.perform('preview', '100003', signal)
+    vi.setSystemTime(Date.now() + 3600_000)
+    expect(client.status).toBeUndefined()
+    await expect(client.perform('preview', '100004', signal)).rejects.toMatchObject({ code: 'invalid_action' })
+    expect(calls).toHaveLength(3)
+  })
+
   it('refuses a photo inside the server clock rounding margin', async () => {
     const client = new PassportPhotoClient(fixture('photo-edge', 60).send, subject, self, sessionId)
     await expect(client.perform('status', '100001', signal)).rejects.toMatchObject({code: 'expired'})

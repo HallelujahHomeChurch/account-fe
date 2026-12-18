@@ -390,10 +390,13 @@ export class PassportPhotoClient extends MemberTransport {
     this.subjectId = person.subjectId
   }
 
-  get status() { return this.current }
+  get status() {
+    if (this.current?.remainingMs && this.current.remainingMs() <= 0) return undefined
+    return this.current
+  }
 
   async perform(action: PhotoAction, code: string, signal: AbortSignal, file?: File) {
-    const prior = this.current
+    const prior = this.status
     if (this.busy || (action !== 'status' && !prior) ||
         ((action === 'preview' || action === 'delete') && !prior?.expiresAt) ||
         (action === 'upload') !== !!file) throw new MemberDetailsError('invalid_action')
@@ -418,7 +421,8 @@ export class PassportPhotoClient extends MemberTransport {
       }
       const preview = action === 'preview' ? decodePreview(data.imageBase64) : undefined
       const expiresAt = data.present ? Number(data.expiresAt) : undefined
-      const remainingMs = expiresAt ? () => result.remainingMs(expiresAt) : undefined
+      // The retained clock must not capture the decrypted response or its image.
+      const remainingMs = expiresAt ? result.remainingMs.bind(undefined, expiresAt) : undefined
       const lifetimeMs = Math.floor(Math.min(30_000, remainingMs?.() ?? 0))
       if (expiresAt && lifetimeMs <= 0) throw new MemberDetailsError('expired')
       this.current = Object.freeze({ version: data.version, expiresAt, remainingMs })
