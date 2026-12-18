@@ -55,9 +55,14 @@ export function FamilyPage({ client }: { client: AccountFamilyClient }) {
       await client.submitFamilyRequest(attempt.input)
       pending.current = undefined
       setRefresh(v => v + 1)
-    } catch {
-      if (attempt.input.action === 'apply') setIssue('unknown')
-      else setIssue('unavailable')
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status
+      if (attempt.input.action === 'apply' && ![400, 401, 403, 404, 409, 410, 422].includes(status ?? 0)) {
+        setIssue('unknown')
+      } else {
+        pending.current = undefined
+        setIssue('unavailable')
+      }
     } finally {
       writing.current = false
     }

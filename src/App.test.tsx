@@ -777,6 +777,18 @@ describe('Family review pilot', () => {
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/profile'))
     expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
   })
+  it('lets a member correct a denied claim without replaying the rejected application', async () => {
+    const family = familyPage(true)
+    family.submitFamilyRequest.mockRejectedValueOnce({status: 403})
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', {name: 'Claim my record'}))
+    await user.type(screen.getByLabelText('Record reference'), 'c9a0863d-fea1-450f-9cf4-8706ac779abb')
+    await user.click(screen.getByRole('button', {name: 'Confirm request'}))
+    await user.click(await screen.findByRole('button', {name: 'Reload'}))
+    await user.click(await screen.findByRole('button', {name: 'Claim my record'}))
+    expect(screen.getByLabelText('Record reference')).toHaveValue('')
+    expect(family.submitFamilyRequest).toHaveBeenCalledTimes(1)
+  })
   it('checks the original UUID after a lost family reply, without making a second application', async () => {
     const family = familyPage(true)
     family.submitFamilyRequest.mockRejectedValueOnce(new Error('response lost'))
