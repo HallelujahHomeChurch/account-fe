@@ -242,6 +242,7 @@ describe('encrypted member profile sections', () => {
     await section.read(['emergencyName'], signal)
     await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toMatchObject({ uncertain: true })
     await expect(section.reconcile(signal)).rejects.toThrow()
+    expect(section.hasPendingWrite).toBe(scenario === 'recovery-plain')
     await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toThrow()
     const read = section.read(['emergencyName'], signal)
     if (scenario === 'recovery-plain') await expect(read).rejects.toThrow()

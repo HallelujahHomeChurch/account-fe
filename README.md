@@ -184,5 +184,6 @@ member, member_profile_edit_enabled and the encrypted transport. Use only
 synthetic pilot accounts. Read a subject and section before changing values.
 Use a fresh authenticator code at each step. A blank field explicitly clears
 the old value. An uncertain write can only be reconciled with the matching
-encrypted receipt. Hiding the page clears the form. Photo upload and event
+encrypted receipt. Switching to the authenticator hides the form and clears the code.
+The in-memory draft expires after 90 seconds hidden or when leaving the page. Photo upload and event
 disclosure are unavailable. This rollout does not enable registrations.

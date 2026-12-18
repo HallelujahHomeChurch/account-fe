@@ -62,7 +62,8 @@ function LayoutContent() {
   const [resourceLookupFailed, setResourceLookupFailed] = useState(false)
   const owner = verified ? auth.profile?.id : undefined
   const {capabilities,status:memberStatus,current:currentMemberAccess,retry}=useMemberAccess(owner,!isAuthRoute,['/profile/member-details','/family','/profile/sections'].includes(location.pathname))
-  const sections = capabilities?.memberProfileEditEnabled && !capabilities.memberDetailsEnabled && currentMemberAccess?.eligible && owner && auth.api.memberTransportFetch
+  const editorTransport = capabilities?.memberProfileEditEnabled && !capabilities.memberDetailsEnabled && owner && auth.api.memberTransportFetch
+  const sections = currentMemberAccess?.eligible && editorTransport
   const familyClient = capabilities?.familyReviewEnabled && currentMemberAccess?.eligible ? auth.api.family : undefined
   const memberAllowed=memberStatus==='allowed'
   const [draft]=useState(()=>new MemberDraft())
@@ -230,8 +231,8 @@ function LayoutContent() {
               <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route element={memberAllowed ? <MemberDetailsPage key={owner} draft={draft} /> : memberStatus==='unavailable' ? memberRetry : memberStatus==='checking' ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
               <Route element={<LegalReviewPage key={`${auth.profile?.id}:${locale}`} />} path="/legal" />
-              <Route path="/profile/sections" element={sections && owner
-                ? <ProfileSectionsPage key={owner} owner={owner} send={sections.bind(auth.api)} />
+              <Route path="/profile/sections" element={editorTransport && owner && (!currentMemberAccess || currentMemberAccess.eligible)
+                ? <ProfileSectionsPage key={owner} owner={owner} send={editorTransport.bind(auth.api)} allowed={!!currentMemberAccess?.eligible} />
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || (capabilities.memberProfileEditEnabled && !currentMemberAccess)
                   ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} />

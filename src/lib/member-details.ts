@@ -298,6 +298,8 @@ export class MemberSectionClient extends MemberTransport {
     } finally { this.busy = false }
   }
 
+  get hasPendingWrite() { return this.pending !== undefined }
+
   async reconcile(signal: AbortSignal, code?: string) {
     const id = this.pending
     if (!id || this.busy) throw new MemberDetailsError('no_pending_write')

@@ -1,4 +1,4 @@
-import { Button, Card, Input, Label, TextField } from '@hallelujahhomechurch/ui'
+import { Button, Card, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '../i18n/locale-context'
 import { familyMessages } from '../i18n/family'
@@ -9,8 +9,8 @@ import { MemberDetailsError, MemberSectionClient, MemberSubjectClient, sectionFi
 type Category = keyof typeof sectionFields
 type Editor = { client: MemberSectionClient; original: Record<string, string>; etag: string | null }
 
-export function ProfileSectionsPage({ owner, send }: { owner: string; send: MemberTransportFetch }) {
-  const { locale } = useLocale()
+export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean; owner: string; send: MemberTransportFetch }) {
+  const { locale, messages } = useLocale()
   const t = sectionMessages[locale]
   const f = familyMessages[locale]
   const [people, setPeople] = useState<ProfileSubject[]>([])
@@ -20,6 +20,7 @@ export function ProfileSectionsPage({ owner, send }: { owner: string; send: Memb
   const [values, setValues] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<MemberSectionClient>()
   const [problem, setProblem] = useState<'failed' | 'uncertain' | 'saved'>()
+  const [masked, setMasked] = useState(document.hidden)
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState('')
   const controller = useRef<AbortController | null>(null)
@@ -42,10 +43,22 @@ export function ProfileSectionsPage({ owner, send }: { owner: string; send: Memb
   }
 
   useEffect(() => {
-    const hide = () => { if (document.hidden) reset() }
+    // A short switch to the authenticator must not discard the draft or operation ID.
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    let hiddenAt = 0
+    const hide = () => {
+      clearTimeout(timeout)
+      setCode('')
+      setMasked(document.hidden)
+      if (document.hidden) {
+        hiddenAt = Date.now()
+        timeout = setTimeout(reset, 90000)
+      } else if (hiddenAt && Date.now() - hiddenAt >= 90000) reset()
+    }
     document.addEventListener('visibilitychange', hide)
     window.addEventListener('pagehide', reset)
     return () => {
+      clearTimeout(timeout)
       controller.current?.abort()
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', reset)
@@ -53,7 +66,7 @@ export function ProfileSectionsPage({ owner, send }: { owner: string; send: Memb
   }, [])
 
   async function submit() {
-    if (controller.current || !/^\d{6}$/.test(code)) return
+    if (document.hidden || !allowed || controller.current || !/^\d{6}$/.test(code)) return
     const request = new AbortController()
     controller.current = request
     const { signal } = request
@@ -85,7 +98,7 @@ export function ProfileSectionsPage({ owner, send }: { owner: string; send: Memb
       if (signal.aborted) return
       const check = pending ?? (error instanceof MemberDetailsError && error.uncertain ? editor?.client : undefined)
       reset()
-      setPending(check)
+      setPending(check?.hasPendingWrite ? check : undefined)
       setProblem(check ? 'uncertain' : 'failed')
     } finally {
       if (controller.current === request) {
@@ -95,6 +108,7 @@ export function ProfileSectionsPage({ owner, send }: { owner: string; send: Memb
     }
   }
 
+  if (!allowed || masked) return <Skeleton className="account-page-skeleton" label={messages.profile.loading} />
   const label = (p: ProfileSubject) => p.kind === 'self' ? t.self : f[p.kind] + ' · ' + p.subjectId.slice(0, 8).toUpperCase()
   const action = pending ? t.reconcile : editor ? t.save : category ? t.read : t.unlock
   const names: Record<string, string> = { ...memberDetailsMessages[locale], ...t }
@@ -123,7 +137,7 @@ export function ProfileSectionsPage({ owner, send }: { owner: string; send: Memb
           </TextField>
           <Button isDisabled={busy || !/^\d{6}$/.test(code) || (!!editor && !Object.keys(changes).length)} onPress={() => void submit()}>{action}</Button>
         </>}
-        {!!people.length && <Button variant="secondary" isDisabled={busy} onPress={reset}>{f.cancel}</Button>}
+        {(!!people.length || pending) && <Button variant="secondary" isDisabled={busy} onPress={reset}>{f.cancel}</Button>}
       </Card.Content>
     </Card>
   </section>
