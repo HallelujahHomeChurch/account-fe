@@ -320,6 +320,8 @@ describe('profile editor', () => {
     expect(await list.sameSession(signal)).toBe(true)
     setSession('b'.repeat(64))
     expect(await list.sameSession(signal)).toBe(false)
+    await list.subjects('123451', signal)
+    expect(await list.sameSession(signal)).toBe(true)
   })
   it('refuses duplicate subject responses', async () => {
     const {send} = fixture('duplicate')

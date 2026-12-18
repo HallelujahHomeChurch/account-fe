@@ -225,6 +225,8 @@ function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string) {
 
 export class MemberSubjectClient extends MemberTransport {
   async subjects(code: string, signal: AbortSignal): Promise<ProfileSubject[]> {
+    // Only the explicit, fresh-factor unlock may start a new binding.
+    this.sessionId = null
     const { payload, etag, sessionId } = await this.request('POST', {
       purpose: 'member_edit', action: 'subjects', ...factor('member_edit', code),
     }, null, signal, sectionsPath)
