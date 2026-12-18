@@ -1,0 +1,205 @@
+import { Button, Card, Skeleton } from '@hallelujahhomechurch/ui'
+import { QRCodeSVG } from 'qrcode.react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAuth } from '../auth/auth-context'
+import { useLocale } from '../i18n/locale-context'
+import { registrationMessages } from '../i18n/registrations'
+import type { MyRegistrationPage } from '../lib/operations-api'
+
+type Entry = MyRegistrationPage['rows'][number]
+type Action = { entry: Entry; subject: string } | { entry: Entry; cancel: true }
+type Problem = 'denied' | 'failed' | 'stale' | 'uncertain'
+const pageSize = 5
+
+function isRegistrationUuid(value: unknown): value is string {
+  return typeof value === 'string' && value !== '00000000-0000-0000-0000-000000000000'
+    && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
+}
+
+// Only server-issued aliases identify people. Array order must match the subject order.
+function participantLabels({ subjects, labels }: Entry) {
+  if (!Array.isArray(labels) || labels.length !== subjects.length
+    || new Set(subjects).size !== subjects.length || new Set(labels).size !== labels.length
+    || subjects.some((_, i) => typeof labels[i] !== 'string' || !/^報名 [A-F0-9]{8}$/.test(labels[i]))) return undefined
+  return labels
+}
+
+function problem(error: unknown, writing: boolean): Problem {
+  const status = (error as { status?: number } | null)?.status
+  if (status === 401 || status === 403) return 'denied'
+  if (status === 409 || status === 412 || status === 410) return 'stale'
+  return writing ? 'uncertain' : 'failed'
+}
+
+export function RegistrationsPage() {
+  const { operationsApi } = useAuth()
+  const { locale, messages } = useLocale()
+  const t = registrationMessages[locale]
+  const [page, setPage] = useState(1)
+  const [data, setData] = useState<MyRegistrationPage>()
+  const [error, setError] = useState<Problem>()
+  const [confirm, setConfirm] = useState<Entry>()
+  const [pass, setPass] = useState<{ subject: string; entry: Entry; code: string }>()
+  const [busy, setBusy] = useState(false)
+  const qr = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    // Keep the full code clear of the fixed mobile navigation.
+    if (pass) qr.current?.scrollIntoView?.({ block: 'center' })
+  }, [pass])
+
+  const active = useRef<AbortController | null>(null)
+
+  const clear = useCallback(() => {
+    active.current?.abort()
+    active.current = null
+    setData(undefined)
+    setError(undefined)
+    setPass(undefined)
+    setConfirm(undefined)
+    setBusy(false)
+  }, [])
+
+  const request = useCallback(async (action?: Action) => {
+    if (active.current || (action && !participantLabels(action.entry))) return
+    if (!action) clear()
+    const controller = new AbortController()
+    active.current = controller
+    const { signal } = controller
+    const timer = window.setTimeout(() => {
+      clear()
+      setError(action ? 'uncertain' : 'failed')
+    }, 20000)
+    signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true })
+    setBusy(true)
+    try {
+      if (action) {
+        const { entry } = action
+        const { eventId, eventVersion, entryId, entryVersion } = entry
+        setPass(undefined)
+        if ('subject' in action) {
+          const { subject } = action
+          // Before re-registration is enabled, pass issuance must also bind the selected entryId.
+          const { code } = await operationsApi.issueMyRegistrationPass(eventId, { eventVersion, subjectId: subject }, signal)
+          if (!isRegistrationUuid(code)) throw new Error()
+          if (!signal.aborted) setPass({ subject, entry, code })
+          return
+        }
+        const result = await operationsApi.requestMyRegistrationCancellation(eventId, entryId, {
+          eventVersion, entryVersion, operationId: crypto.randomUUID(),
+        }, signal)
+        if (signal.aborted) return
+        if (result.entryId !== entryId || result.state !== 'cancel_pending'
+          || !isRegistrationUuid(result.entryVersion) || result.entryVersion === entryVersion
+          || typeof result.full !== 'boolean' || typeof result.late !== 'boolean') throw new Error()
+        setConfirm(undefined)
+        setData(undefined)
+      }
+      const result = await operationsApi.queryMyRegistrations({ page, pageSize }, signal)
+      if (signal.aborted) return
+      if (!Array.isArray(result.rows) || !Number.isSafeInteger(result.total) || result.total < result.rows.length || typeof result.intakeEnabled !== 'boolean'
+        || result.rows.some(row => !['pending', 'confirmed', 'cancel_pending'].includes(row.state)
+          || !Number.isFinite(Date.parse(row.endsAt)) || !Array.isArray(row.subjects) || !row.subjects.length
+          || ![row.eventId, row.entryId, row.eventVersion, row.entryVersion].every(isRegistrationUuid)
+          || row.subjects.some(id => typeof id !== 'string' || !id))) throw new Error()
+      if (page > 1 && result.rows.length === 0) setPage(1)
+      else setData(result)
+    } catch (cause) {
+      if (signal.aborted) return
+      clear()
+      setError(problem(cause, !!action))
+    } finally {
+      window.clearTimeout(timer)
+      if (!signal.aborted) {
+        active.current = null
+        setBusy(false)
+      }
+    }
+  }, [clear, operationsApi, page])
+
+  useEffect(() => {
+    const reload = () => { if (!document.hidden) void request() }
+    const visibility = () => document.hidden ? clear() : reload()
+    reload()
+    window.addEventListener('pagehide', clear)
+    window.addEventListener('pageshow', reload)
+    window.addEventListener('focus', reload)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      window.removeEventListener('pagehide', clear)
+      window.removeEventListener('pageshow', reload)
+      window.removeEventListener('focus', reload)
+      document.removeEventListener('visibilitychange', visibility)
+      clear()
+    }
+  }, [clear, request])
+
+  return (
+    <section className="account-document registrations" data-sentry-block data-sentry-mask>
+      <div className="page-heading"><h1>{t.title}</h1></div>
+      {error && <p className="form-error" role="alert">{t[error]}</p>}
+      {!data && !error && <Skeleton className="account-page-skeleton" label={messages.profile.loading} />}
+      {data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
+      {data?.total === 0 && <p role="status">{t.empty}</p>}
+      {data?.rows.map(entry => {
+        const labels = participantLabels(entry)
+        const eventCode = entry.eventId.slice(0, 8).toUpperCase()
+        const entryCode = entry.entryId.slice(0, 8).toUpperCase()
+        const activePass = pass?.entry === entry ? pass : undefined
+        const passTitle = labels && activePass ? t.pass + ' · ' + labels[entry.subjects.indexOf(activePass.subject)] : ''
+        const canCheckIn = entry.state !== 'pending' && Date.parse(entry.endsAt) > Date.now()
+        return (
+          <Card key={entry.entryId} className="panel-card settings-card wrap-anywhere">
+            <Card.Header>
+              <Card.Title>{t.event} · {eventCode}</Card.Title>
+            </Card.Header>
+            <Card.Content className="grid gap-3">
+              <p>{t.entry} · {entryCode}</p>
+              <p>{t.ends} · <time dateTime={entry.endsAt}>{new Date(entry.endsAt).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}</time></p>
+              <p role="status">{t[entry.state]}</p>
+              {!labels ? <p role="alert">{t.noLabels}</p> : confirm === entry ? (
+                <div className="grid gap-3">
+                  <div role="alert">
+                    <p>{t.confirm}</p>
+                    <p>{t.event} · {eventCode}</p>
+                    <p>{t.entry} · {entryCode}</p>
+                    <p>{t.participants} · {labels.length}</p>
+                    <ul>{labels.map(label => <li key={label}>{label}</li>)}</ul>
+                  </div>
+                  <Button isDisabled={busy} onPress={() => setConfirm(undefined)} variant="secondary">{t.back}</Button>
+                  <Button isDisabled={busy} onPress={() => void request({ entry, cancel: true })}>{t.send}</Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-3">
+                  {canCheckIn ? labels.map((label, i) => (
+                    <Button key={label} isDisabled={busy} onPress={() => { setConfirm(undefined); void request({ entry, subject: entry.subjects[i] }) }}>
+                      {t.pass} · {label}
+                    </Button>
+                  )) : <ul>{labels.map(label => <li key={label}>{label}</li>)}</ul>}
+                  {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { setPass(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
+                </div>
+              )}
+              {labels && activePass && <div className="grid gap-3">
+                <QRCodeSVG
+                  aria-label={passTitle}
+                  className="mx-auto h-auto max-w-full"
+                  level="M"
+                  ref={qr}
+                  marginSize={4}
+                  size={224}
+                  value={activePass.code}
+                />
+                <p role="status">{passTitle} <code className="block wrap-anywhere">{activePass.code}</code></p>
+                <Button onPress={() => setPass(undefined)} variant="secondary">{t.hide}</Button>
+              </div>}
+            </Card.Content>
+          </Card>
+        )
+      })}
+      {(data || error) && <div className="flex flex-wrap gap-3">
+        {data && page > 1 && <Button isDisabled={busy} onPress={() => { clear(); setPage(page - 1) }}>{t.prev}</Button>}
+        <Button isDisabled={busy} variant="secondary" onPress={() => void request()}>{t.reload}</Button>
+        {data && page * pageSize < data.total && <Button isDisabled={busy} onPress={() => { clear(); setPage(page + 1) }}>{t.next}</Button>}
+      </div>}
+    </section>
+  )
+}

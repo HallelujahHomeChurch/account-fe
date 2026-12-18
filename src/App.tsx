@@ -1,3 +1,5 @@
+import { RegistrationsPage } from './pages/RegistrationsPage'
+import { registrationMessages } from './i18n/registrations'
 import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
@@ -82,6 +84,7 @@ function LayoutContent() {
     { icon: ShieldCheck, label: t.nav.security, path: '/security' },
     ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
+    ...(owner ? [{ icon: CalendarDays, label: registrationMessages[locale].title, path: '/registrations' }] : []),
   ]
 
   const mobile = useMobileLayout()
@@ -103,9 +106,10 @@ function LayoutContent() {
     ...(capabilities?.emailCorrectionEnabled ? [{ id: 'data-requests', label: emailCorrectionMessages[locale].title, category: t.search.more, keywords: [emailCorrectionMessages[locale].requestEmailChange], to: '/data-requests' }] : []),
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ id: 'resources', label: t.nav.resourceReservations, category: t.search.more, keywords: [], to: '/resources' }] : []),
     ...(memberAllowed ? [{ id: 'member-details', label: memberDetailsMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/member-details' }] : []),
+    { id: 'registrations', label: registrationMessages[locale].title, category: t.search.more, keywords: [], to: '/registrations' },
   ] : []
   const active = (path: string) => location.pathname === path || location.pathname.startsWith(`${path}/`)
-  const moreItems = navigation.filter(item => item.path === '/data-requests' || item.path === '/resources')
+  const moreItems = navigation.filter(item => item.path === '/registrations' || item.path === '/data-requests' || item.path === '/resources')
 
   if (isAuthRoute) {
     return (
@@ -216,6 +220,7 @@ function LayoutContent() {
               <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route element={memberAllowed ? <MemberDetailsPage key={owner} draft={draft} /> : memberStatus==='unavailable' ? memberRetry : memberStatus==='checking' ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
               <Route element={<LegalReviewPage key={`${auth.profile?.id}:${locale}`} />} path="/legal" />
+              <Route element={owner ? <RegistrationsPage key={owner} /> : <Navigate replace to="/profile" />} path="/registrations" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />
               <Route element={<Navigate replace to="/profile#email-notifications" />} path="/notifications" />

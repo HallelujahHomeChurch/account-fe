@@ -146,7 +146,7 @@ describe('App layout', () => {
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={{ ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, dsr: { enabled: true } }) }} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     const navigation = await screen.findByRole('navigation', { name: 'Account navigation' })
     await within(navigation).findByRole('link', { name: 'Personal info' })
-    expect(within(navigation).getAllByRole('link').map(link => link.textContent)).toEqual(['Personal info', 'Security'])
+    expect(within(navigation).getAllByRole('link').map(link => link.textContent)).toEqual(['Personal info', 'Security', 'My event registrations'])
   })
 
   it('surfaces resource lookup failures instead of treating them as no eligible resources', async () => {
@@ -758,4 +758,185 @@ it('offers retry if initial capability lookup never returns',async()=>{
   await act(async()=>{await vi.advanceTimersByTimeAsync(31000)})
   expect(screen.getByRole('button',{name:'Reload'})).toBeEnabled()
  }finally{vi.useRealTimers()}
+})
+
+describe('My event registrations', () => {
+  const row = {
+    eventId: 'abcde123-0000-4000-8000-000000000001', entryId: '123abcde-0000-4000-8000-000000000002',
+    entryVersion: 'abcde123-0000-4000-8000-000000000007', eventVersion: 'abcde123-0000-4000-8000-000000000008', state: 'confirmed', endsAt: '2032-01-01T00:00:00Z',
+    subjects: ['00112233-0000-4000-8000-000000000003', '44556677-0000-4000-8000-000000000004'],
+    labels: ['報名 BEEF0001', '報名 ACED0002'],
+  }
+  const passCode = 'abcde123-0000-4000-8000-000000000009'
+  const zero = '00000000-0000-0000-0000-000000000000'
+  const receipt = { entryId: row.entryId, state: 'cancel_pending', entryVersion: 'abcde123-0000-4000-8000-000000000010', full: true, late: false }
+  function open(account: AuthApi = signedInApi) {
+    const operations = {
+      listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ responsibilities: [] }),
+      queryMyRegistrations: vi.fn().mockResolvedValue({ total: 1, intakeEnabled: false, rows: [row] }),
+      issueMyRegistrationPass: vi.fn().mockResolvedValue({ code: passCode }),
+      requestMyRegistrationCancellation: vi.fn().mockResolvedValue(receipt),
+    }
+    render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    return operations
+  }
+  it('requires sign-in before reading', async () => {
+    const ops = open(api)
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/login'))
+    expect(ops.queryMyRegistrations).not.toHaveBeenCalled()
+  })
+  it('keeps passes available with intake closed and confirms versioned cancellation', async () => {
+    const ops = open()
+    const user = userEvent.setup()
+    expect(await screen.findByText('New registrations are closed.')).toBeVisible()
+    for (const id of [row.entryId, row.eventId, ...row.subjects]) expect(document.body.innerHTML).not.toContain(id)
+    expect(ops.issueMyRegistrationPass).not.toHaveBeenCalled()
+    await user.click(screen.getByText('Check-in code · 報名 ACED0002'))
+    expect(await screen.findByText(passCode)).toBeVisible()
+    const qr = screen.getByRole('img', { name: 'Check-in code · 報名 ACED0002' })
+    expect(qr.tagName).toBe('svg')
+    expect(qr.querySelector('image, use, [href]')).toBeNull()
+    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(row.eventId, {eventVersion: row.eventVersion, subjectId: row.subjects[1]}, expect.any(AbortSignal))
+    await user.click(screen.getByText('Request cancellation'))
+    expect(screen.queryByText(passCode)).toBeNull()
+    expect(qr).not.toBeInTheDocument()
+    expect(ops.requestMyRegistrationCancellation).not.toHaveBeenCalled()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, intakeEnabled: false, rows: [{ ...row, ...receipt }] })
+    await user.click(screen.getByText('Submit request'))
+    expect(await screen.findByText(/Cancellation under review/)).toBeVisible()
+    expect(ops.requestMyRegistrationCancellation).toHaveBeenCalledExactlyOnceWith(row.eventId, row.entryId, { entryVersion: row.entryVersion, eventVersion: row.eventVersion, operationId: expect.any(String) }, expect.any(AbortSignal))
+    expect(screen.queryByText('Request cancellation')).toBeNull()
+    expect(screen.getByText('Check-in code · 報名 ACED0002')).toBeVisible()
+  })
+  it('clears revoked rows and retries only a read', async () => {
+    const ops = open()
+    const user = userEvent.setup()
+    ops.issueMyRegistrationPass.mockRejectedValue({status:403})
+    await user.click(await screen.findByText('Check-in code · 報名 BEEF0001'))
+    expect(await screen.findByText(/Access denied/)).toBeVisible()
+    expect(screen.queryByText('Request cancellation')).toBeNull()
+    ops.queryMyRegistrations.mockRejectedValueOnce(new Error()).mockResolvedValue({ total: 0, intakeEnabled: true, rows: [] })
+    await user.click(screen.getByText('Reload registrations'))
+    expect(await screen.findByText('Cannot load registrations.')).toBeVisible()
+    await user.click(screen.getByText('Reload registrations'))
+    expect(await screen.findByText('No active registrations.')).toBeVisible()
+    expect(ops.issueMyRegistrationPass).toHaveBeenCalledOnce()
+  })
+
+  it('ignores a late pass after pagehide and reads again on restoration', async () => {
+    const ops = open()
+    let resolve!: (value: { code: string }) => void
+    const late = new Promise<{ code: string }>(done => { resolve = done })
+    ops.issueMyRegistrationPass.mockReturnValue(late)
+    await userEvent.click(await screen.findByText('Check-in code · 報名 BEEF0001'))
+    fireEvent(window, new PageTransitionEvent('pagehide'))
+    expect(ops.issueMyRegistrationPass.mock.calls[0][2].aborted).toBe(true)
+    expect(screen.queryByText('Request cancellation')).toBeNull()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, intakeEnabled: false, rows: [{ ...row, state: 'pending' }] })
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+    await act(async () => resolve({ code: passCode }))
+    expect(await screen.findByText('Under review')).toBeVisible()
+    expect(screen.queryByText(passCode)).toBeNull()
+    expect(screen.queryByText('Check-in code · 報名 BEEF0001')).toBeNull()
+  })
+
+  it.each([409, 503])('rechecks without replay after cancellation failure %i', async status => {
+    const ops = open()
+    ops.requestMyRegistrationCancellation.mockRejectedValue({ status })
+    const user = userEvent.setup()
+    await user.click(await screen.findByText('Request cancellation'))
+    await user.click(screen.getByText('Submit request'))
+    expect(await screen.findByText(status === 409 ? /Registration changed/ : /Result unknown/)).toBeVisible()
+    expect(screen.queryByText('Submit request')).toBeNull()
+    await user.click(screen.getByText('Reload registrations'))
+    expect(await screen.findByText('Request cancellation')).toBeVisible()
+    expect(ops.requestMyRegistrationCancellation).toHaveBeenCalledOnce()
+  })
+
+  it('drops a stale pending response when the authenticated owner changes', async () => {
+    const me = vi.fn().mockResolvedValue({id:'first', email:'first@example.test'})
+    const ops = open({ ...signedInApi, me })
+    await userEvent.click(await screen.findByText('Check-in code · 報名 BEEF0001'))
+    expect(await screen.findByText(passCode)).toBeVisible()
+    const qr = screen.getByRole('img', { name: 'Check-in code · 報名 BEEF0001' })
+    me.mockResolvedValue({id:'second', email:'second@example.test'})
+    ops.queryMyRegistrations.mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue({ total: 0, rows: [], intakeEnabled: false })
+    fireEvent(window, new Event('focus'))
+    expect(await screen.findByText('No active registrations.')).toBeVisible()
+    expect(qr).not.toBeInTheDocument()
+    expect(ops.queryMyRegistrations.mock.calls[1][1].aborted).toBe(true)
+    expect(screen.queryByText(passCode)).toBeNull()
+    expect(screen.queryByText('Request cancellation')).toBeNull()
+  })
+
+  it('identifies simultaneous events and confirms the exact whole group before cancellation', async () => {
+    const ops = open()
+    const second = {
+      ...row, eventId: 'df123abc-0000-4000-8000-000000000005', entryId: 'b1234ccd-0000-4000-8000-000000000006',
+      labels: ['報名 00ACED00', '報名 0000BEEF'],
+    }
+    ops.requestMyRegistrationCancellation.mockResolvedValue({ ...receipt, entryId: second.entryId })
+    ops.queryMyRegistrations.mockResolvedValue({ total: 2, rows: [row, second], intakeEnabled: false })
+    const user = userEvent.setup()
+    expect(await screen.findByText('Event code · ABCDE123')).toBeVisible()
+    expect(screen.getByText('Event code · DF123ABC')).toBeVisible()
+    await user.click(screen.getByText('Check-in code · 報名 0000BEEF'))
+    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(second.eventId, {eventVersion: second.eventVersion, subjectId: second.subjects[1]}, expect.any(AbortSignal))
+    await user.click(screen.getAllByText('Request cancellation')[1])
+    const confirmation = screen.getByRole('alert')
+    for (const value of ['Event code · DF123ABC', 'Application code · B1234CCD', 'Participants · 2', ...second.labels]) {
+      expect(confirmation).toHaveTextContent(value)
+    }
+    expect(confirmation).not.toHaveTextContent(row.labels[0])
+    expect(ops.requestMyRegistrationCancellation).not.toHaveBeenCalled()
+    await user.click(screen.getByText('Submit request'))
+    expect(ops.requestMyRegistrationCancellation).toHaveBeenCalledWith(second.eventId, second.entryId, expect.objectContaining({entryVersion: second.entryVersion}), expect.any(AbortSignal))
+  })
+
+  it.each([
+    {issue:'missing', labels:undefined},
+    {issue:'incomplete', labels:[row.labels[0]]},
+    {issue:'duplicate', labels:[row.labels[0], row.labels[0]]},
+    {issue:'malformed', labels:['報名 abcdefgh', row.labels[1]]},
+    {issue:'private', labels:row.subjects},
+    {issue:'duplicate subjects', labels:row.labels, subjects:[row.subjects[0], row.subjects[0]]},
+  ])('prevents both actions when labels are $issue', async ({labels, subjects = row.subjects}) => {
+    const ops = open()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, rows: [{ ...row, labels, subjects }], intakeEnabled: false })
+    expect(await screen.findByText('Confirmed')).toBeVisible()
+    expect(screen.getByText(/contact staff/i)).toBeVisible()
+    expect(screen.queryByText(/Check-in code|Request cancellation/)).toBeNull()
+    for (const id of row.subjects) expect(document.body.innerHTML).not.toContain(id)
+    expect(ops.issueMyRegistrationPass).not.toHaveBeenCalled()
+    expect(ops.requestMyRegistrationCancellation).not.toHaveBeenCalled()
+  })
+
+  it.each(['not-a-pass', zero, passCode + 'x'])('rejects malformed or nil pass %# without showing a QR or text', async code => {
+    const ops = open()
+    ops.issueMyRegistrationPass.mockResolvedValue({ code })
+    await userEvent.click(await screen.findByText('Check-in code · 報名 BEEF0001'))
+    await waitFor(() => expect(screen.queryByText('Request cancellation')).toBeNull())
+    expect(screen.queryByText(code)).toBeNull()
+    expect(screen.queryByRole('img', {name: /Check-in code/})).toBeNull()
+    expect(screen.getByText(/Result unknown/)).toBeVisible()
+  })
+
+  it.each([
+    { entryVersion: row.entryVersion }, { entryVersion: zero }, { entryVersion: 'bad-version' },
+    { entryVersion: undefined }, { full: undefined }, { late: undefined }, { full: 'false' }, { late: 1 },
+    { entryId: row.eventId }, { state: 'confirmed' },
+  ])('treats an invalid cancellation receipt %# as uncertain until manual reload', async change => {
+    const ops = open()
+    ops.requestMyRegistrationCancellation.mockResolvedValue({ ...receipt, ...change })
+    await userEvent.click(await screen.findByText('Request cancellation'))
+    await userEvent.click(screen.getByText('Submit request'))
+    await waitFor(() => expect(screen.queryByText('Submit request')).toBeNull())
+    expect(ops.queryMyRegistrations).toHaveBeenCalledOnce()
+    expect(screen.getByText(/Result unknown/)).toBeVisible()
+    expect(screen.queryByText(/Cancellation under review/)).toBeNull()
+    await userEvent.click(screen.getByText('Reload registrations'))
+    expect(await screen.findByText('Confirmed')).toBeVisible()
+    expect(ops.requestMyRegistrationCancellation).toHaveBeenCalledOnce()
+  })
 })

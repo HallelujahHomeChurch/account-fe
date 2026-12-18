@@ -1333,3 +1333,9 @@ body:has(.member-mobile-country) .hhc-searchable-select__popover { min-width: mi
   width: 40px;
   height: 40px;
 }
+
+.registrations button {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
