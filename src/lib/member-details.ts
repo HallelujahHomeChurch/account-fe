@@ -493,3 +493,58 @@ export class PassportPhotoClient extends MemberTransport {
     } finally { this.busy = false }
   }
 }
+
+// Keep identity and contact data inside the same session-bound JWE as other
+// private details. The public family list only carries nicknames and link IDs.
+export type ContactPermission = {linkId: string; sharing: boolean; available: boolean}
+export interface FamilyContacts {
+  list(signal: AbortSignal): Promise<ContactPermission[]>
+  set(linkId: string, sharing: boolean, signal: AbortSignal): Promise<void>
+  get(linkId: string, signal: AbortSignal): Promise<{name: string; mobile: string}>
+}
+
+export class FamilyContactClient extends MemberTransport implements FamilyContacts {
+  constructor(send: MemberTransportFetch, owner: string, session: string) {
+    super(send, owner)
+    if (!session) throw new MemberDetailsError('session_required')
+    this.sessionId = session
+  }
+  private async call(signal: AbortSignal, action: 'set_contact_sharing' | 'family_contact', linkId: string, sharing?: boolean) {
+    if (!uuid.test(linkId)) throw new MemberDetailsError('invalid_scope')
+    const r = await this.request('POST', { purpose: 'member_edit', action, linkId, sharing }, null, signal, sectionsPath)
+    signal.throwIfAborted()
+    if (r.status !== 200 || r.sessionId !== this.binding || r.etag !== null) throw new MemberDetailsError('invalid_response')
+    return r.payload
+  }
+  async list(signal: AbortSignal) {
+    // Each envelope carries at most 48 permissions under the 4 KiB limit.
+    const rows: ContactPermission[] = []
+    for (;;) {
+      const afterLinkId = rows.at(-1)?.linkId
+      const {payload: data, status, etag, sessionId} = await this.request('POST', {
+        purpose:'member_edit', action:'contact_sharing', afterLinkId,
+      }, null, signal, sectionsPath)
+      signal.throwIfAborted()
+      if (status !== 200 || etag !== null || sessionId !== this.binding ||
+        !exact(data, ['items']) || !Array.isArray(data.items) || data.items.length > 48) throw new MemberDetailsError('invalid_response')
+      for (const item of data.items) {
+        if (!exact(item, ['linkId','sharing','available']) || typeof item.linkId !== 'string' ||
+          !uuid.test(item.linkId) || item.linkId <= (rows.at(-1)?.linkId ?? '') || typeof item.sharing !== 'boolean' ||
+          typeof item.available !== 'boolean') throw new MemberDetailsError('invalid_response')
+        rows.push({linkId: item.linkId, sharing: item.sharing, available: item.available})
+      }
+      if (data.items.length < 48) return rows
+    }
+  }
+  async set(linkId: string, sharing: boolean, signal: AbortSignal) {
+    const data = await this.call(signal, 'set_contact_sharing', linkId, sharing)
+    if (!exact(data, ['ok']) || data.ok !== true) throw new MemberDetailsError('invalid_response')
+  }
+  async get(linkId: string, signal: AbortSignal) {
+    const data = await this.call(signal, 'family_contact', linkId)
+    if (!exact(data, ['name','mobile']) || typeof data.name !== 'string' || !data.name.trim() ||
+      [...data.name].length > 128 || /\p{Cc}/u.test(data.name) || typeof data.mobile !== 'string' ||
+      !/^\+[1-9][0-9]{1,14}$/.test(data.mobile)) throw new MemberDetailsError('invalid_response')
+    return {name: data.name, mobile: data.mobile}
+  }
+}

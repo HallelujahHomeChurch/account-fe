@@ -6,7 +6,7 @@ import { familyLinkMessages } from '../i18n/family-links'
 import { useLocale } from '../i18n/locale-context'
 import { memberDeadline } from '../lib/member-deadline'
 
-export function FamilyLinkEntry() {
+export function FamilyLinkEntry({to = '/family'}: {to?: string}) {
   const { locale } = useLocale()
   const { api } = useAuth()
   const [pending, setPending] = useState(false)
@@ -29,7 +29,7 @@ export function FamilyLinkEntry() {
     return () => { request.abort(); window.clearTimeout(timeout) }
   }, [api.family])
 
-  return <Link className="inline-flex min-h-11 flex-wrap items-center gap-2 underline underline-offset-4" to="/family">
+  return <Link className="inline-flex min-h-11 flex-wrap items-center gap-2 underline underline-offset-4" to={to}>
     {familyMessages[locale].members}
     {pending && <span className="status-pill">{familyLinkMessages[locale].incoming}</span>}
   </Link>

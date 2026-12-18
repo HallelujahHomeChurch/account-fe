@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto'
 import { CompactEncrypt, compactDecrypt, exportJWK, generateKeyPair } from 'jose'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { PassportPhotoClient, passportPhotoLimit, MemberSubjectClient, MemberSectionClient, MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
+import { FamilyContactClient, PassportPhotoClient, passportPhotoLimit, MemberSubjectClient, MemberSectionClient, MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
 
 const subject = 'c4015644-700b-4385-934e-d928bb8b93a3'
 const sessionId = 'a'.repeat(64)
@@ -79,6 +79,17 @@ function fixture(scenario = '', serverOffset?: number) {
         : { operationId: scenario === 'section-other' ? crypto.randomUUID() : operationId, expiresAt: request.issuedAt + 300, version: etag.slice(1, -1) } })
       }
     }
+    if (scenario.startsWith('contact-')) {
+      const more = request.payload.afterLinkId
+      const items = Array.from({length: more ? 1 : 48}, (_, i) => ({
+        linkId: '12345678-1234-4234-9234-' + String(more && scenario !== 'contact-repeat' ? 49 : i+1).padStart(12, '0'),
+        sharing: false, available: true,
+      }))
+      const payload = request.payload.action === 'contact_sharing' ? {items} :
+        request.payload.action === 'set_contact_sharing' ? {ok: true} :
+          {name:'Example', mobile:'+886900000000', ...(scenario === 'contact-extra' && {address:'unexpected'})}
+      Object.assign(response, { etag: '', payload })
+    }
     if (request.payload?.action === 'review_registration') {
       Object.assign(response, { etag: '', payload: {
         values: scenario === 'excess' ? {name:'Example',phone:'123'} : scenario === 'empty-value' ? {name:' '} : {name:'Example'},
@@ -107,7 +118,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -534,5 +545,35 @@ describe('self profile review for one registration preview', () => {
     const client = new MemberSubjectClient(fixture(scenario).send, subject)
     await client.subjects('123450',signal)
     await expect(client.reviewRegistration(scope,['name','phone'],'123451',signal)).rejects.toThrow()
+  })
+})
+
+describe('encrypted family contact', () => {
+  it('reads all pages of permission flags and requests only the selected contact', async () => {
+    const f = fixture('contact-normal')
+    const client = new FamilyContactClient(f.send, subject, sessionId)
+    const signal = new AbortController().signal
+    const rows = await client.list(signal)
+    expect(rows).toHaveLength(49)
+    const linkId = rows[48].linkId
+    await client.set(linkId, false, signal)
+    await expect(client.get(linkId, signal)).resolves.toEqual({name:'Example', mobile:'+886900000000'})
+    expect(f.requests.map(request => request.payload)).toEqual([
+      {purpose:'member_edit', action:'contact_sharing'},
+      {purpose:'member_edit', action:'contact_sharing', afterLinkId:rows[47].linkId},
+      {purpose:'member_edit', action:'set_contact_sharing', linkId, sharing:false},
+      {purpose:'member_edit', action:'family_contact', linkId},
+    ])
+  })
+  it('rejects repeated cursors, excess disclosure and changed sessions', async () => {
+    const signal = new AbortController().signal
+    const repeated = new FamilyContactClient(fixture('contact-repeat').send, subject, sessionId)
+    await expect(repeated.list(signal)).rejects.toThrow(MemberDetailsError)
+    const f = fixture('contact-extra')
+    const client = new FamilyContactClient(f.send, subject, sessionId)
+    await expect(client.get(crypto.randomUUID(), signal)).rejects.toThrow(MemberDetailsError)
+    f.setSession('b'.repeat(64))
+    await expect(client.list(signal)).rejects.toMatchObject({status:401})
+    expect(f.requests).toHaveLength(1)
   })
 })

@@ -1,0 +1,42 @@
+export const memberCardMessages = {
+  'zh-Hant': {
+    title:'個人資料', contact:'聯絡方式', address:'通訊地址', birth:'出生日期', emergencyRelationship:'與我的關係',
+    save:'儲存個人資料', documents:'護照與證件', savePassport:'儲存護照資料', expiry:'效期截止日', issuer:'護照核發國',
+    taiwan:'中華民國（臺灣）', choose:'請選擇', previous:'上個月', next:'下個月',
+    surname:'護照外文姓', given:'護照外文名', help:'請依護照資料頁填寫，保留外文姓名的空格與連字號。',
+    intro:'在這裡儲存資料，不會送出報名或授權活動使用。',
+    check:'家人的分享權限或資料無法確認，請重新選擇或手動填寫。',
+  },
+  'zh-Hans': {
+    title:'个人资料', contact:'联系方式', address:'通讯地址', birth:'出生日期', emergencyRelationship:'与我的关系',
+    save:'保存个人资料', documents:'护照与证件', savePassport:'保存护照资料', expiry:'有效期至', issuer:'护照签发国',
+    taiwan:'中华民国（台湾）', choose:'请选择', previous:'上个月', next:'下个月',
+    surname:'护照外文姓', given:'护照外文名', help:'请按护照资料页填写，保留外文姓名的空格和连字符。',
+    intro:'在这里保存资料不会提交报名或授权活动使用。',
+    check:'无法确认家人的共享权限或资料，请重新选择或手动填写。',
+  },
+  en: {
+    title:'Personal details', contact:'Contact details', address:'Address', birth:'Birth date', emergencyRelationship:'Relationship',
+    save:'Save personal details', documents:'Passport and documents', savePassport:'Save passport details', expiry:'Expiry date', issuer:'Issuing country',
+    taiwan:'Republic of China (Taiwan)', choose:'Select a country', previous:'Previous month', next:'Next month',
+    surname:'Passport surname', given:'Passport given names', help:'Copy the names from your passport, including spaces and hyphens.',
+    intro:'Saving does not register you or give an event access to your data.',
+    check:'Sharing or contact details could not be verified. Choose again or enter the details manually.',
+  },
+  ja: {
+    title:'個人情報', contact:'連絡先', address:'住所', birth:'生年月日', emergencyRelationship:'続柄',
+    save:'個人情報を保存', documents:'旅券と書類', savePassport:'旅券情報を保存', expiry:'有効期間満了日', issuer:'旅券発行国',
+    taiwan:'中華民国（台湾）', choose:'選択してください', previous:'前月', next:'翌月',
+    surname:'旅券の姓（ローマ字）', given:'旅券の名（ローマ字）', help:'旅券の記載どおりにスペースとハイフンを含めて入力してください。',
+    intro:'保存してもイベントへの申込や情報提供は行われません。',
+    check:'共有設定または連絡先を確認できません。再選択するか、手入力してください。',
+  },
+  ko: {
+    title:'개인 정보', contact:'연락처', address:'주소', birth:'생년월일', emergencyRelationship:'관계',
+    save:'개인 정보 저장', documents:'여권 및 서류', savePassport:'여권 정보 저장', expiry:'만료일', issuer:'여권 발급 국가',
+    taiwan:'중화민국(대만)', choose:'국가 선택', previous:'이전 달', next:'다음 달',
+    surname:'여권 영문 성', given:'여권 영문 이름', help:'여권에 표시된 띄어쓰기와 하이픈을 그대로 입력하세요.',
+    intro:'저장해도 행사 신청이나 정보 제공에 동의한 것으로 처리되지 않습니다.',
+    check:'공유 권한 또는 연락처를 확인할 수 없습니다. 다시 선택하거나 직접 입력하세요.',
+  },
+}
