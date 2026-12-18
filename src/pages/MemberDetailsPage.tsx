@@ -1,3 +1,6 @@
+import { SelfProfileSections } from './SelfProfileSections'
+import { selfProfileMessages } from '../i18n/self-profile'
+import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
@@ -40,12 +43,18 @@ function normalized(editor: Draft) {
   }
 }
 
-export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
+export function MemberDetailsPage({ draft, selfEnabled = false, photoEnabled = false, suspended = false }: {
+  draft?: MemberDraft
+  selfEnabled?: boolean
+  photoEnabled?: boolean
+  suspended?: boolean
+}) {
   const [local] = useState(() => new MemberDraft())
   const store = draft ?? local
   const auth = useAuth()
   const { locale } = useLocale()
   const t = memberDetailsMessages[locale]
+  const labels = selfProfileMessages[locale]
   const dataRouter = useContext(UNSAFE_DataRouterContext)
   const owner = auth.profile?.id
   const supported = Boolean(
@@ -63,6 +72,8 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   )
   const [editor, setEditor] = useState<Draft>()
   const [dirty, setDirty] = useState(false)
+  const [sectionDirty, setSectionDirty] = useState(false)
+  const unsaved = dirty || sectionDirty
   const [state, setState] = useState<'loading' | 'ready' | 'busy' | 'recover' | 'compare' | 'failed' | 'denied'>(
     'loading',
   )
@@ -73,19 +84,23 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   const [revision, setRevision] = useState(0)
   const request = useRef<AbortController | null>(null)
   useEffect(() => {
-    if (!dirty) return
+    if (!unsaved) return
     const leave = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', leave)
     return () => window.removeEventListener('beforeunload', leave)
-  }, [dirty])
+  }, [unsaved])
 
   useEffect(() => {
+    if (suspended) {
+      setState('loading')
+      return
+    }
     const controller = new AbortController()
     request.current = controller
-    setEditor(undefined)
+    if (!selfEnabled) setEditor(undefined)
     setState('loading')
     setError('')
     setLatest(undefined)
@@ -149,6 +164,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
           setState('denied')
           return
         }
+        setEditor(undefined)
         setState('failed')
         setError('failed')
       })
@@ -157,7 +173,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
       request.current?.abort()
       request.current = null
     }
-  }, [client, owner, store, revision])
+  }, [client, owner, store, revision, suspended, selfEnabled])
 
   function edit(next: Draft) {
     setInvalid(undefined)
@@ -259,16 +275,10 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
   }
   if (state === 'denied') return <Navigate replace to="/profile" />
   if (!supported) return <p role="alert">{t.unsupported}</p>
-  return (
-    <section className="account-document member-details-page" data-sentry-block data-sentry-mask>
-      {dataRouter ? <DirtyNavigationGuard dirty={dirty} message={t.leave} /> : null}
-      <div className="page-heading">
-        <h1>{t.title}</h1>
-      </div>
-      <Link to="/profile">{t.back}</Link>
+  const basic = <>
       {notice ? (
         <p className="form-notice" role="status">
-          {t[notice]}
+          {selfEnabled && (notice === 'deleted' || notice === 'cleared') ? labels.basicCleared : t[notice]}
         </p>
       ) : null}
       {error && !invalid ? (
@@ -297,7 +307,7 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
       ) : editor ? (
         <Card className="panel-card settings-card">
           <Card.Header>
-            <Card.Title>{t.title}</Card.Title>
+            <Card.Title>{selfEnabled ? labels.basic : t.title}</Card.Title>
           </Card.Header>
           <Card.Content>
             <Form onSubmit={submit} autoComplete="off">
@@ -305,26 +315,12 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
                 <legend className="sr-only">{t.title}</legend>
                 {(['familyName', 'givenName', 'gender', 'identityDocument'] as const).map((field) =>
                   field === 'gender' ? (
-                    <label key={field} className="member-gender-field">
-                      {t.gender}
-                      <select
-                        name="gender"
-                        value={editor.fields.gender ?? ''}
-                        onChange={(e) =>
-                          edit({
-                            ...editor,
-                            fields: { ...editor.fields, gender: (e.target.value as MemberDetails['gender']) || null },
-                          })
-                        }
-                      >
-                        <option value="">{t.unspecified}</option>
-                        {(['male', 'female', 'other', 'prefer_not_to_say'] as const).map((gender) => (
-                          <option key={gender} value={gender}>
-                            {t[gender]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <MemberGenderSelect
+                      key={field}
+                      value={editor.fields.gender}
+                      isDisabled={state !== 'ready'}
+                      onChange={gender => edit({ ...editor, fields: { ...editor.fields, gender } })}
+                    />
                   ) : (
                     <TextField
                       key={field}
@@ -365,16 +361,32 @@ export function MemberDetailsPage({ draft }: { draft?: MemberDraft }) {
                   variant="ghost"
                   isDisabled={!editor.etag || state !== 'ready'}
                   onPress={() => {
-                    if (window.confirm(t.confirm)) void write(null)
+                    if (window.confirm(selfEnabled ? labels.confirmBasic : t.confirm)) void write(null)
                   }}
                 >
-                  {t.remove}
+                  {selfEnabled ? labels.clearBasic : t.remove}
                 </Button>
               </div>
             </Form>
           </Card.Content>
         </Card>
       ) : null}
+  </>
+  return (
+    <section className="account-document member-details-page" data-sentry-block data-sentry-mask>
+      {dataRouter ? <DirtyNavigationGuard dirty={unsaved} message={t.leave} /> : null}
+      <div className="page-heading member-heading">
+        <h1>{t.title}</h1>
+        <Link to="/profile">{t.back}</Link>
+      </div>
+      {selfEnabled && owner && editor?.session && auth.api.memberTransportFetch && state !== 'failed' ? (
+        <SelfProfileSections key={editor.session} owner={owner} session={editor.session}
+          paused={suspended || state === 'loading'} photoEnabled={photoEnabled}
+          send={auth.api.memberTransportFetch.bind(auth.api)} onDirty={setSectionDirty}
+          basicBusy={state === 'busy' || state === 'compare' || state === 'recover'} basicDirty={dirty}>
+          {basic}
+        </SelfProfileSections>
+      ) : suspended ? <Skeleton className="account-page-skeleton" label={t.loading} /> : basic}
     </section>
   )
 }

@@ -1,6 +1,8 @@
 export const companionMessages = {
   en: {
     title: 'Companions and roommates', hint: 'Each person registers separately. Join with a code or create a group by inviting someone.',
+    automatic: 'You’re automatically grouped with family for this event.',
+    leaveAutomatic: 'Leaving clears roommate choices and prevents automatic rejoining for this event. Your registration and family links stay active.',
     code: 'Invitation code', format: 'Enter 16 characters using A–Z and 2–7.', join: 'Join group',
     invite: 'Create invitation', once: 'Shown once. Share privately with one confirmed participant.',
     expires: 'Invitation expires', revoke: 'Revoke invitation', refresh: 'Refresh group', empty: 'No one else has joined yet.',
@@ -11,6 +13,8 @@ export const companionMessages = {
   },
   'zh-Hant': {
     title: '同行與室友', hint: '每位會員需各自完成報名。輸入邀請碼加入同行群組，或建立邀請開始組團。',
+    automatic: '這場活動已和家人自動同行。',
+    leaveAutomatic: '退出會解除室友互選，這場活動不會再自動加入。報名和家人連結仍有效。',
     code: '同行邀請碼', format: '輸入 16 碼，限英文字母 A 至 Z 和數字 2 至 7。', join: '加入同行群組',
     invite: '建立邀請碼', once: '邀請碼只顯示一次，請私下交給一位已確認報名的會員。',
     expires: '邀請有效至', revoke: '撤銷邀請碼', refresh: '更新同行名單', empty: '還沒有其他同行者加入。',
@@ -21,6 +25,8 @@ export const companionMessages = {
   },
   'zh-Hans': {
     title: '同行与室友', hint: '每位会员需各自完成报名。输入邀请码加入同行群组，或创建邀请开始组团。',
+    automatic: '本次活动已和家人自动同行。',
+    leaveAutomatic: '退出会解除室友互选，本次活动不会再自动加入。报名和家人关联仍有效。',
     code: '同行邀请码', format: '输入 16 位，仅限字母 A 至 Z 和数字 2 至 7。', join: '加入同行群组',
     invite: '创建邀请码', once: '邀请码只显示一次，请私下交给一位已确认报名的会员。',
     expires: '邀请有效至', revoke: '撤销邀请码', refresh: '更新同行名单', empty: '还没有其他同行者加入。',
@@ -31,6 +37,8 @@ export const companionMessages = {
   },
   ja: {
     title: '同行者と同室希望', hint: '各自で申込を済ませ、招待コードで参加するか、相手を招待してグループを作成してください。',
+    automatic: 'このイベントでは家族と自動的に同行しています。',
+    leaveAutomatic: '退出すると同室希望が解除され、このイベントでは自動で再参加しません。申込と家族の連携は維持されます。',
     code: '招待コード', format: '英字 A〜Z と数字 2〜7 で16文字入力してください。', join: 'グループに参加',
     invite: '招待コードを発行', once: '一度だけ表示されます。申込が確定した1人にだけ個別に伝えてください。',
     expires: '招待期限', revoke: '招待を取り消す', refresh: '同行者を更新', empty: 'まだ他の参加者はいません。',
@@ -41,6 +49,8 @@ export const companionMessages = {
   },
   ko: {
     title: '동행 및 룸메이트', hint: '각자 신청을 완료하세요. 초대 코드로 참여하거나 다른 회원을 초대해 그룹을 만들 수 있습니다.',
+    automatic: '이번 행사에서 가족과 자동으로 동행합니다.',
+    leaveAutomatic: '나가면 룸메이트 선택이 취소되며 이번 행사에서 자동으로 다시 참여하지 않습니다. 신청과 가족 연결은 유지됩니다.',
     code: '초대 코드', format: '영문 A~Z와 숫자 2~7로 16자를 입력하세요.', join: '그룹 참여',
     invite: '초대 코드 만들기', once: '한 번만 표시됩니다. 신청을 확정한 한 분에게만 개별적으로 전달하세요.',
     expires: '초대 만료', revoke: '초대 취소', refresh: '동행 목록 새로고침', empty: '아직 다른 참여자가 없습니다.',

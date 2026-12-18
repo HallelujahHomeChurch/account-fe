@@ -761,15 +761,28 @@ it('offers retry if initial capability lookup never returns',async()=>{
 })
 
 describe('Private profile sections', () => {
-  function open(enabled: boolean) {
+  function open(enabled: boolean, path = '/profile/sections', eligible = true) {
     const send = vi.fn().mockResolvedValue(new Response(null, {status: 403}))
     const account: AuthApi = {...signedInApi, memberTransportFetch: send, getAuthCapabilities: async () => ({
       providers: [], registrationEnabled: false, memberProfileEditEnabled: enabled,
     })}
-    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible:true,responsibilities:[]}),listMyResources:vi.fn().mockResolvedValue([])}
-    render(<MemoryRouter initialEntries={['/profile/sections']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible:eligible,responsibilities:[]}),listMyResources:vi.fn().mockResolvedValue([])}
+    render(<MemoryRouter initialEntries={[path]}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
     return send
   }
+  it('uses the existing profile button for eligible members with the new editor', async () => {
+    const send = open(true, '/profile')
+    await userEvent.click(await screen.findByRole('button', { name: 'Private details' }))
+    await screen.findByLabelText('Authenticator code')
+    expect(screen.getByTestId('route-path')).toHaveTextContent('/profile/sections')
+    expect(send).not.toHaveBeenCalled()
+  })
+  it.each([true, false])('resolves the old bookmark only after checking eligibility (%s)', async eligible => {
+    const send = open(true, '/profile/member-details', eligible)
+    await waitFor(() => expect(screen.getByTestId('route-path').textContent).toBe(eligible ? '/profile/sections' : '/profile'))
+    expect(screen.queryByRole('button', { name: 'Private details' })).not.toBeInTheDocument()
+    expect(send).not.toHaveBeenCalled()
+  })
   it('requires the server gate before revealing the profile editor', async () => {
     const send = open(false)
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent(/^\/profile$/))
@@ -789,14 +802,15 @@ describe('Private profile sections', () => {
 })
 
 describe('Family review pilot', () => {
-  function familyPage(enabled: boolean) {
+  function familyPage(enabled: boolean, links = false, eligible = true) {
     const family = {
       listMyFamilyRequests: vi.fn().mockResolvedValueOnce({items: []}).mockResolvedValue({items: [{requestId: 'aace8eca-2608-4d99-88b5-20d450a27a03', kind: 'child', state: 'pending'}]}),
       submitFamilyRequest: vi.fn().mockResolvedValue({state: 'pending'}),
       listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
+      listFamilyLinks: vi.fn().mockResolvedValue({items: []}), changeFamilyLink: vi.fn(),
     }
-    const account: AuthApi = {...signedInApi, family, getAuthCapabilities: async () => ({providers: [], registrationEnabled: false, familyReviewEnabled: enabled})}
-    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible: true, responsibilities: []}), listMyResources: vi.fn().mockResolvedValue([])}
+    const account: AuthApi = {...signedInApi, family, getAuthCapabilities: async () => ({providers: [], registrationEnabled: false, familyReviewEnabled: enabled, familyLinksEnabled: links})}
+    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible: eligible, responsibilities: []}), listMyResources: vi.fn().mockResolvedValue([])}
     render(<MemoryRouter initialEntries={['/family']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
     return family
   }
@@ -804,6 +818,89 @@ describe('Family review pilot', () => {
     const family = familyPage(false)
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/profile'))
     expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
+  })
+  const code = 'ABCDEFGHIJKLMNOPQRST'
+  const linkId = 'aace8eca-2608-4d99-88b5-20d450a27a03'
+  const rotated = 'bacd5dc1-2608-4d99-88b5-20d450a27a04'
+  const invited = { linkId, state: 'invited', autoJoin: false, mutualAutoJoin: false, expiresAt: new Date(Date.now() + 900000).toISOString() }
+  const linked = { linkId, state: 'linked', autoJoin: false, mutualAutoJoin: false, displayName: 'One' }
+  it('keeps both family surfaces closed for an ineligible account', async () => {
+    const family = familyPage(true, true, false)
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/profile'))
+    expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
+    expect(family.listFamilyLinks).not.toHaveBeenCalled()
+  })
+  it('shows a private code once, then verifies the replacement ID without loading dependent applications', async () => {
+    const family = familyPage(false, true)
+    const user = userEvent.setup()
+    await screen.findByText('Invite family')
+    family.changeFamilyLink.mockResolvedValueOnce({ linkId, code, expiresAt: invited.expiresAt }).mockResolvedValue({ ok: true })
+    family.listFamilyLinks.mockResolvedValueOnce({ items: [invited] })
+      .mockResolvedValueOnce({ items: [{ ...invited, state: 'confirm', linkId: rotated }] })
+      .mockResolvedValueOnce({ items: [{ ...linked, linkId: rotated }] })
+    await user.click(screen.getByText('Invite family'))
+    expect(await screen.findByText(code)).toBeVisible()
+    expect(screen.queryByText('Invite family')).toBeNull()
+    expect(JSON.stringify([localStorage, sessionStorage, location.href])).not.toContain(code)
+    await user.click(screen.getByText('Refresh links'))
+    expect(await screen.findByText('50A27A04')).toBeVisible()
+    expect(screen.queryByText(code)).toBeNull()
+    await user.click(screen.getByText('Codes match, link accounts'))
+    expect(await screen.findByText('Automatic grouping off')).toBeVisible()
+    expect(family.changeFamilyLink.mock.calls.map(([input]) => input)).toEqual([{ action: 'invite' }, { action: 'confirm', linkId: rotated }])
+    expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
+  })
+  it('discards expired invites without hiding other family links', async () => {
+    const family = familyPage(false, true)
+    const expiresAt = new Date(Date.now() - 1).toISOString()
+    family.listFamilyLinks.mockResolvedValueOnce({ items: [{ ...invited, expiresAt }, { ...linked, linkId: rotated }] })
+    expect(await screen.findByText(/An invitation expired/)).toBeVisible()
+    expect(screen.getByText('One')).toBeVisible()
+    expect(screen.queryByText('Cancel invitation')).toBeNull()
+    expect(family.changeFamilyLink).not.toHaveBeenCalled()
+  })
+  it('keeps the recipient waiting for confirmation and never replays a lost acceptance', async () => {
+    const family = familyPage(true, true)
+    const user = userEvent.setup()
+    await user.click(await screen.findByText('Enter a code'))
+    const input = screen.getByLabelText(/Family code/)
+    await user.type(input, 'abcd-efgh')
+    expect(screen.getByText('Accept invitation').closest('button')).toBeDisabled()
+    await user.type(input, 'ijkl mnop qrst')
+    family.changeFamilyLink.mockRejectedValueOnce(new Error())
+    family.listFamilyLinks.mockResolvedValueOnce({ items: [{ ...invited, state: 'waiting', linkId: rotated }] })
+    await user.click(screen.getByText('Accept invitation'))
+    await user.click(await screen.findByText('Reload'))
+    expect(await screen.findByText('50A27A04')).toBeVisible()
+    expect(screen.queryByText('Codes match, link accounts')).toBeNull()
+    expect(screen.queryByLabelText(/Family code/)).toBeNull()
+    expect(screen.getByText('Claim my record')).toBeVisible()
+    expect(family.changeFamilyLink).toHaveBeenCalledExactlyOnceWith({ action: 'accept', code }, expect.any(AbortSignal))
+  })
+  it('changes one link at a time and reloads the new ID after withdrawing consent', async () => {
+    const family = familyPage(false, true)
+    const user = userEvent.setup()
+    const other = { ...linked, linkId: '12345678-2608-4d99-88b5-20d450a27a05', displayName: 'Two' }
+    family.listFamilyLinks.mockResolvedValueOnce({ items: [other, linked] })
+      .mockResolvedValueOnce({ items: [other, { ...linked, autoJoin: true }] })
+      .mockResolvedValueOnce({ items: [other, { ...linked, autoJoin: true, mutualAutoJoin: true }] })
+      .mockResolvedValueOnce({ items: [other, { ...linked, linkId: rotated }] })
+      .mockResolvedValueOnce({ items: [other] })
+    family.changeFamilyLink.mockResolvedValue({ ok: true })
+    await user.click(within(await screen.findByRole('region', { name: /One/ })).getByText('Allow automatic grouping'))
+    expect(await screen.findByText(/Waiting for their consent/)).toBeVisible()
+    expect(screen.getByText(/My event registrations/, { selector: 'p' })).toBeVisible()
+    await user.click(screen.getByText('Refresh links'))
+    expect(await screen.findByText('Automatic grouping on for both')).toBeVisible()
+    await user.click(screen.getByText('Stop automatic grouping'))
+    await user.click(within(await screen.findByRole('region', { name: /One.*50A27A04/ })).getByText('Unlink'))
+    expect(family.changeFamilyLink).toHaveBeenCalledTimes(2)
+    await user.click(screen.getByText('Confirm unlinking'))
+    expect(await screen.findByText('Two')).toBeVisible()
+    expect(screen.queryByText('One')).toBeNull()
+    expect(family.changeFamilyLink.mock.calls.map(([input]) => input)).toEqual([
+      { action: 'enable', linkId }, { action: 'disable', linkId }, { action: 'remove', linkId: rotated },
+    ])
   })
   it('lets a member correct a denied claim without replaying the rejected application', async () => {
     const family = familyPage(true)
@@ -834,7 +931,7 @@ describe('Family review pilot', () => {
     expect(family.submitFamilyRequest).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', {name: 'Confirm request'}))
     expect(await screen.findByText('Pending verification')).toBeVisible()
-    expect(family.submitFamilyRequest).toHaveBeenCalledExactlyOnceWith({action: 'apply', requestId: expect.stringMatching(/^[a-f0-9-]{36}$/), kind: 'child'})
+    expect(family.submitFamilyRequest).toHaveBeenCalledExactlyOnceWith({action: 'apply', requestId: expect.stringMatching(/^[a-f0-9-]{36}$/), kind: 'child'}, expect.any(AbortSignal))
     expect(family.listFamilyRequests).not.toHaveBeenCalled()
   })
 })
@@ -905,6 +1002,20 @@ describe('My event registrations', () => {
     await screen.findByText('Under review')
     expect(screen.queryByText(companionButton)).toBeNull()
     expect(ops.myRegistrationCompanions).not.toHaveBeenCalled()
+  })
+  it('lets family members leave this event without offering invitations in automatic groups', async () => {
+    const member = openCompanions().mockResolvedValueOnce({ ...linked, automatic: true })
+      .mockResolvedValueOnce({ ...unlinked, revision: row.entryVersion })
+    const user = userEvent.setup()
+    await user.click(await screen.findByText(companionButton))
+    expect(await screen.findByText(/automatically grouped/)).toBeVisible()
+    expect(screen.queryByText('Create invitation')).toBeNull()
+    await user.click(screen.getByText('Leave group'))
+    expect(screen.getByText(/prevents automatic rejoining/)).toBeVisible()
+    await user.click(screen.getByText('Confirm leaving'))
+    expect(await screen.findByText('Create invitation')).toBeVisible()
+    expect(member.mock.calls[1][1]).toMatchObject({ action: 'leave', revision: passCode })
+    expect(member).toHaveBeenCalledTimes(2)
   })
   it('issues and revokes a single-use invitation for the selected companion only', async () => {
     const member = openCompanions().mockResolvedValueOnce(unlinked).mockResolvedValueOnce(invitationResult)
@@ -1009,6 +1120,32 @@ describe('My event registrations', () => {
     await userEvent.click(await screen.findByText('Create invitation'))
     expect(await screen.findByText(/Result unknown/)).toBeVisible()
     expect(member).toHaveBeenCalledTimes(3)
+  })
+  it('requires separate email consent, allows email-only opt-out and clears the inbox reminder on withdrawal', async () => {
+    const ops = open()
+    const user = userEvent.setup()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, intakeEnabled: false, preferencesEnabled: true, rows: [row] })
+    const latestReminder = '2026-12-18T02:05:00Z'
+    const base = { travel: false, reminders: true, latestReminder }
+    ops.myRegistrationPreferences.mockResolvedValueOnce({ ...base, emailAvailable: true, revision: passCode })
+      .mockResolvedValueOnce({ ...base, email: true, revision: row.entryVersion })
+      .mockResolvedValueOnce({ ...base, revision: receipt.entryVersion })
+      .mockResolvedValueOnce({ travel: false, reminders: false, revision: row.eventVersion })
+    await user.click(await screen.findByText('Travel and reminders · 報名 ACED0002'))
+    expect((await screen.findByText(/Latest inbox payment reminder/)).querySelector('time')).toHaveAttribute('datetime', latestReminder)
+    await user.click(screen.getByText('Also allow email reminders'))
+    await user.click(await screen.findByText('Stop email reminders only'))
+    expect(await screen.findByText('Stop payment reminders')).toBeVisible()
+    expect(screen.queryByText('Also allow email reminders')).toBeNull()
+    await user.click(screen.getByText('Stop payment reminders'))
+    expect(await screen.findByText('Allow payment reminders')).toBeVisible()
+    expect(screen.queryByText(/Latest inbox payment reminder/)).toBeNull()
+    const selection = { action: 'reminders', eventVersion: row.eventVersion, entryId: row.entryId, subjectId: row.subjects[1] }
+    expect(ops.myRegistrationPreferences.mock.calls.slice(1).map(args => args[1])).toEqual([
+      { ...selection, revision: passCode, allow: true, email: true },
+      { ...selection, revision: row.entryVersion, allow: true, email: false },
+      { ...selection, revision: receipt.entryVersion, allow: false },
+    ])
   })
   it('binds a ticket change and reminder consent to the selected participant and latest revision', async () => {
     const ops = open()

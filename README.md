@@ -168,6 +168,32 @@ a fresh read and a new user decision. Do not persist the client, plaintext,
 response keys or pending operation across sessions. A saved section does
 not confirm registration. No live route or collection is enabled here.
 
+### Member self-service
+
+With `member_details_enabled` and `member_profile_self_enabled` both true,
+eligible members manage their own information at `/profile/member-details`.
+The former sections bookmark redirects here. Basic details keep the existing
+five-field form and draft protection. Birth date and address, emergency contact
+and passport details each have independent read, save and clear actions.
+Clearing a section leaves every other section and the photo intact.
+
+The additional sections require a single self subject for `member_edit`
+bound to the same session, plus a fresh authenticator code at each step.
+Link members without an authenticator to Security. The app masks private
+fields on backgrounding and verifies eligibility and session on return.
+Additional drafts and camera selections stay in memory for up to 90 seconds
+while hidden. They are dropped on navigation, session change or expiry.
+Saving or uploading grants no event access and submits no registration.
+
+`member_passport_photo_enabled` separately adds the passport data page.
+Members can choose a JPEG or PNG or use camera capture on supported devices.
+The browser accepts source images up to 16 MiB and 50 megapixels, corrects
+orientation and creates a JPEG up to 2400 pixels per side and 2 MiB, without
+the original filename or EXIF. Check status first. The upload allows 35 seconds
+for processing. Interruptions, timeouts or conflicts require a new status check
+before making another change. Previews close on backgrounding or after at most
+30 seconds. Members can delete the photo independently of their text details.
+
 ### Family and event pilot
 
 Family requests use a separate account route only for an authenticated
@@ -179,11 +205,35 @@ No travel document or supporting identity data is accepted here. Event
 passes include the selected entry ID. Roll back this consumer before a
 service version that predates entry-bound passes.
 
+At `/family`, `family_links_enabled` enables member-to-member links independently
+of `family_review_enabled` for dependent applications. Both require member
+eligibility. Share the invitation once, then compare the check code privately
+before confirming. A link grants no proxy access. Consent to automatic grouping
+is per link and must be mutual. Leaving a group stops automatic rejoining for
+that event. Members still register individually.
+
+At `/registrations`, enable payment reminders for one participant to receive
+inbox reminders through the end of that event. Email requires an additional
+opt-in when the service advertises `emailAvailable`. Members can stop email
+separately even when new email opt-ins are unavailable.
+
 The private sections page at /profile/sections requires a verified eligible
 member, member_profile_edit_enabled and the encrypted transport. Use only
 synthetic pilot accounts. Read a subject and section before changing values.
 Use a fresh authenticator code at each step. A blank field explicitly clears
 the old value. An uncertain write can only be reconciled with the matching
 encrypted receipt. Switching to the authenticator hides the form and clears the code.
-The in-memory draft expires after 90 seconds hidden or when leaving the page. Photo upload and event
-disclosure are unavailable. This rollout does not enable registrations.
+The in-memory text draft expires after 90 seconds hidden or when leaving the page.
+Only when the pilot editor is available and `member_details_enabled` is false
+do the profile button and old member-details bookmark open this page.
+
+In the isolated pilot, `member_passport_photo_enabled` is off by default. Use only
+pre-approved synthetic passport files supplied by staff, never real documents or ID cards. Select yourself
+or an approved dependent without an account, then verify to check photo status.
+Each upload, replacement, preview and deletion requires a new authenticator code
+and the last verified version. The dedicated same-origin encrypted POST accepts
+one upright JPEG or PNG up to 2 MiB and 16 megapixels. Only a verified preview can
+return image bytes. Closing it, hiding the page, leaving, expiry, or reaching 30 seconds
+revokes the local preview. Switching screens clears selected files and codes.
+Check status again after an interruption or version conflict. This pilot provides
+no event disclosure and does not activate registration.

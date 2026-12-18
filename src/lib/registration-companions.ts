@@ -14,8 +14,10 @@ export const invitationCode = /^[A-Z2-7]{16}$/
 
 // Never render a secret on a read, a stale receipt, or a one-sided match as mutual.
 export function validCompanions(group: RegistrationCompanions, command: CompanionAction, previous: string | undefined, endsAt: string) {
-  const { enabled, joined, revision, rows, expiresAt, code } = group
+  const { enabled, joined, automatic, revision, rows, expiresAt, code } = group
   if (typeof enabled !== 'boolean' || typeof joined !== 'boolean' || !Array.isArray(rows)
+    || (automatic !== undefined && typeof automatic !== 'boolean')
+    || (automatic && (!joined || expiresAt !== undefined || code !== undefined))
     || ((joined || revision !== undefined) && !isRegistrationUuid(revision))
     || (!joined && (rows.length || expiresAt !== undefined))
     || (expiresAt !== undefined && !(typeof expiresAt === 'string' && Date.parse(expiresAt) > Date.now()

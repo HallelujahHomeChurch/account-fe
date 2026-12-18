@@ -7,10 +7,14 @@ import { splitMobile } from '../lib/mobile-number'
 
 export function MobileNumberField({
   draft,
+  label,
+  name = 'mobile',
   isDisabled,
   onDirty,
   invalid,
 }: {
+  label?: string
+  name?: string
   draft: ReturnType<typeof splitMobile>
   isDisabled: boolean
   onDirty: (value: ReturnType<typeof splitMobile>) => void
@@ -37,7 +41,7 @@ export function MobileNumberField({
   const selected = items.find((item) => item.id === draft.country)
   return (
     <div className="member-mobile-row">
-      <input type="hidden" name="mobileCountry" value={draft.country} />
+      <input type="hidden" name={name + 'Country'} value={draft.country} />
       {/* Search queries are not member data; country selection explicitly marks the draft dirty. */}
       <div className="member-mobile-country" onChange={(event) => event.stopPropagation()}>
         {isDisabled ? (
@@ -66,7 +70,7 @@ export function MobileNumberField({
         )}
       </div>
       <TextField
-        name="mobile"
+        name={name}
         isInvalid={invalid}
         type="tel"
         value={draft.number}
@@ -80,7 +84,7 @@ export function MobileNumberField({
             onDirty(splitMobile(draft.number.normalize('NFKC').trim()))
         }}
       >
-        <Label>{t.mobile}</Label>
+        <Label>{label ?? t.mobile}</Label>
         <Input inputMode="tel" />
       </TextField>
     </div>

@@ -3,6 +3,8 @@ import {
   AccountSessionError,
   createAccountDataRequestsClient,
   createAccountFamilyClient,
+  type FamilyLinkInput,
+  type FamilyInput,
   createAccountLegalClient,
   isLegalSnapshot,
   type LegalLocale,
@@ -76,7 +78,10 @@ export type AuthCapabilities = {
   registrationEnabled: boolean
   nicknameWriteEnabled?: boolean
   memberProfileEditEnabled?: boolean
+  memberProfileSelfEnabled?: boolean
+  memberPassportPhotoEnabled?: boolean
   familyReviewEnabled?: boolean
+  familyLinksEnabled?: boolean
   memberDetailsEnabled?: boolean
   emailCorrectionEnabled?: boolean
   policy?: PolicyCapabilities
@@ -180,6 +185,8 @@ export type LineBindingPreparation = {
 }
 
 type RequestOptions = {
+  signal?: AbortSignal
+  bindSession?: boolean
   method?: string
   body?: unknown
   auth?: boolean
@@ -220,9 +227,20 @@ export class AccountApi {
   private readonly setAccessToken?: (token: string | null) => void
   private readonly refreshAfterUnauthorized?: (rejectedToken: string) => Promise<string | null>
   private csrfToken: string | null = null
-  readonly family = createAccountFamilyClient((path, options) => this.request<unknown>(path, {
-    ...options, retry: false, csrfRetry: false, recoverWithoutReplay: true,
-  }))
+  private familyClient(signal?: AbortSignal) {
+    return createAccountFamilyClient((path, options) => this.request<unknown>(path, {
+      ...options, signal, bindSession: true, retry: false, csrfRetry: false, recoverWithoutReplay: true,
+    }))
+  }
+
+  readonly family = {
+    ...this.familyClient(),
+    listMyFamilyRequests: (signal?: AbortSignal) => this.familyClient(signal).listMyFamilyRequests(),
+    submitFamilyRequest: (input: FamilyInput, signal?: AbortSignal) => this.familyClient(signal).submitFamilyRequest(input),
+    listFamilyLinks: (signal?: AbortSignal) => this.familyClient(signal).listFamilyLinks(),
+    changeFamilyLink: (input: FamilyLinkInput, signal?: AbortSignal) => this.familyClient(signal).changeFamilyLink(input),
+  }
+
   readonly dataRequests = createAccountDataRequestsClient((path, options) => this.request<unknown>(path, {
     ...options,
     // Writes reconcile their nonce/version in the controller; never replay a lost response.
@@ -537,7 +555,7 @@ export class AccountApi {
   }
 
   async getAuthCapabilities(): Promise<AuthCapabilities> {
-    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; family_review_enabled?: boolean; member_profile_edit_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
+    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; family_review_enabled?: boolean; family_links_enabled?: boolean; member_profile_edit_enabled?: boolean; member_profile_self_enabled?: boolean; member_passport_photo_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
       '/oauth-providers',
       { auth: false },
     )
@@ -546,7 +564,10 @@ export class AccountApi {
       registrationEnabled: response.registration_enabled === true,
       nicknameWriteEnabled: response.nickname_write_enabled === true,
       memberProfileEditEnabled: response.member_profile_edit_enabled === true,
+      memberProfileSelfEnabled: response.member_profile_self_enabled === true,
+      memberPassportPhotoEnabled: response.member_passport_photo_enabled === true,
       familyReviewEnabled: response.family_review_enabled === true,
+      familyLinksEnabled: response.family_links_enabled === true,
       memberDetailsEnabled: response.member_details_enabled === true,
       emailCorrectionEnabled: response.dataRequests?.emailCorrection?.enabled === true,
       policy: response.policy,
@@ -554,10 +575,18 @@ export class AccountApi {
   }
 
   async memberTransportFetch(path: PrivateTransportPath, init: RequestInit, beforeSend?: () => void) {
+    const profile = path === '/member-profile/passport-photo' || path === '/member-profile/sections'
+    if (profile) {
+      if (this.baseUrl !== '/api/account/v1') throw new Error('same_origin_required')
+      init = { ...init, redirect: 'error', mode: 'same-origin', referrerPolicy: 'no-referrer' }
+    }
     const headers = new Headers(init.headers)
     const token = this.getAccessToken?.()
     if (token) headers.set('Authorization', `Bearer ${token}`)
     if (this.needsCsrf(init.method ?? 'GET')) headers.set('X-CSRF-Token', await this.getCsrfToken())
+    if (profile && (token !== this.getAccessToken?.() || init.signal?.aborted)) {
+      throw new DOMException('Account session changed', 'AbortError')
+    }
     const send = () => this.fetcher(`${this.baseUrl}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' })
     beforeSend?.()
     let response = await send()
@@ -568,11 +597,19 @@ export class AccountApi {
       const current = this.getAccessToken?.() ?? null
       if (next && (current === token || current === next)) { this.setAccessToken?.(next); headers.set('Authorization', `Bearer ${next}`); response = await send() }
     }
-    if (this.needsCsrf(init.method ?? 'GET') && await memberCsrfFailure(response.clone())) this.csrfToken = null
+    if (response.status === 403 && this.needsCsrf(init.method ?? 'GET') && await memberCsrfFailure(response.clone())) this.csrfToken = null
     return response
   }
 
   private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const initialToken = options.bindSession ? this.getAccessToken?.() : undefined
+    const checkSession = () => {
+      options.signal?.throwIfAborted()
+      if (options.bindSession && (!initialToken || this.getAccessToken?.() !== initialToken)) {
+        throw new DOMException('Account session changed', 'AbortError')
+      }
+    }
+    checkSession()
     const method = options.method ?? 'GET'
     const headers: Record<string, string> = { accept: 'application/json' }
 
@@ -590,7 +627,9 @@ export class AccountApi {
       headers['x-csrf-token'] = await this.getCsrfToken()
     }
 
-    const previousToken = this.getAccessToken?.() ?? null
+    // CSRF acquisition is shared. A late completion cannot authorize an obsolete caller.
+    checkSession()
+    const previousToken = initialToken ?? this.getAccessToken?.() ?? null
     if (options.auth !== false) {
       if (previousToken) {
         headers.authorization = `Bearer ${previousToken}`
@@ -600,12 +639,14 @@ export class AccountApi {
     const response = await this.fetcher(`${this.baseUrl}${path}`, {
       method,
       credentials: options.credentials ?? 'include',
+      ...(options.signal && { signal: options.signal }),
       ...(options.redirect ? { redirect: options.redirect } : {}),
       ...(options.cache ? { cache: options.cache } : {}),
       headers,
       body: requestBody,
     })
 
+    checkSession()
     if (response.status === 403 && options.csrf !== false && this.needsCsrf(method)) {
       const data = await response.clone().json().catch(() => undefined) as { error_code?: string } | undefined
       if (['ACC_AUTH_CSRF_INVALID', 'ACC_CSRF_TOKEN_INVALID', 'ACC_CSRF_TOKEN_MISSING'].includes(data?.error_code ?? '')) {

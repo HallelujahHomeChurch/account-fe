@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto'
 import { CompactEncrypt, compactDecrypt, exportJWK, generateKeyPair } from 'jose'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { MemberSubjectClient, MemberSectionClient, MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
+import { PassportPhotoClient, passportPhotoLimit, MemberSubjectClient, MemberSectionClient, MemberDetailsClient, MemberDetailsError, type MemberTransportFetch } from './member-details'
 
 const subject = 'c4015644-700b-4385-934e-d928bb8b93a3'
 const sessionId = 'a'.repeat(64)
@@ -21,6 +21,9 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals())
 afterEach(() => vi.useRealTimers())
 
+const photoTag = '"c7f24843-2a41-4684-90a3-6f7c6b07b2d9"'
+const photoBytes = Uint8Array.from([255, 216, 255, ...new Array(20000).fill(12), 255, 217])
+
 function fixture(scenario = '', serverOffset?: number) {
   let currentSession = sessionId
   const calls: RequestInit[] = []
@@ -37,6 +40,23 @@ function fixture(scenario = '', serverOffset?: number) {
     requests.push(request)
     const key = Uint8Array.from(Buffer.from(request.responseKey, 'base64url'))
     const response = { version: 1, subject, sessionId: request.sessionId, operationId: request.operationId, messageId: request.messageId, method: request.method, path: request.path, status: 200, etag: request.method === 'DELETE' ? '' : etag, issuedAt: request.issuedAt, expiresAt: request.expiresAt, payload: request.method === 'GET' ? { details } : request.method === 'PUT' ? { saved: true } : { deleted: true } }
+    if (path === '/member-profile/passport-photo') {
+      const action = request.payload.action
+      const uploaded = action === 'upload' || action === 'preview'
+      response.etag = uploaded ? photoTag : etag
+      Object.assign(response, { payload: {
+        version: response.etag.slice(1, -1), present: uploaded, ...(uploaded && { expiresAt: request.issuedAt + 3600 }),
+        ...(action === 'preview' && { imageBase64: Buffer.from(photoBytes).toString('base64url') }),
+      } })
+      if (scenario === 'photo-leak') Object.assign(response.payload, { imageBase64: 'unexpected' })
+      if (scenario === 'photo-etag') Object.assign(response.payload, { version: crypto.randomUUID() })
+      if (scenario === 'photo-edge') Object.assign(response.payload, { present: true, expiresAt: request.issuedAt + 1 })
+      if (scenario === 'photo-expired') Object.assign(response.payload, { present: true, expiresAt: request.issuedAt })
+      if (scenario === 'photo-conflict' && action === 'upload') Object.assign(response,
+        { status: 412, payload: { error_code: 'ACC_MEMBER_DETAILS_CONFLICT' } })
+      if (scenario === 'photo-lost' && action === 'upload') throw new Error('lost result')
+      if (scenario === 'photo-bad-preview' && action === 'preview') Object.assign(response.payload, { imageBase64: 'YWJj' })
+    }
     if (path === '/member-profile/sections') {
       expect(request.path).toBe('/api/account/v1/member-profile/sections')
       expect(new Headers(init.headers).get('Content-Type')).toBe('application/jose')
@@ -78,7 +98,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || request.payload?.action === 'subjects' ? {} : { ETag: etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || request.payload?.action === 'subjects' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -323,8 +343,148 @@ describe('profile editor', () => {
     await list.subjects('123451', signal)
     expect(await list.sameSession(signal)).toBe(true)
   })
+  it('rejects the first self lookup or section read under a different session before sending a code', async () => {
+    const { send, setSession, calls } = fixture()
+    const signal = new AbortController().signal
+    const list = new MemberSubjectClient(send, subject)
+    const section = new MemberSectionClient(send, subject, { purpose:'member_edit', subjectId:subject, section:'travel' }, sessionId)
+    setSession('b'.repeat(64))
+    await expect(list.subjects('123450', signal, sessionId)).rejects.toMatchObject({ code: 'session_changed' })
+    await expect(section.read(['nationality'], signal, '123451')).rejects.toMatchObject({ code: 'session_changed' })
+    expect(calls).toHaveLength(0)
+  })
   it('refuses duplicate subject responses', async () => {
     const {send} = fixture('duplicate')
     await expect(new MemberSubjectClient(send, subject).subjects('123450',new AbortController().signal)).rejects.toThrow()
+  })
+})
+
+describe('isolated passport photo transport', () => {
+  const signal = new AbortController().signal
+  const self = { kind: 'self' as const, subjectId: subject }
+  const jpeg = new File([photoBytes], 'unused-fixture-name.jpg', { type: 'image/jpeg' })
+
+  it.each([self, { kind: 'elder' as const, subjectId: crypto.randomUUID() }])('pins $kind and uses only a fresh-factor photo JWE', async person => {
+    const { send, calls, requests } = fixture()
+    const client = new PassportPhotoClient(send, subject, person, sessionId)
+    await expect(client.perform('upload', '100001', signal, jpeg)).rejects.toMatchObject({ code: 'invalid_action' })
+    await expect(client.perform('status', '', signal)).rejects.toMatchObject({ code: 'factor_required' })
+    await client.perform('status', '100001', signal)
+    await client.perform('upload', '100002', signal, jpeg)
+    const view = await client.perform('preview', '100003', signal)
+    expect(view?.preview).toMatchObject({ type: 'image/jpeg', size: photoBytes.length })
+    expect(view?.lifetimeMs).toBe(30_000)
+    await client.perform('delete', '100004', signal)
+    expect(client.status?.expiresAt).toBeUndefined()
+    await expect(client.perform('preview', '100005', signal)).rejects.toMatchObject({ code: 'invalid_action' })
+    expect(calls).toHaveLength(4)
+    const scope = { purpose: 'member_edit', subjectId: person.subjectId }
+    const version = photoTag.slice(1, -1)
+    expect(requests.map(row => row.payload)).toEqual([
+      { ...scope, action: 'status', mfaCode: '100001' },
+      { ...scope, action: 'upload', mfaCode: '100002', version: etag.slice(1, -1), imageBase64: Buffer.from(photoBytes).toString('base64url') },
+      { ...scope, action: 'preview', mfaCode: '100003', version },
+      { ...scope, action: 'delete', mfaCode: '100004', version },
+    ])
+    for (const request of requests) expect(request).toMatchObject({ method: 'POST', path: '/api/account/v1/member-profile/passport-photo', precondition: null })
+    for (const call of calls) {
+      expect(call.cache).toBe('no-store')
+      expect(new Headers(call.headers).has('If-Match')).toBe(false)
+      expect(new Headers(call.headers).has('If-None-Match')).toBe(false)
+      expect(call.body).not.toContain('unused-fixture-name')
+    }
+  })
+
+  it('drops expired status and blocks a stale preview before sending a new code', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { send, calls } = fixture('', 60)
+    const client = new PassportPhotoClient(send, subject, self, sessionId)
+    await client.perform('status', '100001', signal)
+    await client.perform('upload', '100002', signal, jpeg)
+    await client.perform('preview', '100003', signal)
+    vi.setSystemTime(Date.now() + 3600_000)
+    expect(client.status).toBeUndefined()
+    await expect(client.perform('preview', '100004', signal)).rejects.toMatchObject({ code: 'invalid_action' })
+    expect(calls).toHaveLength(3)
+  })
+
+  it('refuses a photo inside the server clock rounding margin', async () => {
+    const client = new PassportPhotoClient(fixture('photo-edge', 60).send, subject, self, sessionId)
+    await expect(client.perform('status', '100001', signal)).rejects.toMatchObject({code: 'expired'})
+    expect(client.status).toBeUndefined()
+  })
+
+  it.each(['photo-etag', 'photo-leak', 'photo-expired'])('rejects invalid status %s', async scenario => {
+    const client = new PassportPhotoClient(fixture(scenario).send, subject, self, sessionId)
+    await expect(client.perform('status', '100001', signal)).rejects.toMatchObject({ code: 'invalid_response' })
+    expect(client.status).toBeUndefined()
+  })
+
+  it.each(['photo-conflict', 'photo-lost', 'photo-bad-preview'])('invalidates the version after %s and never auto-retries', async scenario => {
+    const {send, calls} = fixture(scenario)
+    const client = new PassportPhotoClient(send, subject, self, sessionId)
+    await client.perform('status', '100001', signal)
+    const upload = client.perform('upload', '100002', signal, jpeg)
+    if (scenario === 'photo-bad-preview') {
+      await upload
+      await expect(client.perform('preview', '100003', signal)).rejects.toMatchObject({ code: 'invalid_response' })
+    } else await expect(upload).rejects.toMatchObject({ status: scenario === 'photo-conflict' ? 412 : 0 })
+    expect(client.status).toBeUndefined()
+    await expect(client.perform('upload', '100004', signal, jpeg)).rejects.toMatchObject({ code: 'invalid_action' })
+    expect(calls).toHaveLength(scenario === 'photo-bad-preview' ? 3 : 2)
+  })
+
+  it('allows only uploads 35 seconds and invalidates the version on timeout', async () => {
+    const {send} = fixture()
+    let stall = false
+    const wait = vi.fn(() => new Promise<Response>(() => {}))
+    const client = new PassportPhotoClient((...args) => stall ? wait() : send(...args), subject, self, sessionId)
+    await client.perform('status', '100001', signal)
+    vi.useFakeTimers()
+    stall = true
+    const upload = client.perform('upload', '100002', signal, jpeg)
+    const timedOut = expect(upload).rejects.toMatchObject({ code: 'timeout' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wait).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await timedOut
+    expect(client.status).toBeUndefined()
+    expect(wait).toHaveBeenCalledOnce()
+    const check = expect(client.perform('status','100003',signal)).rejects.toMatchObject({ code: 'timeout' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    await check
+  })
+
+  it('fits the 2 MiB PNG input limit within the isolated 4 MiB wire bound', async () => {
+    const {send, calls} = fixture()
+    const client = new PassportPhotoClient(send, subject, self, sessionId)
+    await client.perform('status', '100001', signal)
+    const bytes = new Uint8Array(passportPhotoLimit)
+    bytes.set([137, 80, 78, 71, 13, 10, 26, 10])
+    await client.perform('upload', '100002', signal, new File([bytes], 'sample.png', {type: 'image/png'}))
+    expect(String(calls[1].body).length).toBeLessThan(4 * 1024 * 1024)
+    expect(String(calls[1].body).length).toBeGreaterThan(3 * 1024 * 1024)
+  })
+
+  it('blocks stale sessions even before the first photo action', async () => {
+    const { send, calls, setSession } = fixture()
+    const client = new PassportPhotoClient(send, subject, self, sessionId)
+    setSession('b'.repeat(64))
+    await expect(client.perform('status', '100001', signal)).rejects.toMatchObject({ code: 'session_changed' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it.each([
+    new File([], 'empty.png', { type: 'image/png' }),
+    new File([new Uint8Array(passportPhotoLimit + 1)], 'large.png', { type: 'image/png' }),
+    new File([photoBytes], 'wrong.png', { type: 'image/png' }),
+    new File(['text'], 'unsupported.svg', { type: 'image/svg+xml' }),
+  ])('does not transmit $name', async file => {
+    const { send, calls } = fixture()
+    const client = new PassportPhotoClient(send, subject, self, sessionId)
+    await client.perform('status', '100001', signal)
+    await expect(client.perform('upload', '100002', signal, file)).rejects.toMatchObject({ code: 'invalid_file' })
+    expect(calls).toHaveLength(1)
   })
 })
