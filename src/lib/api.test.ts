@@ -572,6 +572,7 @@ describe('AccountApi', () => {
       familyReviewEnabled: false,
       familyLinksEnabled: false,
       memberProfileEditEnabled: false,
+      memberProfileSelfEnabled: false,
       memberPassportPhotoEnabled: false,
       memberDetailsEnabled: false,
       emailCorrectionEnabled: false,
@@ -582,27 +583,30 @@ describe('AccountApi', () => {
     for (const enabled of [true, false, 'true']) {
       const api = new AccountApi({
         baseUrl: '/api/account/v1',
-        fetcher: async () => jsonResponse({ member_passport_photo_enabled: enabled }),
+        fetcher: async () => jsonResponse({ member_passport_photo_enabled: enabled, member_profile_self_enabled: enabled }),
       })
       await expect(api.getAuthCapabilities()).resolves.toMatchObject({
-        memberPassportPhotoEnabled: enabled === true, memberProfileEditEnabled: false,
+        memberPassportPhotoEnabled: enabled === true, memberProfileEditEnabled: false, memberProfileSelfEnabled: enabled === true,
       })
     }
     const fetcher = vi.fn()
     const remote = new AccountApi({ baseUrl: 'https://example.invalid/api/account/v1', fetcher })
     await expect(remote.memberTransportFetch('/member-profile/passport-photo', { method: 'POST' })).rejects.toThrow()
+    await expect(remote.memberTransportFetch('/member-profile/sections', { method: 'PUT' })).rejects.toThrow()
     expect(fetcher).not.toHaveBeenCalled()
   })
 
-  it.each(['switch', 'sign out', 'abort'])('blocks the photo POST after a delayed CSRF lookup and %s', async reason => {
+  it.each(['switch', 'sign out', 'abort', 'section switch'])('blocks private requests after a delayed CSRF lookup and %s', async reason => {
     let token: string | null = 'session-one'
     const controller = new AbortController()
     let release!: (response: Response) => void
     const fetcher = vi.fn(() => new Promise<Response>(resolve => { release = resolve }))
     const api = new AccountApi({ baseUrl: '/api/account/v1', getAccessToken: () => token, fetcher })
-    const request = api.memberTransportFetch('/member-profile/passport-photo', { method: 'POST', signal: controller.signal })
+    const request = reason === 'section switch'
+      ? api.memberTransportFetch('/member-profile/sections', { method: 'PUT', signal: controller.signal })
+      : api.memberTransportFetch('/member-profile/passport-photo', { method: 'POST', signal: controller.signal })
     if (reason === 'abort') controller.abort()
-    else token = reason === 'switch' ? 'session-two' : null
+    else token = reason === 'sign out' ? null : 'session-two'
     release(jsonResponse({ csrf_token: 'synthetic' }))
     await expect(request).rejects.toMatchObject({ name: 'AbortError' })
     expect(fetcher).toHaveBeenCalledTimes(1)

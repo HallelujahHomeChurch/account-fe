@@ -68,6 +68,7 @@ function LayoutContent() {
   const familyReview = capabilities?.familyReviewEnabled === true
   const familyClient = (familyLinks || familyReview) && currentMemberAccess?.eligible ? auth.api.family : undefined
   const familyTitle = familyLinks ? familyMessages[locale].members : familyMessages[locale].title
+  const selfEnabled = capabilities?.memberDetailsEnabled === true && capabilities.memberProfileSelfEnabled === true
   const memberAllowed=memberStatus==='allowed'
   const [draft]=useState(()=>new MemberDraft())
   const memberText=memberDetailsMessages[locale]
@@ -94,6 +95,7 @@ function LayoutContent() {
     { icon: ShieldCheck, label: t.nav.security, path: '/security' },
     ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
+    ...(selfEnabled && memberAllowed ? [{ icon: UserRound, label: memberText.title, path: '/profile/member-details' }] : []),
     ...(sections ? [{ icon: UserRound, label: sectionMessages[locale].title, path: '/profile/sections' }] : []),
     ...(familyClient ? [{ icon: UserRound, label: familyTitle, path: '/family' }] : []),
     ...(owner ? [{ icon: CalendarDays, label: registrationMessages[locale].title, path: '/registrations' }] : []),
@@ -122,8 +124,9 @@ function LayoutContent() {
     ...(familyClient ? [{ id: 'family', label: familyTitle, category: t.search.more, keywords: [], to: '/family' }] : []),
     { id: 'registrations', label: registrationMessages[locale].title, category: t.search.more, keywords: [], to: '/registrations' },
   ] : []
-  const active = (path: string) => location.pathname === path || location.pathname.startsWith(`${path}/`)
-  const moreItems = navigation.filter(item => item.path === '/profile/sections' || item.path === '/family' || item.path === '/registrations' || item.path === '/data-requests' || item.path === '/resources')
+  const active = (path: string) => location.pathname === path ||
+    (location.pathname.startsWith(`${path}/`) && !navigation.some(item => item.path === location.pathname))
+  const moreItems = navigation.filter(item => item.path === '/profile/member-details' || item.path === '/profile/sections' || item.path === '/family' || item.path === '/registrations' || item.path === '/data-requests' || item.path === '/resources')
 
   if (isAuthRoute) {
     return (
@@ -232,13 +235,16 @@ function LayoutContent() {
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
               <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
-              <Route path="/profile/member-details" element={memberAllowed ? <MemberDetailsPage key={owner} draft={draft} />
+              <Route path="/profile/member-details" element={memberAllowed || (selfEnabled && memberStatus === 'checking')
+                ? <MemberDetailsPage key={owner} draft={draft} selfEnabled={selfEnabled}
+                    photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
                 : sections ? <Navigate replace to="/profile/sections" />
                 : memberStatus === 'unavailable' || (editorTransport && currentMemberAccess?.failed) ? memberRetry
                 : memberStatus === 'checking' || (editorTransport && !currentMemberAccess)
                   ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} />
               <Route element={<LegalReviewPage key={`${auth.profile?.id}:${locale}`} />} path="/legal" />
-              <Route path="/profile/sections" element={editorTransport && owner && (!currentMemberAccess || currentMemberAccess.eligible)
+              <Route path="/profile/sections" element={selfEnabled ? <Navigate replace to="/profile/member-details" />
+                : editorTransport && owner && (!currentMemberAccess || currentMemberAccess.eligible)
                 ? <ProfileSectionsPage key={owner} owner={owner} send={editorTransport.bind(auth.api)} photoEnabled={capabilities?.memberPassportPhotoEnabled === true} allowed={!!currentMemberAccess?.eligible} />
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || (capabilities.memberProfileEditEnabled && !currentMemberAccess)

@@ -343,6 +343,16 @@ describe('profile editor', () => {
     await list.subjects('123451', signal)
     expect(await list.sameSession(signal)).toBe(true)
   })
+  it('rejects the first self lookup or section read under a different session before sending a code', async () => {
+    const { send, setSession, calls } = fixture()
+    const signal = new AbortController().signal
+    const list = new MemberSubjectClient(send, subject)
+    const section = new MemberSectionClient(send, subject, { purpose:'member_edit', subjectId:subject, section:'travel' }, sessionId)
+    setSession('b'.repeat(64))
+    await expect(list.subjects('123450', signal, sessionId)).rejects.toMatchObject({ code: 'session_changed' })
+    await expect(section.read(['nationality'], signal, '123451')).rejects.toMatchObject({ code: 'session_changed' })
+    expect(calls).toHaveLength(0)
+  })
   it('refuses duplicate subject responses', async () => {
     const {send} = fixture('duplicate')
     await expect(new MemberSubjectClient(send, subject).subjects('123450',new AbortController().signal)).rejects.toThrow()
@@ -422,6 +432,28 @@ describe('isolated passport photo transport', () => {
     expect(client.status).toBeUndefined()
     await expect(client.perform('upload', '100004', signal, jpeg)).rejects.toMatchObject({ code: 'invalid_action' })
     expect(calls).toHaveLength(scenario === 'photo-bad-preview' ? 3 : 2)
+  })
+
+  it('allows only uploads 35 seconds and invalidates the version on timeout', async () => {
+    const {send} = fixture()
+    let stall = false
+    const wait = vi.fn(() => new Promise<Response>(() => {}))
+    const client = new PassportPhotoClient((...args) => stall ? wait() : send(...args), subject, self, sessionId)
+    await client.perform('status', '100001', signal)
+    vi.useFakeTimers()
+    stall = true
+    const upload = client.perform('upload', '100002', signal, jpeg)
+    const timedOut = expect(upload).rejects.toMatchObject({ code: 'timeout' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wait).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await timedOut
+    expect(client.status).toBeUndefined()
+    expect(wait).toHaveBeenCalledOnce()
+    const check = expect(client.perform('status','100003',signal)).rejects.toMatchObject({ code: 'timeout' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    await check
   })
 
   it('fits the 2 MiB PNG input limit within the isolated 4 MiB wire bound', async () => {

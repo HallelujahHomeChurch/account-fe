@@ -110,7 +110,8 @@ class MemberTransport {
       markSent?.()
     }
     return memberDeadline(signal, scoped => this.exchange(method,payload,etag,scoped,dispatch,endpoint,operation),
-      () => new MemberDetailsError('timeout', 0, sent && write))
+      () => new MemberDetailsError('timeout', 0, sent && write),
+      endpoint === photoPath && object(payload) && payload.action === 'upload' ? 35_000 : undefined)
   }
   private async exchange(method: Method, payload: unknown, etag: string | null, signal: AbortSignal, dispatch: () => void, endpoint: Endpoint, operation: string) {
     const write = method === 'PUT' || method === 'DELETE'
@@ -233,9 +234,9 @@ function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string) {
 }
 
 export class MemberSubjectClient extends MemberTransport {
-  async subjects(code: string, signal: AbortSignal): Promise<ProfileSubject[]> {
+  async subjects(code: string, signal: AbortSignal, expectedSession?: string): Promise<ProfileSubject[]> {
     // Only the explicit, fresh-factor unlock may start a new binding.
-    this.sessionId = null
+    this.sessionId = expectedSession ?? null
     const { payload, etag, sessionId } = await this.request('POST', {
       purpose: 'member_edit', action: 'subjects', ...factor('member_edit', code),
     }, null, signal, sectionsPath)
@@ -264,7 +265,7 @@ export class MemberSectionClient extends MemberTransport {
   private pending?: string
   private busy = false
 
-  constructor(send: MemberTransportFetch, subject: string, scope: MemberSectionScope) {
+  constructor(send: MemberTransportFetch, subject: string, scope: MemberSectionScope, expectedSession?: string) {
     super(send, subject)
     const registration = scope.purpose === 'registration'
     if (!Object.hasOwn(sectionFields, scope.section) || !uuid.test(scope.subjectId) ||
@@ -273,6 +274,7 @@ export class MemberSectionClient extends MemberTransport {
       throw new MemberDetailsError('invalid_scope')
     }
     this.scope = Object.freeze({ ...scope })
+    this.sessionId = expectedSession ?? null
   }
 
   async read(fields: readonly string[], signal: AbortSignal, code?: string) {
