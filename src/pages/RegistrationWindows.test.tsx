@@ -1,0 +1,50 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { RegistrationWindows } from './RegistrationWindows'
+
+const event = {
+  title: 'Annual event', eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID(),
+  opensAt: '2097-12-21T04:00:00Z', closesAt: '2097-12-30T16:00:00Z', endsAt: '2098-04-08T16:00:00Z',
+  phase: 'scheduled', paused: false, trialCount: 1, liveCount: 0,
+}
+const row = {
+  entryId: crypto.randomUUID(), entryVersion: crypto.randomUUID(), state: 'pending',
+  mode: 'trial', name: 'Example tester', answers: [{ label: 'First visit', value: 'Yes' }],
+}
+function show(manager: boolean) {
+  const api = {
+    query: vi.fn().mockResolvedValue({ managed: manager ? [event] : [], rows: [{ ...event, mode: 'none', layout: [] }] }),
+    desk: vi.fn().mockImplementation(async ({ mode }) => mode === 'trial' ? { rows: [row], total: 1 } : { rows: [], total: 0 }),
+    decide: vi.fn(), reset: vi.fn(), review: vi.fn(), submit: vi.fn(),
+  }
+  const client = { listRegistrationForms: vi.fn(), reviewRegistrationForm: vi.fn(), submitMyRegistration: vi.fn() }
+  render(<RegistrationWindows owner="owner" send={vi.fn()} client={client} api={api} reload={vi.fn()} />)
+  return api
+}
+afterEach(() => vi.restoreAllMocks())
+
+it('shows the schedule but no trial or management actions to a regular member', async () => {
+  const api = show(false)
+  expect(await screen.findByText('Not open yet')).toBeVisible()
+  expect(screen.queryByText(/Registration management/)).toBeNull()
+  expect(screen.queryByText('Use my member details')).toBeNull()
+  expect(api.desk).not.toHaveBeenCalled()
+})
+
+it('keeps trial decisions and clearing restricted to the selected desk', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const api = show(true)
+  fireEvent.click(await screen.findByText('Trial registration (1)'))
+  expect(await screen.findByText('First visit · Yes')).toBeVisible()
+  fireEvent.click(screen.getByText('Approve'))
+  await waitFor(() => expect(api.decide).toHaveBeenCalledWith({
+    eventId: event.eventId, entryId: row.entryId, entryVersion: row.entryVersion, mode: 'trial', decision: 'approve',
+  }))
+  confirm.mockReturnValue(false)
+  fireEvent.click(await screen.findByText('Clear trials'))
+  expect(api.reset).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Registration (0)'))
+  await waitFor(() => expect(api.desk).toHaveBeenLastCalledWith({ eventId: event.eventId, mode: 'live', page: 1, size: 20 }, expect.any(AbortSignal)))
+  expect(screen.queryByText('Clear trials')).toBeNull()
+  expect(screen.queryByText('First visit · Yes')).toBeNull()
+})

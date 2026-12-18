@@ -7,13 +7,14 @@ import type { RegistrationCompanions } from '../lib/operations-api'
 import { invitationCode, type CompanionAction } from '../lib/registration-companions'
 
 type Props = {
+  familyOnly?: boolean
   label: string
   group: RegistrationCompanions
   onChange: (action: CompanionAction) => void
   onClose: () => void
 }
 
-export function RegistrationCompanionPanel({ label, group, onChange, onClose }: Props) {
+export function RegistrationCompanionPanel({ familyOnly, label, group, onChange, onClose }: Props) {
   const { locale } = useLocale()
   const t = companionMessages[locale]
   const back = registrationMessages[locale].back
@@ -28,8 +29,8 @@ export function RegistrationCompanionPanel({ label, group, onChange, onClose }: 
       <Button variant="secondary" onPress={() => setLeaving(false)}>{back}</Button>
       <Button onPress={() => onChange({ action: 'leave' })}>{t.confirm}</Button>
     </> : <>
-      <p>{group.automatic ? t.automatic : t.hint}</p>
-      {!group.joined ? <>
+      <p>{group.automatic ? t.automatic : familyOnly ? t.empty : t.hint}</p>
+      {!group.joined ? familyOnly ? null : <>
         <TextField value={code} onChange={value => setCode(value.trim().toUpperCase())}>
           <Label>{t.code}</Label>
           <Input autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={16} />
@@ -49,7 +50,7 @@ export function RegistrationCompanionPanel({ label, group, onChange, onClose }: 
           </Button> : <strong>{row.label}</strong>}
         </div>)}
       </>}
-      {!group.automatic && (group.expiresAt ? <>
+      {!familyOnly && !group.automatic && (group.expiresAt ? <>
         {group.code && <><p>{t.once}</p><code className="select-all wrap-anywhere text-lg">{group.code}</code></>}
         <p>{t.expires} · <time dateTime={group.expiresAt}>{new Date(group.expiresAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</time></p>
         <Button variant="secondary" onPress={() => onChange({ action: 'revoke' })}>{t.revoke}</Button>

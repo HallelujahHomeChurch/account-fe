@@ -1,3 +1,4 @@
+import { RegistrationWindows } from './RegistrationWindows'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
 import type { MemberTransportFetch } from '../lib/member-details'
 import { Button, Card, Skeleton } from '@hallelujahhomechurch/ui'
@@ -190,7 +191,9 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
       <div className="page-heading"><h1>{t.title}</h1></div>
       {error && <p className="form-error" role="alert">{error === 'invitation' ? c.invalid : t[error]}</p>}
       {!data && !error && <Skeleton className="account-page-skeleton" label={messages.profile.loading} />}
-      {data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
+      {pilot?.selfService && operationsApi.windows && operationsApi.registrationForms
+        ? <RegistrationWindows {...pilot} api={operationsApi.windows} client={operationsApi.registrationForms} reload={() => void request()} />
+        : data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
       {import.meta.env.DEV && import.meta.env.VITE_REGISTRATION_PILOT === '1'
         && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
         && pilot && operationsApi.registrationForms && (data || pilot.selfService) && !error &&
@@ -249,8 +252,8 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
                   {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { select(undefined); setPass(undefined); setCompanions(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
                 </div>
               )}
-              {labels && data.preferencesEnabled === true && canCheckIn && confirm !== entry && (
-                linked ? <RegistrationCompanionPanel
+              {labels && (data.preferencesEnabled === true || (!!operationsApi.windows && labels.length === 1 && labels[0] === "報名 " + entryCode)) && canCheckIn && confirm !== entry && (
+                linked ? <RegistrationCompanionPanel familyOnly={!data.preferencesEnabled}
                   label={labels[entry.subjects.indexOf(linked.subject)]}
                   group={linked.group}
                   onClose={() => setCompanions(undefined)}
@@ -283,7 +286,7 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
                   </Button>
                   <Button variant="secondary" isDisabled={busy} onPress={() => select(undefined)}>{t.back}</Button>
                 </div> : <div className="flex flex-wrap gap-3">
-                  {labels.map((label, i) => <Button key={label} isDisabled={busy} variant="secondary"
+                  {data.preferencesEnabled && labels.map((label, i) => <Button key={label} isDisabled={busy} variant="secondary"
                     onPress={() => void request({ entry, subject: entry.subjects[i], setting: { action: 'query' } })}>
                     {t.settings} · {label}
                   </Button>)}

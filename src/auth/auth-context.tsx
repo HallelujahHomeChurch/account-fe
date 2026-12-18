@@ -15,7 +15,7 @@ import {
   type OAuthTransaction,
 } from '@hallelujahhomechurch/account-client'
 import { canAccessAdmin } from '@hallelujahhomechurch/account-client/admin-access'
-import { createOperationsClient } from '@hallelujahhomechurch/operations-client'
+import { createOperationsClient, createRegistrationWindowsClient } from '@hallelujahhomechurch/operations-client'
 import {
   createContext,
   useCallback,
@@ -245,11 +245,15 @@ export function AuthProvider({
     return token
   }, [api, authRuntime, setTokenRef])
 
-  const operationsApi = useMemo<OperationsApiClient>(() => injectedOperationsApi ?? new OperationsApi(createOperationsClient({
-    baseUrl: config.operationsApiBaseUrl ?? '/',
-    getAccessToken: async () => tokenRef.current,
-    refreshAfterUnauthorized: refreshOperationsToken,
-  })), [config.operationsApiBaseUrl, injectedOperationsApi, refreshOperationsToken])
+  const operationsApi = useMemo<OperationsApiClient>(() => {
+    if (injectedOperationsApi) return injectedOperationsApi
+    const options = {
+      baseUrl: config.operationsApiBaseUrl ?? '/',
+      getAccessToken: async () => tokenRef.current,
+      refreshAfterUnauthorized: refreshOperationsToken,
+    }
+    return new OperationsApi(createOperationsClient(options), createRegistrationWindowsClient(options).me)
+  }, [config.operationsApiBaseUrl, injectedOperationsApi, refreshOperationsToken])
   const refreshProfile = useCallback(async () => {
     const revision = authRevisionRef.current
     const nextProfile = await api.me()

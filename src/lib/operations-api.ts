@@ -1,7 +1,7 @@
 import {
   OperationsApiError,
   type components,
-  type createOperationsClient,
+  type createOperationsClient, type createRegistrationWindowsClient,
 } from '@hallelujahhomechurch/operations-client'
 import { isAbortError, recordRequestId, reportApiFailure } from '../observability'
 import { AccountSessionError } from '@hallelujahhomechurch/account-client'
@@ -21,7 +21,9 @@ export type RegistrationPreferences = Schemas['RegistrationPreferences']
 export type RegistrationCompanions = Schemas['RegistrationCompanions']
 type RegistrationMethods = Pick<OperationsClient, 'myRegistrationCompanions' | 'myRegistrationPreferences' | 'queryMyRegistrations' | 'issueMyRegistrationPass' | 'requestMyRegistrationCancellation'>
 export type RegistrationFormClient = Pick<OperationsClient, 'listRegistrationForms' | 'reviewRegistrationForm' | 'submitMyRegistration'>
+export type WindowClient = ReturnType<typeof createRegistrationWindowsClient>['me']
 export type OperationsApiClient = RegistrationMethods & {
+  readonly windows?: WindowClient
   readonly registrationForms?: RegistrationFormClient
   listMyResources: (signal?: AbortSignal) => Promise<ReservableResource[]>
   getAvailability: (resourceKey: string, from: string, to: string, signal?: AbortSignal) => Promise<Schemas['Availability']>
@@ -35,7 +37,10 @@ export type OperationsApiClient = RegistrationMethods & {
 export class OperationsApi implements OperationsApiClient {
   private readonly client: OperationsClient
 
-  constructor(client: OperationsClient) {
+  readonly windows?: WindowClient
+
+  constructor(client: OperationsClient, windows?: WindowClient) {
+    this.windows = windows
     this.client = client
     client.raw.use({
       onError: ({ request, schemaPath, error }) => {
