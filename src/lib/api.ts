@@ -78,6 +78,7 @@ export type AuthCapabilities = {
   registrationEnabled: boolean
   nicknameWriteEnabled?: boolean
   memberProfileEditEnabled?: boolean
+  memberPassportPhotoEnabled?: boolean
   familyReviewEnabled?: boolean
   familyLinksEnabled?: boolean
   memberDetailsEnabled?: boolean
@@ -553,7 +554,7 @@ export class AccountApi {
   }
 
   async getAuthCapabilities(): Promise<AuthCapabilities> {
-    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; family_review_enabled?: boolean; family_links_enabled?: boolean; member_profile_edit_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
+    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; family_review_enabled?: boolean; family_links_enabled?: boolean; member_profile_edit_enabled?: boolean; member_passport_photo_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
       '/oauth-providers',
       { auth: false },
     )
@@ -562,6 +563,7 @@ export class AccountApi {
       registrationEnabled: response.registration_enabled === true,
       nicknameWriteEnabled: response.nickname_write_enabled === true,
       memberProfileEditEnabled: response.member_profile_edit_enabled === true,
+      memberPassportPhotoEnabled: response.member_passport_photo_enabled === true,
       familyReviewEnabled: response.family_review_enabled === true,
       familyLinksEnabled: response.family_links_enabled === true,
       memberDetailsEnabled: response.member_details_enabled === true,
@@ -571,10 +573,17 @@ export class AccountApi {
   }
 
   async memberTransportFetch(path: PrivateTransportPath, init: RequestInit, beforeSend?: () => void) {
+    if (path === '/member-profile/passport-photo') {
+      if (this.baseUrl !== '/api/account/v1') throw new Error('same_origin_required')
+      init = { ...init, redirect: 'error', mode: 'same-origin', referrerPolicy: 'no-referrer' }
+    }
     const headers = new Headers(init.headers)
     const token = this.getAccessToken?.()
     if (token) headers.set('Authorization', `Bearer ${token}`)
     if (this.needsCsrf(init.method ?? 'GET')) headers.set('X-CSRF-Token', await this.getCsrfToken())
+    if (path === '/member-profile/passport-photo' && (token !== this.getAccessToken?.() || init.signal?.aborted)) {
+      throw new DOMException('Account session changed', 'AbortError')
+    }
     const send = () => this.fetcher(`${this.baseUrl}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' })
     beforeSend?.()
     let response = await send()
@@ -585,7 +594,7 @@ export class AccountApi {
       const current = this.getAccessToken?.() ?? null
       if (next && (current === token || current === next)) { this.setAccessToken?.(next); headers.set('Authorization', `Bearer ${next}`); response = await send() }
     }
-    if (this.needsCsrf(init.method ?? 'GET') && await memberCsrfFailure(response.clone())) this.csrfToken = null
+    if (response.status === 403 && this.needsCsrf(init.method ?? 'GET') && await memberCsrfFailure(response.clone())) this.csrfToken = null
     return response
   }
 

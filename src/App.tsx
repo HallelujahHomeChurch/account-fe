@@ -231,11 +231,15 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
-              <Route element={memberAllowed ? <MemberDetailsPage key={owner} draft={draft} /> : memberStatus==='unavailable' ? memberRetry : memberStatus==='checking' ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} path="/profile/member-details" />
+              <Route element={<><ProfilePage key={owner} memberDetailsAvailable={memberAllowed} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
+              <Route path="/profile/member-details" element={memberAllowed ? <MemberDetailsPage key={owner} draft={draft} />
+                : sections ? <Navigate replace to="/profile/sections" />
+                : memberStatus === 'unavailable' || (editorTransport && currentMemberAccess?.failed) ? memberRetry
+                : memberStatus === 'checking' || (editorTransport && !currentMemberAccess)
+                  ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} />
               <Route element={<LegalReviewPage key={`${auth.profile?.id}:${locale}`} />} path="/legal" />
               <Route path="/profile/sections" element={editorTransport && owner && (!currentMemberAccess || currentMemberAccess.eligible)
-                ? <ProfileSectionsPage key={owner} owner={owner} send={editorTransport.bind(auth.api)} allowed={!!currentMemberAccess?.eligible} />
+                ? <ProfileSectionsPage key={owner} owner={owner} send={editorTransport.bind(auth.api)} photoEnabled={capabilities?.memberPassportPhotoEnabled === true} allowed={!!currentMemberAccess?.eligible} />
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || (capabilities.memberProfileEditEnabled && !currentMemberAccess)
                   ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} />

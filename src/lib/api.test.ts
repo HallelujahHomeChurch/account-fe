@@ -572,9 +572,50 @@ describe('AccountApi', () => {
       familyReviewEnabled: false,
       familyLinksEnabled: false,
       memberProfileEditEnabled: false,
+      memberPassportPhotoEnabled: false,
       memberDetailsEnabled: false,
       emailCorrectionEnabled: false,
 	})
+  })
+
+  it('requires an explicit photo capability and the same-origin private transport', async () => {
+    for (const enabled of [true, false, 'true']) {
+      const api = new AccountApi({
+        baseUrl: '/api/account/v1',
+        fetcher: async () => jsonResponse({ member_passport_photo_enabled: enabled }),
+      })
+      await expect(api.getAuthCapabilities()).resolves.toMatchObject({
+        memberPassportPhotoEnabled: enabled === true, memberProfileEditEnabled: false,
+      })
+    }
+    const fetcher = vi.fn()
+    const remote = new AccountApi({ baseUrl: 'https://example.invalid/api/account/v1', fetcher })
+    await expect(remote.memberTransportFetch('/member-profile/passport-photo', { method: 'POST' })).rejects.toThrow()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it.each(['switch', 'sign out', 'abort'])('blocks the photo POST after a delayed CSRF lookup and %s', async reason => {
+    let token: string | null = 'session-one'
+    const controller = new AbortController()
+    let release!: (response: Response) => void
+    const fetcher = vi.fn(() => new Promise<Response>(resolve => { release = resolve }))
+    const api = new AccountApi({ baseUrl: '/api/account/v1', getAccessToken: () => token, fetcher })
+    const request = api.memberTransportFetch('/member-profile/passport-photo', { method: 'POST', signal: controller.signal })
+    if (reason === 'abort') controller.abort()
+    else token = reason === 'switch' ? 'session-two' : null
+    release(jsonResponse({ csrf_token: 'synthetic' }))
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('never follows photo redirects or retries the encrypted POST', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ csrf_token: 'synthetic' })).mockResolvedValueOnce(new Response(null, { status: 401 }))
+    const api = new AccountApi({ baseUrl: '/api/account/v1', fetcher })
+    await api.memberTransportFetch('/member-profile/passport-photo', { method: 'POST' })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(fetcher).toHaveBeenLastCalledWith('/api/account/v1/member-profile/passport-photo', expect.objectContaining({
+      credentials: 'include', cache: 'no-store', mode: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer',
+    }))
   })
 
   it('opens family links independently and only for a literal true capability', async () => {

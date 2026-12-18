@@ -56,6 +56,7 @@ export function reportResponseFailure(response: Response, kind: FailureKind) {
 /** Scoped to the supplied client; preserves arguments, response and retry ownership. */
 export function observeApiFetch(fetcher: typeof fetch, operation: string): typeof fetch {
   return async (input, init) => {
+    if (String(input) === '/api/account/v1/member-profile/passport-photo') return fetcher(input, init)
     const context = { operation, endpoint: accountEndpoint(input), method: (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase() }
     let response: Response
     try { response = await fetcher(input, init) }
@@ -86,7 +87,7 @@ function sanitizeText(value: string) {
     .replace(sensitiveValue, '$1=[redacted]')
 }
 
-const memberPrivateFields = new Set(['mfaCode', 'subjectId', 'familyName', 'givenName', 'gender', 'identityDocument', 'mobile',
+const memberPrivateFields = new Set(['mfaCode', 'imageBase64', 'subjectId', 'familyName', 'givenName', 'gender', 'identityDocument', 'mobile',
   'passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry',
   'issuingCountry', 'birthDate', 'address', 'emergencyName', 'emergencyMobile',
   'emergencyRelationship', 'responseKey', 'X-HHC-Member-Envelope'])
@@ -161,12 +162,14 @@ export function initObservability() {
       environment: import.meta.env.VITE_SENTRY_ENVIRONMENT || import.meta.env.MODE,
       release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
       sendDefaultPii: false,
-      integrations: [Sentry.browserTracingIntegration()],
+      integrations: [Sentry.browserTracingIntegration({
+        shouldCreateSpanForRequest: url => !url.includes('/api/account/v1/member-profile/passport-photo'),
+      })],
       tracesSampleRate: 0.1,
-      tracePropagationTargets: [/^\/api\//, /^https:\/\/(?:www|account|admin)\.alive\.org\.tw\/api\//],
+      tracePropagationTargets: [/^\/api\/(?!account\/v1\/member-profile\/passport-photo)/, /^https:\/\/(?:www|account|admin)\.alive\.org\.tw\/api\/(?!account\/v1\/member-profile\/passport-photo)/],
       beforeSend: (event) => memberPrivateContext(event as unknown as Record<string, unknown>) ? null : sanitizeSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event,
       beforeSendTransaction: (event) => memberPrivateContext(event as unknown as Record<string, unknown>) ? null : sanitizeSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event,
-      beforeBreadcrumb: (breadcrumb) => memberPrivateContext() ? null : sanitizeValue(breadcrumb) as Breadcrumb,
+      beforeBreadcrumb: (breadcrumb) => memberPrivateContext({ request: breadcrumb.data }) ? null : sanitizeValue(breadcrumb) as Breadcrumb,
     })
     return Sentry
   }).catch(() => undefined)

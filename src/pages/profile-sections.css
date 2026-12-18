@@ -1,0 +1,10 @@
+/* Keep long translated actions within the private card at large text sizes. */
+.profile-section-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.profile-section-fields button {
+  min-block-size: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

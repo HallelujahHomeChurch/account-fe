@@ -761,15 +761,28 @@ it('offers retry if initial capability lookup never returns',async()=>{
 })
 
 describe('Private profile sections', () => {
-  function open(enabled: boolean) {
+  function open(enabled: boolean, path = '/profile/sections', eligible = true) {
     const send = vi.fn().mockResolvedValue(new Response(null, {status: 403}))
     const account: AuthApi = {...signedInApi, memberTransportFetch: send, getAuthCapabilities: async () => ({
       providers: [], registrationEnabled: false, memberProfileEditEnabled: enabled,
     })}
-    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible:true,responsibilities:[]}),listMyResources:vi.fn().mockResolvedValue([])}
-    render(<MemoryRouter initialEntries={['/profile/sections']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible:eligible,responsibilities:[]}),listMyResources:vi.fn().mockResolvedValue([])}
+    render(<MemoryRouter initialEntries={[path]}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
     return send
   }
+  it('uses the existing profile button for eligible members with the new editor', async () => {
+    const send = open(true, '/profile')
+    await userEvent.click(await screen.findByRole('button', { name: 'Private details' }))
+    await screen.findByLabelText('Authenticator code')
+    expect(screen.getByTestId('route-path')).toHaveTextContent('/profile/sections')
+    expect(send).not.toHaveBeenCalled()
+  })
+  it.each([true, false])('resolves the old bookmark only after checking eligibility (%s)', async eligible => {
+    const send = open(true, '/profile/member-details', eligible)
+    await waitFor(() => expect(screen.getByTestId('route-path').textContent).toBe(eligible ? '/profile/sections' : '/profile'))
+    expect(screen.queryByRole('button', { name: 'Private details' })).not.toBeInTheDocument()
+    expect(send).not.toHaveBeenCalled()
+  })
   it('requires the server gate before revealing the profile editor', async () => {
     const send = open(false)
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent(/^\/profile$/))

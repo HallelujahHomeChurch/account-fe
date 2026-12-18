@@ -1,3 +1,6 @@
+import './profile-sections.css'
+import { PassportPhotoPanel } from './PassportPhotoPanel'
+import { passportPhotoMessages } from '../i18n/passport-photo'
 import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { Button, Card, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useEffect, useRef, useState } from 'react'
@@ -5,12 +8,12 @@ import { useLocale } from '../i18n/locale-context'
 import { familyMessages } from '../i18n/family'
 import { memberDetailsMessages } from '../i18n/member-details'
 import { sectionMessages } from '../i18n/sections'
-import { MemberDetailsError, MemberSectionClient, MemberSubjectClient, sectionFields, type ProfileSubject, type MemberTransportFetch } from '../lib/member-details'
+import { MemberDetailsError, MemberSectionClient, MemberSubjectClient, PassportPhotoClient, sectionFields, type ProfileSubject, type MemberTransportFetch } from '../lib/member-details'
 
 type Category = keyof typeof sectionFields
 type Editor = { client: MemberSectionClient; original: Record<string, string>; etag: string | null }
 
-export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean; owner: string; send: MemberTransportFetch }) {
+export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { allowed: boolean; photoEnabled?: boolean; owner: string; send: MemberTransportFetch }) {
   const { locale, messages } = useLocale()
   const t = sectionMessages[locale]
   const f = familyMessages[locale]
@@ -18,6 +21,7 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
   const [people, setPeople] = useState<ProfileSubject[]>([])
   const [person, setPerson] = useState<ProfileSubject>()
   const [category, setCategory] = useState<Category>()
+  const [photo, setPhoto] = useState<PassportPhotoClient>()
   const [editor, setEditor] = useState<Editor>()
   const [values, setValues] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<MemberSectionClient>()
@@ -39,6 +43,7 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
     setCategory(undefined)
     setValues({})
     setEditor(undefined)
+    setPhoto(undefined)
     setPending(undefined)
     setBusy(false)
     setProblem(undefined)
@@ -132,13 +137,19 @@ export function ProfileSectionsPage({ owner, send, allowed }: { allowed: boolean
   return <section className="account-document" data-sentry-block data-sentry-mask>
     <div className="page-heading"><h1>{t.title}</h1></div>
     <Card className="panel-card settings-card wrap-anywhere">
-      <Card.Content className="grid gap-3">
-        <p>{t.hint}</p>
+      <Card.Content className="profile-section-fields grid gap-3">
+        {!photo && <p>{t.hint}</p>}
         {problem && <p role={problem === 'saved' ? 'status' : 'alert'}>{t[problem]}</p>}
         {!person && people.map(row => <Button key={row.subjectId} onPress={() => setPerson(row)}>{label(row)}</Button>)}
-        {person && <strong>{label(person)}{category && ' · ' + t[category]}</strong>}
-        {person && !category && (Object.keys(sectionFields) as Category[]).filter(key => person.kind !== 'self' || key !== 'dependent_basic')
+        {person && !photo && <strong>{label(person)}{category && ' · ' + t[category]}</strong>}
+        {person && photoEnabled && photo && <PassportPhotoPanel client={photo} person={label(person)}
+          onLocked={() => { reset(); setProblem('failed') }} />}
+        {person && !category && !photo && (Object.keys(sectionFields) as Category[]).filter(key => person.kind !== 'self' || key !== 'dependent_basic')
           .map(key => <Button variant="secondary" key={key} onPress={() => setCategory(key)}>{t[key]}</Button>)}
+        {person && !category && !photo && photoEnabled && directory.binding &&
+          <Button variant="secondary" onPress={() => setPhoto(new PassportPhotoClient(send, owner, person, directory.binding))}>
+            {passportPhotoMessages[locale].title}
+          </Button>}
         {editor && <>
           <p>{t.clear}</p>
           {fields.map(key => key === 'gender'

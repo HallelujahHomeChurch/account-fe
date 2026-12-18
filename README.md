@@ -197,5 +197,17 @@ synthetic pilot accounts. Read a subject and section before changing values.
 Use a fresh authenticator code at each step. A blank field explicitly clears
 the old value. An uncertain write can only be reconciled with the matching
 encrypted receipt. Switching to the authenticator hides the form and clears the code.
-The in-memory draft expires after 90 seconds hidden or when leaving the page. Photo upload and event
-disclosure are unavailable. This rollout does not enable registrations.
+The in-memory text draft expires after 90 seconds hidden or when leaving the page.
+When the new editor is available, the profile button and old member-details bookmark
+open this page. Otherwise the existing member-details rollout remains in effect.
+
+The separate `member_passport_photo_enabled` pilot is off by default. Use only
+synthetic passport data pages, never real documents or ID cards. Select yourself
+or an approved dependent without an account, then verify to check photo status.
+Each upload, replacement, preview and deletion requires a new authenticator code
+and the last verified version. The dedicated same-origin encrypted POST accepts
+one upright JPEG or PNG up to 2 MiB and 16 megapixels. Only a verified preview can
+return image bytes. Closing it, hiding the page, leaving, or reaching 30 seconds
+revokes the local preview. Switching screens clears selected files and codes.
+Check status again after an interruption or version conflict. This pilot provides
+no event disclosure and does not activate registration.

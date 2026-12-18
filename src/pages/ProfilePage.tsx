@@ -2,6 +2,7 @@ import { markProfileSaved } from '../lib/analytics-events'
 import { Button, Card, FieldError, Form, Input, Label, Modal, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { sectionMessages } from '../i18n/sections'
 import { memberDetailsMessages } from '../i18n/member-details'
 
 import { useAuth } from '../auth/auth-context'
@@ -14,12 +15,13 @@ import { useAuthCapabilitiesState } from '../auth/use-auth-capabilities'
 import { authErrorMessage } from '../auth/auth-form'
 import { displayAccountName } from '../lib/account-display'
 
-export function ProfilePage({ memberDetailsAvailable = false }: { memberDetailsAvailable?: boolean }) {
+export function ProfilePage({ memberDetailsAvailable = false, sectionsAvailable = false }: { memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
   const auth = useAuth()
   const navigate = useNavigate()
   const { capabilities, error: capabilityError, retry: retryCapabilities } = useAuthCapabilitiesState()
   const nicknameEnabled = capabilities?.nicknameWriteEnabled === true
   const { locale, messages: t } = useLocale()
+  const memberLabel = sectionsAvailable ? sectionMessages[locale].title : memberDetailsMessages[locale].title
   const [isNameDialogOpen, setNameDialogOpen] = useState(false)
   const [nameDialogError, setNameDialogError] = useState('')
   const [message, setMessage] = useState('')
@@ -109,13 +111,13 @@ export function ProfilePage({ memberDetailsAvailable = false }: { memberDetailsA
             </div>
             <ThemeSelector />
           </div>
-          {memberDetailsAvailable ? (
+          {memberDetailsAvailable || sectionsAvailable ? (
             <div className="settings-row">
               <div className="settings-row-copy">
-                <span className="settings-row-label">{memberDetailsMessages[locale].title}</span>
+                <span className="settings-row-label">{memberLabel}</span>
               </div>
-              <Button variant="secondary" onPress={() => navigate('/profile/member-details')}>
-                {memberDetailsMessages[locale].title}
+              <Button variant="secondary" onPress={() => navigate(sectionsAvailable ? '/profile/sections' : '/profile/member-details')}>
+                {memberLabel}
               </Button>
             </div>
           ) : null}

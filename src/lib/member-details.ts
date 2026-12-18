@@ -2,7 +2,10 @@ import { memberDeadline } from './member-deadline'
 import { CompactEncrypt, compactDecrypt, importJWK, base64url, type JWK } from 'jose'
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
-type Endpoint = '/member-details' | '/member-profile/sections'
+const photoPath = '/member-profile/passport-photo'
+export const passportPhotoLimit = 2 * 1024 * 1024
+const encodedPhotoLimit = Math.ceil(passportPhotoLimit * 4 / 3)
+type Endpoint = '/member-details' | '/member-profile/sections' | typeof photoPath
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const etagPattern = /^"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"$/
 const encoder = new TextEncoder()
@@ -142,7 +145,11 @@ class MemberTransport {
       }
       const response = await this.send(endpoint, { method, headers, body: useBody ? wire : undefined, signal, cache: 'no-store' }, beforeSend)
       signal.throwIfAborted()
-      const body = await readBody(response, 16384)
+      // Only a successful photo preview can contain image bytes. Allow for
+      // both the embedded base64url and the outer compact JWE encoding.
+      const preview = endpoint === photoPath && object(payload) && payload.action === 'preview' && response.status === 200
+      const plaintextLimit = 8192 + (preview ? encodedPhotoLimit : 0)
+      const body = await readBody(response, 16384 + (preview ? Math.ceil(encodedPhotoLimit * 4 / 3) : 0))
       if (response.headers.get('content-type')?.split(';')[0] !== 'application/jose') {
         if (response.ok) throw new MemberDetailsError('invalid_response', 0, write)
         let code = 'unavailable'
@@ -150,7 +157,7 @@ class MemberTransport {
         throw new MemberDetailsError(code, response.status, response.status >= 500 && write)
       }
       const { plaintext, protectedHeader } = await compactDecrypt(body, responseKey, { keyManagementAlgorithms: ['dir'], contentEncryptionAlgorithms: ['A256GCM'] })
-      if (!exact(protectedHeader, ['alg', 'enc', 'typ']) || protectedHeader.typ !== 'hhc-member-response+jwe' || plaintext.length > 8192) throw new MemberDetailsError('invalid_response', 0, write)
+      if (!exact(protectedHeader, ['alg', 'enc', 'typ']) || protectedHeader.typ !== 'hhc-member-response+jwe' || plaintext.length > plaintextLimit) throw new MemberDetailsError('invalid_response', 0, write)
       let decoded: unknown
       try { decoded = JSON.parse(decoder.decode(plaintext)) } finally { plaintext.fill(0) }
       const nowResponse = clock.check(request.expiresAt)
@@ -164,7 +171,7 @@ class MemberTransport {
       }
       const version = response.headers.get('ETag')
       if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, write)
-      return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse }
+      return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse, status: response.status }
     } catch (error) {
       if (signal.aborted) throw signal.reason
       if (error instanceof MemberDetailsError) throw sent && write && error.status === 0 ? new MemberDetailsError(error.code, 0, true) : error
@@ -329,6 +336,88 @@ export class MemberSectionClient extends MemberTransport {
         this.pending = undefined
       }
       throw error
+    } finally { this.busy = false }
+  }
+}
+
+type PhotoStatus = { version: string; expiresAt?: number }
+export type PhotoAction = 'status' | 'preview' | 'upload' | 'delete'
+
+export function validPhotoFile(file: File) {
+  return file.size > 0 && file.size <= passportPhotoLimit && ['image/jpeg', 'image/png'].includes(file.type)
+}
+
+async function encodePhoto(file: File, signal: AbortSignal) {
+  if (!validPhotoFile(file)) throw new MemberDetailsError('invalid_file')
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  try {
+    signal.throwIfAborted()
+    const signature = file.type === 'image/jpeg' ? [255, 216, 255] : [137, 80, 78, 71, 13, 10, 26, 10]
+    if (bytes.length !== file.size || !signature.every((v, i) => bytes[i] === v)) throw new MemberDetailsError('invalid_file')
+    return base64url.encode(bytes)
+  } finally { bytes.fill(0) }
+}
+
+function decodePreview(value: unknown) {
+  if (typeof value !== 'string' || value.length > encodedPhotoLimit || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new MemberDetailsError('invalid_response')
+  }
+  const bytes = base64url.decode(value)
+  try {
+    if (bytes.length > passportPhotoLimit || bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255 ||
+      bytes.at(-2) !== 255 || bytes.at(-1) !== 217 || base64url.encode(bytes) !== value) {
+      throw new MemberDetailsError('invalid_response')
+    }
+    return new Blob([bytes.slice()], { type: 'image/jpeg' })
+  } finally { bytes.fill(0) }
+}
+
+// The directory unlock pins the owner session before even the first status
+// request. A failed or interrupted action always requires a new status check.
+export class PassportPhotoClient extends MemberTransport {
+  private readonly subjectId: string
+  private current?: PhotoStatus
+  private busy = false
+
+  constructor(send: MemberTransportFetch, owner: string, person: ProfileSubject, binding: string | null) {
+    super(send, owner)
+    if (!binding || !uuid.test(person.subjectId) || !['self', 'child', 'elder'].includes(person.kind)) {
+      throw new MemberDetailsError('invalid_scope')
+    }
+    this.sessionId = binding
+    this.subjectId = person.subjectId
+  }
+
+  get status() { return this.current }
+
+  async perform(action: PhotoAction, code: string, signal: AbortSignal, file?: File) {
+    const prior = this.current
+    if (this.busy || (action !== 'status' && !prior) ||
+        ((action === 'preview' || action === 'delete') && !prior?.expiresAt) ||
+        (action === 'upload') !== !!file) throw new MemberDetailsError('invalid_action')
+    const verification = factor('member_edit', code)
+    this.current = undefined
+    this.busy = true
+    try {
+      const result = await this.request('POST', {
+        purpose: 'member_edit', subjectId: this.subjectId, action, ...verification,
+        ...(action !== 'status' && { version: prior?.version }),
+        ...(file && { imageBase64: await encodePhoto(file, signal) }),
+      }, null, signal, photoPath)
+      signal.throwIfAborted()
+      const data = result.payload
+      if (result.status !== 200 || !object(data) || typeof data.present !== 'boolean' ||
+          !exact(data, ['version', 'present', ...(data.present ? ['expiresAt'] : []), ...(action === 'preview' ? ['imageBase64'] : [])]) ||
+          typeof data.version !== 'string' || result.etag !== '"' + data.version + '"' ||
+          (data.present && (!Number.isSafeInteger(data.expiresAt) || Number(data.expiresAt) <= result.serverTime || Number(data.expiresAt) > 8640000000000)) ||
+          (action === 'preview' && (!data.present || data.version !== prior?.version)) ||
+          ((action === 'upload' || action === 'delete') && (data.present !== (action === 'upload') || data.version === prior?.version))) {
+        throw new MemberDetailsError('invalid_response')
+      }
+      const preview = action === 'preview' ? decodePreview(data.imageBase64) : undefined
+      const expiresAt = data.present ? Number(data.expiresAt) : undefined
+      this.current = Object.freeze({ version: data.version, expiresAt })
+      if (preview && expiresAt) return { preview, lifetimeMs: Math.min(30, expiresAt - result.serverTime) * 1000 }
     } finally { this.busy = false }
   }
 }
