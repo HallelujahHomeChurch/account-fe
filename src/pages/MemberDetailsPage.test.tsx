@@ -235,11 +235,11 @@ describe('shared gender selector', () => {
   await userEvent.click(screen.getByRole('button', {name:'儲存變更'}))
   await waitFor(() => expect(transport.save).toHaveBeenCalledWith({...initial,gender:'female'},etag,expect.any(AbortSignal)))
  })
- it('reads a saved value and can reset it explicitly to null', async () => {
-  transport.load.mockResolvedValue({details:{...initial,gender:'male'},etag})
+ it.each(['male','other','prefer_not_to_say'])('can reset %s directly to null', async gender => {
+  transport.load.mockResolvedValue({details:{...initial,gender},etag})
   page()
   const trigger = await screen.findByRole('button', {name:/Gender/})
-  expect(trigger).toHaveTextContent('Male')
+  expect(trigger).toHaveTextContent(gender === 'male' ? 'Male' : 'Not provided')
   await userEvent.click(trigger)
   await userEvent.click(await screen.findByRole('option',{name:'Not provided'}))
   await userEvent.click(screen.getByRole('button',{name:'Save changes'}))

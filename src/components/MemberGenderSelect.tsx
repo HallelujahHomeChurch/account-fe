@@ -18,7 +18,8 @@ export function MemberGenderSelect({ value, isDisabled, onChange }: {
       {id: 'male', label: t.male},
       {id: 'female', label: t.female},
     ]}
-    selectedKey={value === 'male' || value === 'female' ? value : 'unspecified'}
+    placeholder={t.unspecified}
+    selectedKey={value === null ? 'unspecified' : value === 'male' || value === 'female' ? value : ''}
     onSelectionChange={key => {
       if (key === 'male' || key === 'female') onChange(key)
       if (key === 'unspecified') onChange(null)
