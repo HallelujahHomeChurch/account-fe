@@ -137,3 +137,38 @@ it('submits only with an injected test capability and never replays an uncertain
   }, expect.any(AbortSignal))
   expect(screen.queryByText('Submit request')).toBeNull()
 })
+
+it('limits the complete UTF-8 JSON request, preserving three long answers for correction', async () => {
+  const elder = crypto.randomUUID()
+  subjects.mockResolvedValue([{ subjectId: self, kind: 'self' }, { subjectId: child, kind: 'child' }, { subjectId: elder, kind: 'elder' }])
+  const form = { ID: crypto.randomUUID(), Pages: [{ ID: crypto.randomUUID(), Title: 'Sample event',
+    Questions: [{ ID: note, Label: 'Note', Kind: 'long', Individual: true }] }] }
+  client.listRegistrationForms.mockResolvedValue({ rows: [{ ...event, form }] })
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} />)
+  await click('Try a form')
+  fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '123456' } })
+  await click('Verify and choose person')
+  for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box)
+  await click('Find events')
+  await click(/Sample event/)
+  const inputs = screen.getAllByRole('textbox')
+  const answer = '測'.repeat(8000)
+  for (const field of inputs) fireEvent.change(field, { target: { value: answer } })
+  await click('Review answers')
+  expect(await screen.findByRole('alert')).toHaveTextContent('64 KiB')
+  expect(client.reviewRegistrationForm).not.toHaveBeenCalled()
+  expect(inputs[0]).toHaveValue(answer)
+  fireEvent.change(inputs[2], { target: { value: 'shorter' } })
+  await click('Review answers')
+  expect(await screen.findByText('Preview only. No application has been sent.')).toBeVisible()
+  expect(client.reviewRegistrationForm).toHaveBeenCalledOnce()
+})
+
+it('explains a server 413 and allows editing instead of suggesting retry', async () => {
+  client.reviewRegistrationForm.mockRejectedValue({ status: 413 })
+  await start()
+  await click('Review answers')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Shorten')
+  expect(screen.getByLabelText('Yes')).toBeVisible()
+  expect(client.reviewRegistrationForm).toHaveBeenCalledOnce()
+})

@@ -29,6 +29,11 @@ function cutoff(row: EventForm) {
   return Math.min(Date.parse(row.visibleUntil), Date.parse(row.endsAt))
 }
 
+const maxBodyBytes = 64 * 1024
+function overLimit(body: object) {
+  return new TextEncoder().encode(JSON.stringify(body)).byteLength - maxBodyBytes
+}
+
 function enabled(value: unknown) { return value === true }
 
 export function RegistrationFormPilot(props: Props) {
@@ -117,6 +122,11 @@ function Editor({ owner, send, client, intake, testSubmit, close }: Props & { cl
     })
   }
 
+  function shorten(bytes?: number) {
+    setReview(undefined)
+    setProblem(bytes ? t.tooLarge + ' (+' + bytes + ' B)' : t.tooLarge)
+  }
+
   async function run(action: 'verify' | 'find' | 'review' | 'submit') {
     if (request.current || document.hidden) return
     const controller = new AbortController()
@@ -149,14 +159,20 @@ function Editor({ owner, send, client, intake, testSubmit, close }: Props & { cl
         const { common, people: answers } = projected
         const application = { programRevision, surfaceRevision, common, people: answers }
         if (action === 'review') {
-          const result = await client.reviewRegistrationForm(eventId, { eventVersion, subjects, ...application }, signal)
+          const body = { eventVersion, subjects, ...application }
+          const excess = overLimit(body)
+          if (excess > 0) return shorten(excess)
+          const result = await client.reviewRegistrationForm(eventId, body, signal)
           signal.throwIfAborted()
           if (cutoff(event) <= Date.now()) return close(r.stale)
           if (!['pending', 'confirmed'].includes(result.state) || typeof result.full !== 'boolean' || typeof result.late !== 'boolean') throw new Error()
           setReview(result)
         } else if (submit && review) {
+          const body = { eventVersion, subjects, operationId: crypto.randomUUID(), application }
+          const excess = overLimit(body)
+          if (excess > 0) return shorten(excess)
           writing = true
-          const result = await submit(eventId, { eventVersion, subjects, operationId: crypto.randomUUID(), application }, signal)
+          const result = await submit(eventId, body, signal)
           signal.throwIfAborted()
           close(result.state === 'pending' || result.state === 'confirmed' ? r[result.state] : r.uncertain)
         }
@@ -164,6 +180,7 @@ function Editor({ owner, send, client, intake, testSubmit, close }: Props & { cl
     } catch (error) {
       if (controller.signal.aborted) return
       const issue = error as { status?: number; question?: string; person?: number }
+      if (issue?.status === 413) return shorten()
       if (writing) return close(r.uncertain)
       if (issue?.status === 401 || issue?.status === 403) return close(r.denied)
       if ([404, 409, 410, 412].includes(issue?.status ?? 0)) return close(r.stale)
