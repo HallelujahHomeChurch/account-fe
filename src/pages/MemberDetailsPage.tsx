@@ -1,9 +1,10 @@
-import { SelfProfileSections } from './SelfProfileSections'
+import { SelfProfileSections, type PersonalSlots } from './SelfProfileSections'
 import { selfProfileMessages } from '../i18n/self-profile'
+import { memberCardMessages } from '../i18n/member-cards'
 import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
-import { Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
+import { AlertDialog, Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
@@ -53,8 +54,9 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
   const [local] = useState(() => new MemberDraft())
   const store = draft ?? local
   const auth = useAuth()
-  const { locale } = useLocale()
+  const { locale, messages: {security: authLabels} } = useLocale()
   const t = memberDetailsMessages[locale]
+  const cards = memberCardMessages[locale]
   const labels = selfProfileMessages[locale]
   const dataRouter = useContext(UNSAFE_DataRouterContext)
   const owner = auth.profile?.id
@@ -166,7 +168,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
           setState('denied')
           return
         }
-        setEditor(undefined)
+        if (!selfEnabled) setEditor(undefined)
         setState('failed')
         setError('failed')
       })
@@ -262,25 +264,29 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
       client.onDispatch = undefined
     }
   }
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>, slots?: PersonalSlots) {
     event.preventDefault()
     if (!editor || state !== 'ready') return
     const input = normalized(editor)
-    if (!isMemberDetails(input)) {
+    if (slots && !slots.validate()) return
+    if ((!slots || dirty) && !isMemberDetails(input)) {
       const first = (Object.keys(empty) as Field[]).find((key) => !isMemberDetails({ ...empty, [key]: input[key] }))
       setInvalid(first)
       setError('invalid')
       if (first) (event.currentTarget.elements.namedItem(first) as HTMLElement | null)?.focus()
       return
     }
-    void write(input)
+    if (!slots || dirty) void write(input)
+    slots?.save()
   }
   if (state === 'denied') return <Navigate replace to="/profile" />
   if (!supported) return <p role="alert">{t.unsupported}</p>
-  const basic = <>
+  function basic(slots?: PersonalSlots) {
+    const disabled = state !== 'ready' || !!slots?.busy
+    return <>
       {notice ? (
         <p className="form-notice" role="status">
-          {selfEnabled && (notice === 'deleted' || notice === 'cleared') ? labels.basicCleared : t[notice]}
+          {selfEnabled && (notice === 'deleted' || notice === 'cleared') ? labels.basicCleared : slots ? labels.basic + ' · ' + t[notice] : t[notice]}
         </p>
       ) : null}
       {error && !invalid ? (
@@ -307,17 +313,20 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
       {state === 'loading' ? (
         <Skeleton className="account-page-skeleton" label={t.loading} />
       ) : editor ? (
-        <Form onSubmit={submit} autoComplete="off">
-          <fieldset disabled={state !== 'ready'} className="member-details-fields">
+        <Form onSubmit={event => submit(event, slots)} autoComplete="off">
+          <fieldset disabled={disabled} className="member-details-fields">
             <legend className="sr-only">{t.title}</legend>
+            {slots && <h3>{labels.basic}</h3>}
             {(['familyName', 'givenName', 'gender', 'identityDocument'] as const).map((field) =>
               field === 'gender' ? (
+                <div className={slots ? 'member-person-row' : undefined} key={field}>
+                {slots?.birth}
                 <MemberGenderSelect
-                  key={field}
                   value={editor.fields.gender}
-                  isDisabled={state !== 'ready'}
+                  isDisabled={disabled}
                   onChange={gender => edit({ ...editor, fields: { ...editor.fields, gender } })}
                 />
+                </div>
               ) : (
                 <TextField
                   key={field}
@@ -338,35 +347,48 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
                 </TextField>
               ),
             )}
+            {slots && <><div className="member-wide">{slots.feedback}</div>
+              <h3 className="member-subsection">{cards.contact}</h3></>}
             <MobileNumberField
               draft={editor.phone}
-              isDisabled={state !== 'ready'}
+              isDisabled={disabled}
               invalid={invalid === 'mobile'}
               onDirty={(phone) => edit({ ...editor, phone })}
             />
+            {slots && <div className="member-wide">{slots.address}</div>}
           </fieldset>
+          {slots?.emergency}
           {invalid && (
             <p role="alert" className="form-error">
               {t[invalid]} · {t.invalid}
             </p>
           )}
           <div className="member-details-actions">
-            <Button type="submit" isDisabled={state !== 'ready'}>
+            {slots ? <>
+              {editor.etag && <AlertDialog title={labels.clearBasic} description={labels.confirmBasic}
+                trigger={<Button variant="ghost" isDisabled={disabled}>{labels.clearBasic}</Button>}
+                closeLabel={authLabels.cancel} cancelLabel={authLabels.cancel} confirmLabel={labels.clearBasic}
+                onConfirm={() => write(null)} />}
+              <Button type="submit" isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
+            </> : <>
+            <Button type="submit" isDisabled={disabled}>
               {t.save}
             </Button>
             <Button
               variant="ghost"
               isDisabled={!editor.etag || state !== 'ready'}
               onPress={() => {
-                if (window.confirm(selfEnabled ? labels.confirmBasic : t.confirm)) void write(null)
+                if (window.confirm(t.confirm)) void write(null)
               }}
             >
-              {selfEnabled ? labels.clearBasic : t.remove}
+              {t.remove}
             </Button>
+            </>}
           </div>
         </Form>
       ) : null}
   </>
+  }
   return (
     <section className="account-document member-details-page" data-sentry-block data-sentry-mask>
       {dataRouter ? <DirtyNavigationGuard dirty={unsaved} message={t.leave} /> : null}
@@ -374,15 +396,17 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
         <h1>{t.title}</h1>
         <Link to="/profile">{t.back}</Link>
       </div>
-      {selfEnabled && owner && editor?.session && send && state !== 'failed' ? (
+      {selfEnabled && editor?.session && state === 'failed' && !suspended && <div role="alert">
+        <p>{t.failed}</p>
+        <Button onPress={() => setRevision(n => n + 1)}>{t.retry}</Button>
+      </div>}
+      {selfEnabled && owner && editor?.session && send ? (
         <SelfProfileSections key={editor.session} owner={owner} session={editor.session}
-          paused={suspended || state === 'loading'} photoEnabled={photoEnabled}
-          send={send} onDirty={setSectionDirty} familyEnabled={familyEnabled}>
-          {basic}
-        </SelfProfileSections>
+          paused={suspended || state === 'loading' || state === 'failed'} photoEnabled={photoEnabled}
+          send={send} onDirty={setSectionDirty} familyEnabled={familyEnabled} renderBasic={basic} />
       ) : suspended ? <Skeleton className="account-page-skeleton" label={t.loading} /> :
         <Card className="panel-card settings-card"><Card.Header><Card.Title>{t.title}</Card.Title></Card.Header>
-          <Card.Content>{basic}</Card.Content>
+          <Card.Content>{basic()}</Card.Content>
         </Card>}
     </section>
   )

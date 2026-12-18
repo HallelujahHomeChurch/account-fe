@@ -50,3 +50,45 @@
     grid-column: 1 / -1;
   }
 }
+
+.member-card-title, .member-family-jump {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 650;
+}
+.member-card-title { font-size: 1.25rem; }
+.member-card-title svg, .member-family-jump { color: var(--hhc-primary-solid); }
+.member-family-jump { min-height: 44px; }
+.member-details-page #family { scroll-margin-block-start: 6rem; }
+.member-details-page h3 { font-size: 1.0625rem; font-weight: 600; }
+.member-person-row { display: contents; }
+.member-wide, .member-details-fields > h3 { grid-column: 1 / -1; }
+.member-wide:empty { display: none; }
+.member-contact-grid { display: grid; gap: 1rem; }
+.member-details-page :is(.member-contact-grid,.member-details-fields) > * { min-width: 0; }
+.member-details-page .member-details-actions { justify-content: flex-end; margin-top: .75rem; }
+.member-details-page :is(.hhc-date-picker__group,.hhc-searchable-select__trigger,.hhc-select__trigger) {
+  width: 100%; min-width: 0; min-height: 44px;
+}
+.member-details-page .hhc-searchable-select__trigger > span:first-child {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@media (min-width: 960px) {
+  .member-contact-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,2fr); }
+  .member-details-page .member-contact-grid .member-mobile-row { grid-column: auto; }
+  .member-details-page .profile-section-fields .member-details-fields:has(.member-person-row) {
+    grid-template-columns: repeat(6, minmax(0,1fr));
+  }
+  .member-details-fields:has(.member-person-row) > .hhc-field { grid-column: span 3; }
+  .member-details-fields:has(.member-person-row) > .hhc-field:last-of-type { grid-column: span 2; }
+  .member-details-fields .member-person-row > *, .member-details-fields .member-person-row + * { grid-column: span 2 !important; }
+}
+@media (max-width: 959px) {
+  .member-details-page .profile-section-fields .member-details-fields:has(.member-person-row) {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+  }
+  .member-person-row > *, .member-person-row ~ * { grid-column: 1 / -1; }
+  .member-details-page .member-details-actions > button { width: 100%; }
+}

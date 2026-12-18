@@ -1,0 +1,144 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import { FamilyLinks } from './FamilyLinks'
+import { FamilyContactPicker } from '../components/FamilyContactPicker'
+
+const linkId = crypto.randomUUID()
+const other = crypto.randomUUID()
+const pending = crypto.randomUUID()
+const linked = { state: 'linked', linkId, displayName: 'First', autoJoin: true, mutualAutoJoin: true }
+const invitation = { ...linked, linkId: pending, displayName: 'Pending', state: 'confirm', expiresAt: new Date(Date.now() + 900_000).toISOString() }
+const contact = { name: 'Example Contact', mobile: '+886900000000' }
+
+function setup() {
+  const client = {
+    listMyFamilyRequests: vi.fn(), submitFamilyRequest: vi.fn(), listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
+    listFamilyLinks: vi.fn().mockResolvedValue({items: [linked, {...linked, linkId: other, displayName: 'Second'}, invitation]}),
+    changeFamilyLink: vi.fn().mockResolvedValue({ok: true}),
+  }
+  const contacts = {
+    list: vi.fn().mockResolvedValue([
+      {linkId, sharing: false, available: true},
+      {linkId: other, sharing: true, available: false},
+      {linkId: pending, sharing: false, available: true},
+    ]),
+    set: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn().mockResolvedValue(contact),
+  }
+  return { client, contacts }
+}
+async function click(name: string) {
+  await userEvent.click(await screen.findByRole('button', {name}))
+}
+
+it('uses independent opt-in on each invitation and confirmation, and refreshes the pending count', async () => {
+  const {client, contacts} = setup()
+  const count = vi.fn()
+  render(<FamilyLinks client={client} contacts={contacts} onPendingChange={count}/>)
+  await click('Invite family')
+  expect(count).toHaveBeenLastCalledWith(1)
+  expect(screen.getByRole('switch')).not.toBeChecked()
+  fireEvent.change(screen.getByLabelText(/verified email/),{target:{value:'test@example.invalid'}})
+  await userEvent.click(screen.getByRole('switch'))
+  await click('Send invitation')
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action: 'invite_email',email:'test@example.invalid',shareContact:true},expect.any(AbortSignal))
+  await click('Accept')
+  expect(screen.getByRole('switch')).not.toBeChecked()
+  client.listFamilyLinks.mockResolvedValueOnce({items:[linked]})
+  await click('Confirm link')
+  expect(client.changeFamilyLink).toHaveBeenLastCalledWith({action:'confirm',linkId:pending},expect.any(AbortSignal))
+  await waitFor(() => expect(count).toHaveBeenLastCalledWith(0))
+  expect(contacts.get).not.toHaveBeenCalled()
+})
+
+it('reads my sharing choice for this link and lets me revoke it without unlinking', async () => {
+  const {client,contacts} = setup()
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  const row = await screen.findByRole('region',{name:'Second'})
+  await userEvent.click(within(row).getByRole('button',{name:/Manage/}))
+  expect(await screen.findByRole('switch')).toBeChecked()
+  await userEvent.click(screen.getByRole('switch'))
+  await click('Save sharing')
+  expect(contacts.set).toHaveBeenCalledExactlyOnceWith(other,false,expect.any(AbortSignal))
+  expect(client.changeFamilyLink).not.toHaveBeenCalled()
+  expect(contacts.get).not.toHaveBeenCalled()
+})
+
+it('only shows consenting linked family, then asks before replacing and reads just the chosen contact', async () => {
+  const {client, contacts} = setup()
+  const onPick = vi.fn()
+  render(<FamilyContactPicker {...{client,contacts,onPick}} disabled={false} hasValues/>)
+  expect(contacts.list).not.toHaveBeenCalled()
+  await click('Choose family member')
+  expect(await screen.findByText('First')).toBeVisible()
+  expect(screen.queryByText('Second')).toBeNull()
+  expect(screen.queryByText('Pending')).toBeNull()
+  expect(document.body.textContent).not.toContain(contact.mobile)
+  await click('Use contact')
+  expect(contacts.get).not.toHaveBeenCalled()
+  await click('Replace contact')
+  expect(contacts.get).toHaveBeenCalledExactlyOnceWith(linkId,expect.any(AbortSignal))
+  expect(onPick).toHaveBeenCalledExactlyOnceWith(linkId,contact)
+})
+
+it('ignores a late contact response after dismissal', async () => {
+  const {client,contacts} = setup()
+  const onPick = vi.fn()
+  let resolve!: (value: typeof contact) => void
+  contacts.get.mockReturnValue(new Promise<typeof contact>(done => { resolve = done }))
+  render(<FamilyContactPicker {...{client,contacts,onPick}} disabled={false} hasValues={false}/>)
+  await click('Choose family member')
+  await click('Use contact')
+  await click('Cancel')
+  expect(contacts.get.mock.calls[0][1].aborted).toBe(true)
+  await act(async()=>resolve(contact))
+  expect(onPick).not.toHaveBeenCalled()
+})
+
+it('keeps manual entry available after consent withdrawal or a failed read', async () => {
+  const {client,contacts} = setup()
+  const onPick = vi.fn()
+  contacts.get.mockRejectedValue({status:403})
+  render(<FamilyContactPicker {...{client,contacts,onPick}} disabled={false} hasValues={false}/>)
+  await click('Choose family member')
+  await click('Use contact')
+  expect(await screen.findByRole('alert')).toHaveTextContent(/manually/)
+  expect(onPick).not.toHaveBeenCalled()
+  expect(contacts.get).toHaveBeenCalledTimes(1)
+})
+
+it('closes an open invitation at expiry, clears the badge and leaves confirmed family visible', async () => {
+  const {client,contacts} = setup()
+  const count = vi.fn()
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','Date']})
+  try {
+    client.listFamilyLinks.mockResolvedValue({items:[linked,{...invitation, expiresAt:new Date(Date.now()+20000).toISOString()}]})
+    await act(async () => { render(<FamilyLinks client={client} contacts={contacts} onPendingChange={count}/>) })
+    fireEvent.click(screen.getByRole('button',{name:'Accept'}))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(count).toHaveBeenLastCalledWith(1)
+    await act(async () => vi.advanceTimersByTimeAsync(21000))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(/An invitation expired/)).toBeVisible()
+    expect(screen.getByText('First')).toBeVisible()
+    expect(count).toHaveBeenLastCalledWith(0)
+    expect(client.changeFamilyLink).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('does not carry sharing consent to a corrected email address', async () => {
+  const {client,contacts} = setup()
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  await click('Invite family')
+  const input = screen.getByLabelText(/verified email/)
+  fireEvent.change(input,{target:{value:'first@example.invalid'}})
+  await userEvent.click(screen.getByRole('switch'))
+  fireEvent.change(input,{target:{value:'other@example.invalid'}})
+  expect(screen.getByRole('switch')).not.toBeChecked()
+  await click('Send invitation')
+  expect(client.changeFamilyLink).toHaveBeenCalledExactlyOnceWith(
+    {action:'invite_email',email:'other@example.invalid'},expect.any(AbortSignal))
+})

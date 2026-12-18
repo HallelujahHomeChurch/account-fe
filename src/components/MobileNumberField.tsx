@@ -22,6 +22,7 @@ export function MobileNumberField({
 }) {
   const { locale } = useLocale()
   const t = memberDetailsMessages[locale]
+  const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const items = useMemo(() => {
     const names = new Intl.DisplayNames([locale], { type: 'region' })
@@ -37,7 +38,7 @@ export function MobileNumberField({
       }))
       .sort((a, b) => (a.id === 'TW' ? -1 : b.id === 'TW' ? 1 : a.label.localeCompare(b.label, locale)))
   }, [locale])
-  const filtered = items.filter((item) => item.search.includes(query.normalize('NFKC').trim().toLowerCase()))
+  const term = query.normalize('NFKC').trim().toLowerCase()
   const selected = items.find((item) => item.id === draft.country)
   return (
     <div className="member-mobile-row">
@@ -47,14 +48,15 @@ export function MobileNumberField({
         {isDisabled ? (
           <Select
             label={t.countryCode}
-            items={items.map((item) => ({ id: item.id, label: item.display, ariaLabel: item.label }))}
+            items={selected ? [{ id: selected.id, label: selected.display, ariaLabel: selected.label }] : []}
             selectedKey={draft.country}
             isDisabled
           />
         ) : (
           <SearchableSelect
             label={t.countryCode}
-            items={filtered}
+            onOpenChange={setOpen}
+            items={open ? items.filter(item => item.search.includes(term)) : selected ? [selected] : []}
             inputValue={query}
             onInputChange={setQuery}
             selectedKey={draft.country}

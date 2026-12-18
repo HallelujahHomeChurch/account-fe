@@ -70,6 +70,8 @@ function LayoutContent() {
   const familyTitle = familyLinks ? familyMessages[locale].members : familyMessages[locale].title
   const selfEnabled = capabilities?.memberDetailsEnabled === true && capabilities.memberProfileSelfEnabled === true
   const memberAllowed=memberStatus==='allowed'
+  const embeddedFamily = selfEnabled && familyLinks && !!familyClient && memberAllowed
+  const familyPath = embeddedFamily ? '/profile/member-details#family' : '/family'
   const selfReview = selfEnabled && (memberAllowed || memberStatus === 'checking') && auth.api.memberTransportFetch
   const mfa = auth.profile?.mfa
   const hasAuthenticator = mfa?.enabled === true && (!mfa.methods || mfa.methods.some(method => method.type === 'totp'))
@@ -100,7 +102,7 @@ function LayoutContent() {
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
     ...(selfEnabled && memberAllowed ? [{ icon: UserRound, label: memberText.title, path: '/profile/member-details' }] : []),
     ...(sections ? [{ icon: UserRound, label: sectionMessages[locale].title, path: '/profile/sections' }] : []),
-    ...(familyClient ? [{ icon: UserRound, label: familyTitle, path: '/family' }] : []),
+    ...(familyClient && (!embeddedFamily || familyReview) ? [{ icon: UserRound, label: embeddedFamily ? familyMessages[locale].title : familyTitle, path: '/family' }] : []),
     ...(owner ? [{ icon: CalendarDays, label: registrationMessages[locale].title, path: '/registrations' }] : []),
   ]
 
@@ -124,7 +126,7 @@ function LayoutContent() {
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ id: 'resources', label: t.nav.resourceReservations, category: t.search.more, keywords: [], to: '/resources' }] : []),
     ...(memberAllowed ? [{ id: 'member-details', label: memberDetailsMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/member-details' }] : []),
     ...(sections ? [{ id: 'profile-sections', label: sectionMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/sections' }] : []),
-    ...(familyClient ? [{ id: 'family', label: familyTitle, category: t.search.more, keywords: [], to: '/family' }] : []),
+    ...(familyClient ? [{ id: 'family', label: familyTitle, category: t.search.more, keywords: [], to: familyPath }] : []),
     { id: 'registrations', label: registrationMessages[locale].title, category: t.search.more, keywords: [], to: '/registrations' },
   ] : []
   const active = (path: string) => location.pathname === path ||
@@ -237,7 +239,7 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} familyEnabled={familyLinks && !!familyClient} memberDetailsAvailable={memberAllowed} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
+              <Route element={<><ProfilePage key={owner} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route path="/profile/member-details" element={memberAllowed || (selfEnabled && memberStatus === 'checking')
                 ? <MemberDetailsPage key={owner} draft={draft} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
@@ -252,7 +254,8 @@ function LayoutContent() {
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || (capabilities.memberProfileEditEnabled && !currentMemberAccess)
                   ? <Skeleton className="account-page-skeleton" label={t.profile.loading} /> : <Navigate replace to="/profile" />} />
-              <Route path="/family" element={familyClient ? <FamilyPage client={familyClient} key={owner} links={familyLinks} review={familyReview} />
+              <Route path="/family" element={embeddedFamily && !familyReview ? <Navigate replace to={familyPath} />
+                : familyClient ? <FamilyPage client={familyClient} key={owner} links={familyLinks && !embeddedFamily} review={familyReview} />
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || ((familyLinks || familyReview) && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
                 : <Navigate replace to="/profile" />} />

@@ -172,15 +172,18 @@ not confirm registration. No live route or collection is enabled here.
 
 With `member_details_enabled` and `member_profile_self_enabled` both true,
 eligible members manage their own information at `/profile/member-details`.
-The former sections bookmark redirects here. Basic details keep the existing
-five-field form and draft protection. Birth date and address, emergency contact
-and passport details each have independent read, save and clear actions.
-Clearing a section leaves every other section and the photo intact.
+The former sections bookmark redirects here. Personal details group birth date
+with identity and show the full-width address below the phone. A single save
+validates edits, then writes only changed sections with independent versions,
+receipts and error recovery. Clear an individual value by erasing it and saving.
+Passport details and photo actions are independent. For new passport records the
+issuer defaults to TW when saving. Nationality is never inferred. Existing
+country values are preserved until explicitly changed.
 
 The additional sections require a single self subject for `member_edit`
 bound to the same session. No extra authenticator enrollment or code is
-required to manage one's own data. The main card displays all text fields.
-The second card checks photo status without fetching a preview. The app masks private
+required to manage one's own data. An integrated family card appears when enabled.
+The passport card checks photo status without fetching a preview. The app masks private
 fields on backgrounding and verifies eligibility and session on return.
 Additional drafts and camera selections stay in memory for up to 90 seconds
 while hidden. They are dropped on navigation, session change or expiry.
@@ -206,7 +209,14 @@ No travel document or supporting identity data is accepted here. Event
 passes include the selected entry ID. Roll back this consumer before a
 service version that predates entry-bound passes.
 
-At `/family`, `family_links_enabled` enables member-to-member links independently
+With self editing enabled, `/family` redirects to `/profile/member-details#family`.
+The standalone fallback remains available for other eligible configurations.
+Sharing a name and mobile is optional and per recipient, both at invitation
+and later. Choosing a consenting family member copies only those fields after
+an encrypted request. Saving rechecks the source. Enter the relationship
+manually. Saved copies do not track later changes or revocation.
+
+`family_links_enabled` enables member-to-member links independently
 of `family_review_enabled` for dependent applications. Both require member
 eligibility. Enter the verified email of a family member. The generic acknowledgement
 does not reveal whether it matched. Only the recipient sees a pending invitation

@@ -16,7 +16,7 @@ import { useAuthCapabilitiesState } from '../auth/use-auth-capabilities'
 import { authErrorMessage } from '../auth/auth-form'
 import { displayAccountName } from '../lib/account-display'
 
-export function ProfilePage({ familyEnabled = false, memberDetailsAvailable = false, sectionsAvailable = false }: { familyEnabled?: boolean; memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
+export function ProfilePage({ familyPath, familyEnabled = false, memberDetailsAvailable = false, sectionsAvailable = false }: { familyPath?: string; familyEnabled?: boolean; memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
   const auth = useAuth()
   const navigate = useNavigate()
   const { capabilities, error: capabilityError, retry: retryCapabilities } = useAuthCapabilitiesState()
@@ -122,7 +122,7 @@ export function ProfilePage({ familyEnabled = false, memberDetailsAvailable = fa
               </Button>
             </div>
           ) : null}
-          {familyEnabled && <div className="settings-row"><FamilyLinkEntry /></div>}
+          {familyEnabled && <div className="settings-row"><FamilyLinkEntry to={familyPath} /></div>}
           <NewsletterPreferenceRow key={profile.id} />
         </Card.Content>
       </Card>
