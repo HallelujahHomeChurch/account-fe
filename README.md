@@ -217,6 +217,23 @@ inbox reminders through the end of that event. Email requires an additional
 opt-in when the service advertises `emailAvailable`. Members can stop email
 separately even when new email opt-ins are unavailable.
 
+Only the loopback development server with `VITE_REGISTRATION_PILOT=1` offers
+an isolated form preview. Use synthetic fixtures. With `member_details_enabled`
+and `member_profile_self_enabled`, eligible members can verify themselves and
+preview their own form while intake remains closed. For forms using member
+details, review the event and the requested fields, including optional and
+conditional questions, then agree and enter a fresh authenticator code.
+Account returns only availability and an expiry of at most three minutes.
+The form sends no member values, photos or member answers to Operations.
+Changing events or hiding the page clears the local check. Expiry requires
+new consent. Only a self-service user waiting for an authenticator code can
+switch apps for up to 90 seconds. The waiting step is masked in memory and
+the code is erased immediately. Returning rechecks access and any bound
+session before displaying the step. No verification or review is retried
+automatically. A page exit, account switch or timeout discards the step.
+Missing required details must be added independently at
+`/profile/member-details`. This check cannot authorize submission.
+
 The private sections page at /profile/sections requires a verified eligible
 member, member_profile_edit_enabled and the encrypted transport. Use only
 synthetic pilot accounts. Read a subject and section before changing values.

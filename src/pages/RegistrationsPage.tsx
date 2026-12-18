@@ -34,7 +34,7 @@ function problem(error: unknown, writing: boolean): Problem {
   return writing ? 'uncertain' : 'failed'
 }
 
-export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: MemberTransportFetch } }) {
+export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: MemberTransportFetch; selfService?: boolean; hasAuthenticator?: boolean; checking?: boolean } }) {
   const { operationsApi } = useAuth()
   const { locale, messages } = useLocale()
   const t = registrationMessages[locale]
@@ -193,8 +193,9 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
       {data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
       {import.meta.env.DEV && import.meta.env.VITE_REGISTRATION_PILOT === '1'
         && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-        && pilot && operationsApi.registrationForms && data && !error &&
-        <RegistrationFormPilot {...pilot} client={operationsApi.registrationForms} intake={data.intakeEnabled === true} />}
+        && pilot && operationsApi.registrationForms && (data || pilot.selfService) && !error &&
+        <RegistrationFormPilot key={String(pilot.selfService)} {...pilot} client={operationsApi.registrationForms}
+          paused={pilot.checking || !data} intake={data?.intakeEnabled === true} />}
       {data?.total === 0 && <p role="status">{t.empty}</p>}
       {data?.rows.map(entry => {
         const labels = participantLabels(entry)

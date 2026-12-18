@@ -1,3 +1,5 @@
+import { registrationField, type RegistrationField } from './registration-member'
+import { isRegistrationUuid } from './registration-companions'
 import { memberDeadline } from './member-deadline'
 import { CompactEncrypt, compactDecrypt, importJWK, base64url, type JWK } from 'jose'
 
@@ -233,9 +235,44 @@ function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string) {
   return { mfaCode }
 }
 
+export type RegistrationReviewScope = {
+  subjectId: string
+  eventId: string
+  eventVersion: string
+  programRevision: string
+  surfaceRevision: string
+}
+
 export class MemberSubjectClient extends MemberTransport {
+  private self?: string
+
+  async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal) {
+    const { subjectId, eventId, eventVersion, programRevision, surfaceRevision } = scope
+    const requested = [...fields]
+    if (!this.binding || !this.self || subjectId !== this.self ||
+      ![eventId, eventVersion, programRevision, surfaceRevision].every(isRegistrationUuid) || !requested.length ||
+      !requested.every((field, index) => registrationField(field) && (!index || requested[index - 1] < field))) {
+      throw new MemberDetailsError('invalid_scope')
+    }
+    const result = await this.request('POST', {
+      purpose: 'member_edit', action: 'review_registration', ...factor('member_edit', code),
+      subjectId, eventId, eventVersion, programRevision, surfaceRevision, fields: requested,
+    }, null, signal, sectionsPath)
+    signal.throwIfAborted()
+    const data = result.payload
+    if (result.status !== 200 || result.sessionId !== this.binding || this.self !== subjectId || result.etag !== null ||
+      !exact(data, ['available', 'expiresAt']) || !Number.isSafeInteger(data.expiresAt) ||
+      Number(data.expiresAt) > result.serverTime + 180 || !Array.isArray(data.available) ||
+      !data.available.every((field, index, list) => registrationField(field) && requested.includes(field) &&
+        (!index || list[index - 1] < field))) throw new MemberDetailsError('invalid_response')
+    const remainingMs = result.remainingMs.bind(undefined, Number(data.expiresAt))
+    if (remainingMs() <= 0) throw new MemberDetailsError('expired')
+    return { available: data.available as RegistrationField[], remainingMs }
+  }
+
   async subjects(code: string, signal: AbortSignal, expectedSession?: string): Promise<ProfileSubject[]> {
     // Only the explicit, fresh-factor unlock may start a new binding.
+    this.self = undefined
     this.sessionId = expectedSession ?? null
     const { payload, etag, sessionId } = await this.request('POST', {
       purpose: 'member_edit', action: 'subjects', ...factor('member_edit', code),
@@ -246,7 +283,7 @@ export class MemberSubjectClient extends MemberTransport {
     }
     this.sessionId = sessionId
     const seen = new Set<string>()
-    return payload.subjects.map((row, index) => {
+    const rows = payload.subjects.map((row, index) => {
       if (!exact(row, ['subjectId', 'kind']) || typeof row.subjectId !== 'string' || !uuid.test(row.subjectId)
         || seen.has(row.subjectId) || (index === 0 ? row.kind !== 'self' : row.kind !== 'child' && row.kind !== 'elder')) {
         throw new MemberDetailsError('invalid_response')
@@ -254,6 +291,8 @@ export class MemberSubjectClient extends MemberTransport {
       seen.add(row.subjectId)
       return row as ProfileSubject
     })
+    this.self = rows[0].subjectId
+    return rows
   }
 }
 

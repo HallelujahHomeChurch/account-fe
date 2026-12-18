@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
 
-const { subjects, sameSession } = vi.hoisted(() => ({ subjects: vi.fn(), sameSession: vi.fn() }))
-vi.mock('../lib/member-details', () => ({ MemberSubjectClient: class { subjects = subjects; sameSession = sameSession } }))
+const { subjects, sameSession, reviewRegistration } = vi.hoisted(() => ({ subjects: vi.fn(), sameSession: vi.fn(), reviewRegistration: vi.fn() }))
+vi.mock('../lib/member-details', () => ({ MemberSubjectClient: class { subjects = subjects; sameSession = sameSession; reviewRegistration = reviewRegistration } }))
 
 const eventId = crypto.randomUUID()
 const eventVersion = crypto.randomUUID()
@@ -171,4 +171,257 @@ it('explains a server 413 and allows editing instead of suggesting retry', async
   expect(await screen.findByRole('alert')).toHaveTextContent('Shorten')
   expect(screen.getByLabelText('Yes')).toBeVisible()
   expect(client.reviewRegistrationForm).toHaveBeenCalledOnce()
+})
+
+const memberForm = { ...event, form: { ...event.form, Pages: [
+  { ...event.form.Pages[0], Questions: [
+    ...event.form.Pages[0].Questions,
+    { ID: crypto.randomUUID(), Label: 'Participant', Kind:'member', Individual:true, Field:'name', Required:true },
+    { ID: crypto.randomUUID(), Label: 'Contact', Kind:'member', Individual:true, Field:'phone' },
+    { ID: crypto.randomUUID(), Label: 'Contact again', Kind:'member', Individual:true, Field:'phone' },
+    { ID: crypto.randomUUID(), Label: 'DOB', Kind:'member', Individual:true, Field:'birthday', Required:true, When:[{Parent:question,Option:choice}] },
+    { ID: crypto.randomUUID(), Label: 'Country', Kind:'member', Individual:true, Field:'nationality', Required:true },
+  ] },
+] } }
+const agreeText = 'I agree to check these fields only for this event preview.'
+const verifyText = 'Check with a new authenticator code'
+async function findSelf(row: unknown = memberForm) {
+  client.listRegistrationForms.mockResolvedValue({rows:[row]})
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  const view = render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator />)
+  await click('Try a form')
+  fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '120001' } })
+  await click('Verify my identity')
+  await click('Find events')
+  return view
+}
+async function authorize(available=['name','nationality'], lifetime=90000) {
+  reviewRegistration.mockResolvedValue({available, remainingMs:() => lifetime})
+  fireEvent.click(screen.getByLabelText(agreeText))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  await click(verifyText)
+  await screen.findByText(/Participant · Required/)
+}
+
+it('requires agreement on all member fields and sends no member answers to Operations', async () => {
+  await findSelf()
+  await click(/Sample event/)
+  expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Birth date','Name','Nationality','Mobile number'])
+  expect(screen.getByRole('button',{ name:verifyText })).toBeDisabled()
+  expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+  expect(reviewRegistration).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByLabelText(agreeText))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  fireEvent.click(screen.getByLabelText(agreeText))
+  expect(reviewRegistration).not.toHaveBeenCalled()
+  await authorize()
+  expect(reviewRegistration).toHaveBeenCalledExactlyOnceWith({subjectId:self,eventId,eventVersion,programRevision,surfaceRevision},
+    ['birthday','name','nationality','phone'],'120002',expect.any(AbortSignal))
+  expect(screen.getByText('Name · Available')).toBeVisible()
+  expect(screen.queryByText(/DOB ·/)).toBeNull()
+  expect(screen.getAllByRole('link',{name:'Complete my member details'})[0]).toHaveAttribute('href','/profile/member-details')
+  expect(screen.queryByRole('textbox')).toBeNull()
+  await click('Review answers')
+  await screen.findByText('Preview only. No application has been sent.')
+  expect(client.reviewRegistrationForm).toHaveBeenCalledExactlyOnceWith(eventId,{
+    eventVersion,programRevision,surfaceRevision,subjects:[self],common:[],people:[[]],
+  },expect.any(AbortSignal))
+  expect(client.submitMyRegistration).not.toHaveBeenCalled()
+  await click('Edit answers')
+  fireEvent.click(screen.getByLabelText('Yes'))
+  await click('Review answers')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Birth date · Missing')
+  expect(client.reviewRegistrationForm).toHaveBeenCalledOnce()
+})
+
+it('requires a new grant after leaving the event or changing session', async () => {
+  await findSelf()
+  await click(/Sample event/)
+  await authorize()
+  await click('Back')
+  await click(/Sample event/)
+  expect(screen.getByLabelText(agreeText)).not.toBeChecked()
+  sameSession.mockResolvedValue(false)
+  fireEvent.click(screen.getByLabelText(agreeText))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120003'}})
+  await click(verifyText)
+  await screen.findByRole('alert')
+  expect(reviewRegistration).toHaveBeenCalledOnce()
+  expect(client.reviewRegistrationForm).not.toHaveBeenCalled()
+})
+
+it('drops the review at expiry without sending a second request', async () => {
+  await findSelf()
+  await click(/Sample event/)
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+  try {
+    reviewRegistration.mockResolvedValue({available:['name','nationality'], remainingMs:() => 90000})
+    fireEvent.click(screen.getByLabelText(agreeText))
+    fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+    await act(async () => { fireEvent.click(screen.getByRole('button',{name:verifyText})) })
+    await act(async () => { fireEvent.click(screen.getByRole('button',{name:'Review answers'})) })
+    expect(screen.getByText('Preview only. No application has been sent.')).toBeVisible()
+    act(() => { vi.advanceTimersByTime(90000) })
+    expect(screen.getByText(/check expired/)).toBeVisible()
+  } finally { vi.useRealTimers() }
+  expect(screen.queryByText(/Name · Available/)).toBeNull()
+  expect(screen.getByLabelText(agreeText)).not.toBeChecked()
+  expect(client.reviewRegistrationForm).toHaveBeenCalledOnce()
+})
+
+it('ignores unknown field names and requests no grants', async () => {
+  const page = memberForm.form.Pages[0]
+  await findSelf({...memberForm,form:{...memberForm.form,Pages:[{...page,Questions:[
+    {ID:crypto.randomUUID(),Kind:'member',Individual:true,Field:'passportNumber',Label:'Unknown'},
+  ]}]}})
+  expect(await screen.findByText('No forms available for this group.')).toBeVisible()
+  expect(reviewRegistration).not.toHaveBeenCalled()
+})
+
+
+it('clears profile availability when leaving the page', async () => {
+  await findSelf()
+  await click(/Sample event/)
+  await authorize()
+  act(() => window.dispatchEvent(new Event('pagehide')))
+  expect(screen.queryByText(/Name · Available/)).toBeNull()
+  await click('Try a form')
+  expect(screen.getByLabelText('Authenticator code')).toHaveValue('')
+  expect(client.reviewRegistrationForm).not.toHaveBeenCalled()
+})
+
+it('rejects a pilot family response in self mode', async () => {
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator />)
+  await click('Try a form')
+  fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '120001' } })
+  await click('Verify my identity')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Access denied')
+  expect(client.listRegistrationForms).not.toHaveBeenCalled()
+  expect(reviewRegistration).not.toHaveBeenCalled()
+})
+
+it('discards a preview with an unexpected submission capability', async () => {
+  client.reviewRegistrationForm.mockResolvedValue({...review,submissionEnabled:true})
+  await findSelf()
+  await click(/Sample event/)
+  await authorize()
+  await click('Review answers')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Registration changed')
+  expect(screen.queryByText('Submit request')).toBeNull()
+  expect(client.submitMyRegistration).not.toHaveBeenCalled()
+})
+
+function pending<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(complete => { resolve = complete })
+  return { promise, resolve }
+}
+
+function switchScreen() {
+  const hidden = vi.spyOn(document, 'hidden', 'get')
+  return {
+    change(value: boolean) {
+      hidden.mockReturnValue(value)
+      fireEvent(document, new Event('visibilitychange'))
+    },
+    restore: () => hidden.mockRestore(),
+  }
+}
+
+it('masks only a pending self code and rechecks the session before showing consent', async () => {
+  await findSelf()
+  await click(/Sample event/)
+  fireEvent.click(screen.getByLabelText(agreeText))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'123'}})
+  const visibility = switchScreen()
+  const check = pending<boolean>()
+  try {
+    visibility.change(true)
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+    expect(screen.queryByLabelText(agreeText)).toBeNull()
+    sameSession.mockReturnValueOnce(check.promise)
+    visibility.change(false)
+    expect(screen.queryByLabelText(agreeText)).toBeNull()
+    await act(async () => check.resolve(true))
+    expect(screen.getByLabelText(agreeText)).toBeChecked()
+    expect(screen.getByLabelText('Authenticator code')).toHaveValue('')
+    expect(screen.getByRole('button', {name:verifyText})).toBeDisabled()
+    expect(reviewRegistration).not.toHaveBeenCalled()
+    expect(client.reviewRegistrationForm).not.toHaveBeenCalled()
+    visibility.change(true)
+    sameSession.mockResolvedValue(false)
+    visibility.change(false)
+    await screen.findByText('Try a form')
+    expect(screen.queryByLabelText(agreeText)).toBeNull()
+  } finally { visibility.restore() }
+})
+
+it.each(['timer','wall clock','pagehide'])('discards pending consent on %s', async reason => {
+  await findSelf()
+  await click(/Sample event/)
+  fireEvent.click(screen.getByLabelText(agreeText))
+  const visibility = switchScreen()
+  vi.useFakeTimers()
+  try {
+    visibility.change(true)
+    if (reason === 'timer') act(() => { vi.advanceTimersByTime(90_000) })
+    else if (reason === 'wall clock') vi.setSystemTime(Date.now() + 90_001)
+    else fireEvent(window, new Event('pagehide'))
+    visibility.change(false)
+    expect(screen.getByText('Try a form')).toBeVisible()
+    expect(reviewRegistration).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers(); visibility.restore() }
+})
+
+it.each([false, true])('does not retain a form without a pending code, grant=%s', async granted => {
+  await findSelf()
+  await click(/Sample event/)
+  if (granted) await authorize()
+  const visibility = switchScreen()
+  try {
+    visibility.change(true)
+    expect(screen.queryByText(/Name · Available/)).toBeNull()
+    visibility.change(false)
+    expect(screen.getByText('Try a form')).toBeVisible()
+    expect(screen.queryByLabelText(agreeText)).toBeNull()
+    expect(client.reviewRegistrationForm).not.toHaveBeenCalled()
+  } finally { visibility.restore() }
+})
+
+it('aborts verification on hide and discards a late response', async () => {
+  await findSelf()
+  await click(/Sample event/)
+  fireEvent.click(screen.getByLabelText(agreeText))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  const check = pending<unknown>()
+  reviewRegistration.mockReturnValueOnce(check.promise)
+  await click(verifyText)
+  await waitFor(() => expect(reviewRegistration).toHaveBeenCalledOnce())
+  const visibility = switchScreen()
+  try {
+    visibility.change(true)
+    expect(reviewRegistration.mock.calls[0][3].aborted).toBe(true)
+    await act(async () => check.resolve({available:['name'],remainingMs:() => 90000}))
+    visibility.change(false)
+    expect(screen.getByText('Try a form')).toBeVisible()
+    expect(screen.queryByText(/Name · Available/)).toBeNull()
+  } finally { visibility.restore() }
+})
+
+
+it('drops consent on an account switch while masked', async () => {
+  const view = await findSelf()
+  await click(/Sample event/)
+  fireEvent.click(screen.getByLabelText(agreeText))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'123'}})
+  const visibility = switchScreen()
+  try {
+    visibility.change(true)
+    view.rerender(<RegistrationFormPilot owner="other" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator />)
+    visibility.change(false)
+    expect(screen.queryByLabelText(agreeText)).toBeNull()
+    expect(screen.getByLabelText('Authenticator code')).toHaveValue('')
+    expect(reviewRegistration).not.toHaveBeenCalled()
+    expect(client.listRegistrationForms).toHaveBeenCalledOnce()
+  } finally { visibility.restore() }
 })

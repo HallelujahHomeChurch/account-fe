@@ -79,6 +79,14 @@ function fixture(scenario = '', serverOffset?: number) {
         : { operationId: scenario === 'section-other' ? crypto.randomUUID() : operationId, expiresAt: request.issuedAt + 300, version: etag.slice(1, -1) } })
       }
     }
+    if (request.payload?.action === 'review_registration') {
+      Object.assign(response, { etag: '', payload: {
+        available: scenario === 'duplicate-name' ? ['name','name'] : scenario === 'unsorted' ? ['phone','name']
+          : scenario === 'unrequested' ? ['birthday'] : ['name'],
+        expiresAt: request.issuedAt + (scenario === 'late' ? 181 : scenario === 'elapsed' ? -1 : 120),
+        ...(scenario === 'raw' && { name: 'SyntheticPrivate' }),
+      } })
+    }
     if (request.payload?.action === 'subjects') {
       const self = { subjectId: subject, kind: 'self' }
       Object.assign(response, { etag: '', payload: { subjects: scenario === 'duplicate' ? [self, self] : [self] } })
@@ -98,7 +106,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || request.payload?.action === 'subjects' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -486,5 +494,35 @@ describe('isolated passport photo transport', () => {
     await client.perform('status', '100001', signal)
     await expect(client.perform('upload', '100002', signal, file)).rejects.toMatchObject({ code: 'invalid_file' })
     expect(calls).toHaveLength(1)
+  })
+})
+
+describe('self profile review for one registration preview', () => {
+  const scope = { subjectId: subject, eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID(),
+    programRevision: crypto.randomUUID(), surfaceRevision: crypto.randomUUID() }
+  const signal = new AbortController().signal
+  it('pins self and sends only the agreed scope in a separate JWE', async () => {
+    const {send, requests, calls, setSession} = fixture()
+    const client = new MemberSubjectClient(send, subject)
+    await expect(client.reviewRegistration(scope, ['name'], '123451', signal)).rejects.toThrow()
+    await client.subjects('123450', signal)
+    await expect(client.reviewRegistration({...scope, subjectId: crypto.randomUUID()}, ['name'], '123451', signal)).rejects.toThrow()
+    await expect(client.reviewRegistration(scope, ['phone','name'], '123451', signal)).rejects.toThrow()
+    await expect(client.reviewRegistration(scope, [], '123451', signal)).rejects.toThrow()
+    await expect(client.reviewRegistration(scope, ['phone'], '', signal)).rejects.toThrow()
+    const grant = await client.reviewRegistration(scope, ['name','phone'], '123451', signal)
+    expect(grant.available).toEqual(['name'])
+    expect(grant.remainingMs()).toBeGreaterThan(0)
+    expect(requests[1].payload).toEqual({...scope,purpose:'member_edit',action:'review_registration',fields:['name','phone'],mfaCode:'123451'})
+    expect(requests[1].precondition).toBeNull()
+    expect(JSON.stringify(calls)).not.toMatch(/"123451"|review_registration|"phone"/)
+    setSession('b'.repeat(64))
+    await expect(client.reviewRegistration(scope, ['name'], '123452', signal)).rejects.toMatchObject({code:'session_changed'})
+    expect(calls).toHaveLength(2)
+  })
+  it.each(['raw','duplicate-name','unsorted','unrequested','elapsed','late'])('refuses a malformed %s reply', async scenario => {
+    const client = new MemberSubjectClient(fixture(scenario).send, subject)
+    await client.subjects('123450',signal)
+    await expect(client.reviewRegistration(scope,['name','phone'],'123451',signal)).rejects.toThrow()
   })
 })

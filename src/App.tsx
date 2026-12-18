@@ -70,6 +70,9 @@ function LayoutContent() {
   const familyTitle = familyLinks ? familyMessages[locale].members : familyMessages[locale].title
   const selfEnabled = capabilities?.memberDetailsEnabled === true && capabilities.memberProfileSelfEnabled === true
   const memberAllowed=memberStatus==='allowed'
+  const selfReview = selfEnabled && (memberAllowed || memberStatus === 'checking') && auth.api.memberTransportFetch
+  const mfa = auth.profile?.mfa
+  const hasAuthenticator = mfa?.enabled === true && (!mfa.methods || mfa.methods.some(method => method.type === 'totp'))
   const [draft]=useState(()=>new MemberDraft())
   const memberText=memberDetailsMessages[locale]
   const memberRetry=<div role="alert"><p>{memberText.failed}</p><Button onPress={retry}>{memberText.retry}</Button></div>
@@ -253,7 +256,9 @@ function LayoutContent() {
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || ((familyLinks || familyReview) && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
                 : <Navigate replace to="/profile" />} />
-              <Route element={owner ? <RegistrationsPage key={owner} pilot={sections ? { owner, send: sections.bind(auth.api) } : undefined} /> : <Navigate replace to="/profile" />} path="/registrations" />
+              <Route element={owner ? <RegistrationsPage key={owner} pilot={selfReview
+                ? { owner, send: selfReview.bind(auth.api), selfService: true, hasAuthenticator, checking: !memberAllowed }
+                : sections ? { owner, send: sections.bind(auth.api) } : undefined} /> : <Navigate replace to="/profile" />} path="/registrations" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />
               <Route element={<Navigate replace to="/profile#email-notifications" />} path="/notifications" />
