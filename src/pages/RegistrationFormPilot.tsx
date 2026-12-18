@@ -1,3 +1,6 @@
+import { windowMessages } from '../i18n/registration-window'
+import type { WindowClient } from '../lib/operations-api'
+import type { RegistrationWindowMember } from '@hallelujahhomechurch/operations-client'
 import { Button, Card, Input, Label, TextField } from '@hallelujahhomechurch/ui'
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { UNSAFE_DataRouterContext } from 'react-router-dom'
@@ -20,6 +23,7 @@ import { project, validateWithProfile, type Draft } from '../lib/registration-fo
 type EventForm = Awaited<ReturnType<RegistrationFormClient['listRegistrationForms']>>['rows'][number]
 type Review = Awaited<ReturnType<RegistrationFormClient['reviewRegistrationForm']>>
 type Props = {
+  scheduled?: { row: RegistrationWindowMember; api: WindowClient; refresh: () => void }
   paused?: boolean
   selfService?: boolean
   hasAuthenticator?: boolean
@@ -45,16 +49,18 @@ function enabled(value: unknown) { return value === true }
 export function RegistrationFormPilot(props: Props) {
   const { locale, messages } = useLocale()
   const t = formMessages[locale]
+  const w = windowMessages[locale]
   const [open, setOpen] = useState(false)
   const [hidden, setHidden] = useState(document.hidden)
   const paused = props.paused || hidden
   const [notice, setNotice] = useState('')
   function close(message = '') {
+    if (props.scheduled && message) props.scheduled.refresh()
     setNotice(message)
     setOpen(false)
   }
   useLayoutEffect(() => {
-    const hide = () => close()
+    const hide = () => { setOpen(false); setNotice('') }
     const visibility = () => setHidden(document.hidden)
     window.addEventListener('pagehide', hide)
     document.addEventListener('visibilitychange', visibility)
@@ -66,19 +72,21 @@ export function RegistrationFormPilot(props: Props) {
   if (props.selfService && props.intake) return null
   if (paused && (!open || (props.selfService && !props.hasAuthenticator))) return null
   if (props.selfService && !props.hasAuthenticator) return <p>
-    {selfProfileMessages[locale].mfa} <a className="underline" href="/security#mfa">{messages.security.enableMfa}</a>
+    {props.scheduled ? w.mfa : selfProfileMessages[locale].mfa} <a className="underline" href="/security#mfa">{messages.security.enableMfa}</a>
   </p>
   if (open) return <Editor key={props.owner} {...props} paused={paused} close={close} />
   return <div className="grid gap-3">
     {notice && <p role="alert">{notice}</p>}
-    <Button onPress={() => setOpen(true)}>{t.start}</Button>
+    <Button onPress={() => setOpen(true)}>{props.scheduled ? w.start : t.start}</Button>
   </div>
 }
 
-function Editor({ owner, send, client, intake, testSubmit, selfService, paused, close }: Props & { close: (message?: string) => void }) {
+function Editor({ scheduled, owner, send, client, intake, testSubmit, selfService, paused, close }: Props & { close: (message?: string) => void }) {
   const { locale } = useLocale()
   const t = formMessages[locale]
   const r = registrationMessages[locale]
+  const w = windowMessages[locale]
+  const [operationId] = useState(() => crypto.randomUUID())
   const m = registrationMemberMessages[locale]
   const [consent, agree] = useState(false)
   const [grant, setGrant] = useState<Awaited<ReturnType<MemberSubjectClient['reviewRegistration']>>>()
@@ -236,6 +244,14 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
         if (!current) return close(r.denied)
         if (!participants.length) return
         if (action === 'find') {
+          if (scheduled) {
+            const row = scheduled.row
+            if (!row.form || row.mode === 'none' || !requestedFields(row.form)?.length) return close(r.stale)
+            const currentForm: EventForm = { ...row, form: row.form, submissionEnabled: false, visibleUntil: row.mode === 'trial' ? row.opensAt : row.closesAt }
+            setEvents([currentForm])
+            setEvent(currentForm)
+            return
+          }
           const response = await client.listRegistrationForms({ subjects: participants }, signal)
           signal.throwIfAborted()
           setEvents(response.rows.filter(row => {
@@ -265,6 +281,25 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
         }
         const { common, people: answers } = projected
         const application = { programRevision, surfaceRevision, common, people: answers }
+        if (scheduled) {
+          const mode = scheduled.row.mode
+          if (mode === 'none' || !grant || !selfOnly || !needsProfile) return close(r.denied)
+          const body = { eventId, eventVersion, subjects, operationId, mode, application } as const
+          if (overLimit(body) > 0) return shorten()
+          if (action === 'review') {
+            const result = await scheduled.api.review(body, signal)
+            signal.throwIfAborted()
+            if (result.mode !== mode || result.operationId !== operationId || result.state !== 'pending') return close(r.stale)
+            if (grant.remainingMs() <= 0) return resetConsent(true)
+            setReview({ state: result.state, late: false, full: false, submissionEnabled: false })
+          } else if (action === 'submit' && review) {
+            writing = true
+            const result = await scheduled.api.submit(body, signal)
+            signal.throwIfAborted()
+            close(result.mode === mode && result.state === 'pending' ? r.pending : r.uncertain)
+          }
+          return
+        }
         if (action === 'review') {
           const body = { eventVersion, subjects, ...application }
           const excess = overLimit(body)
@@ -300,6 +335,14 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
     }
   }
 
+  const scheduledId = scheduled?.row.eventId
+  const beginScheduled = useEffectEvent(() => { void run('find') })
+  useEffect(() => {
+    if (!scheduledId || people.length) return
+    const start = window.setTimeout(beginScheduled, 0)
+    return () => window.clearTimeout(start)
+  }, [scheduledId, people.length])
+
   function advance() {
     if (!projected) return
     if (needsProfile && (!grant || grant.remainingMs() <= 0)) return resetConsent(true)
@@ -314,8 +357,8 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
   return <Card className="panel-card settings-card wrap-anywhere">
     <Card.Content className="grid min-w-0 gap-4">
       {router && <DirtyNavigationGuard dirty={dirty} message={leave} />}
-      <h2 className="text-xl font-semibold">{t.start}</h2>
-      <p>{selfService ? m.hint : t.hint}</p>
+      <h2 className="text-xl font-semibold">{scheduled ? scheduled.row.title : t.start}</h2>
+      <p>{scheduled ? w.hint : selfService ? m.hint : t.hint}</p>
       {!people.length && !selfService ? <>
         <TextField value={code} onChange={setCode} isDisabled={busy}>
           <Label>{s.code}</Label>
@@ -330,7 +373,7 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
             {label(person)}
           </label>)}
         </fieldset>}
-        <Button isDisabled={busy || (!selfService && !subjects.length)} onPress={() => void run('find')}>{t.find}</Button>
+        {(!scheduled || problem) && <Button isDisabled={busy || (!selfService && !subjects.length)} onPress={() => void run('find')}>{scheduled ? w.retry : t.find}</Button>}
       </> : !event ? <>
         <p>{selected.map(label).join(' / ')}</p>
         {!events.length && <p role="status">{t.empty}</p>}
@@ -346,7 +389,7 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
         {expired && <p role="alert">{m.expired}</p>}
         <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" checked={consent} disabled={busy} onChange={e => { agree(e.target.checked); setCode('') }} />
-          {m.agree}
+          {scheduled ? w.agree : m.agree}
         </label>
         {consent && <TextField value={code} onChange={setCode} isDisabled={busy}>
           <Label>{s.code}</Label>
@@ -354,7 +397,7 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
         </TextField>}
         <Button isDisabled={busy || !consent || !/^\d{6}$/.test(code)} onPress={() => void run('consent')}>{m.verify}</Button>
         <Button variant="secondary" isDisabled={busy} onPress={() => {
-          if (!dirty || window.confirm(leave)) { resetConsent(); setEvent(undefined); setDraft({}); setProblem('') }
+          if (!dirty || window.confirm(leave)) { if (scheduled) return close(); resetConsent(); setEvent(undefined); setDraft({}); setProblem('') }
         }}>{r.back}</Button>
       </> : projected && <>
         <p>{selected.map(label).join(' / ')}</p>
@@ -374,11 +417,11 @@ function Editor({ owner, send, client, intake, testSubmit, selfService, paused, 
         </section>)}
         {review ? <>
           <Button isDisabled={busy} onPress={() => { setReview(undefined); setPage(0) }}>{t.edit}</Button>
-          {submit && <Button isDisabled={busy} onPress={() => void run('submit')}>{r.send}</Button>}
+          {(scheduled || submit) && <Button isDisabled={busy} onPress={() => void run('submit')}>{scheduled ? w.send : r.send}</Button>}
         </> : <div className="flex flex-wrap gap-3">
           <Button variant="secondary" isDisabled={busy} onPress={() => {
             if (page > 0) setPage(page - 1)
-            else if (!dirty || window.confirm(leave)) { resetConsent(); setEvent(undefined); setDraft({}) }
+            else if (!dirty || window.confirm(leave)) { if (scheduled) return close(); resetConsent(); setEvent(undefined); setDraft({}) }
             setInvalid('')
             setProblem('')
           }}>{page ? r.prev : r.back}</Button>

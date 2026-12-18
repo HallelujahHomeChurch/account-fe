@@ -268,3 +268,13 @@ return image bytes. Closing it, hiding the page, leaving, expiry, or reaching 30
 revokes the local preview. Switching screens clears selected files and codes.
 Check status again after an interruption or version conflict. This pilot provides
 no event disclosure and does not activate registration.
+
+### Scheduled registration
+
+At `/registrations`, eligible members see the event schedule in Taiwan time.
+Use saved details, confirm the field scope, verify with the authenticator,
+answer the event questions and submit after review. The account service keeps
+the original member values. Before opening, only designated testers see a
+trial form. Trial receipts are separate and must be followed by a fresh live
+application. Event delegates review either list here and can clear trials
+after confirmation. The existing development pilot remains loopback-only.

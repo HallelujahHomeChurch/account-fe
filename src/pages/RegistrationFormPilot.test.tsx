@@ -18,10 +18,10 @@ const endsAt = '2099-01-01T00:00:00Z'
 const event = { eventId, eventVersion, programRevision, surfaceRevision, endsAt, visibleUntil: endsAt, submissionEnabled: false,
   form: { ID: crypto.randomUUID(), Pages: [
     { ID: crypto.randomUUID(), Title: 'Sample event', Questions: [
-      { ID: question, Label: 'Meals', Kind: 'single', Options: [{ ID: choice, Label: 'Yes' }] },
+      { ID: question, Label: 'Meals', Kind: 'single' as const, Options: [{ ID: choice, Label: 'Yes' }] },
     ] },
     { ID: crypto.randomUUID(), Title: 'Details', Questions: [
-      { ID: note, Label: 'Note', Kind: 'short', Required: true, Individual: true, When: [{ Parent: question, Option: choice }] },
+      { ID: note, Label: 'Note', Kind: 'short' as const, Required: true, Individual: true, When: [{ Parent: question, Option: choice }] },
     ] },
   ] } }
 const client = { listRegistrationForms: vi.fn(), reviewRegistrationForm: vi.fn(), submitMyRegistration: vi.fn() }
@@ -176,11 +176,11 @@ it('explains a server 413 and allows editing instead of suggesting retry', async
 const memberForm = { ...event, form: { ...event.form, Pages: [
   { ...event.form.Pages[0], Questions: [
     ...event.form.Pages[0].Questions,
-    { ID: crypto.randomUUID(), Label: 'Participant', Kind:'member', Individual:true, Field:'name', Required:true },
-    { ID: crypto.randomUUID(), Label: 'Contact', Kind:'member', Individual:true, Field:'phone' },
-    { ID: crypto.randomUUID(), Label: 'Contact again', Kind:'member', Individual:true, Field:'phone' },
-    { ID: crypto.randomUUID(), Label: 'DOB', Kind:'member', Individual:true, Field:'birthday', Required:true, When:[{Parent:question,Option:choice}] },
-    { ID: crypto.randomUUID(), Label: 'Country', Kind:'member', Individual:true, Field:'nationality', Required:true },
+    { ID: crypto.randomUUID(), Label: 'Participant', Kind:'member' as const, Individual:true, Field:'name', Required:true },
+    { ID: crypto.randomUUID(), Label: 'Contact', Kind:'member' as const, Individual:true, Field:'phone' },
+    { ID: crypto.randomUUID(), Label: 'Contact again', Kind:'member' as const, Individual:true, Field:'phone' },
+    { ID: crypto.randomUUID(), Label: 'DOB', Kind:'member' as const, Individual:true, Field:'birthday', Required:true, When:[{Parent:question,Option:choice}] },
+    { ID: crypto.randomUUID(), Label: 'Country', Kind:'member' as const, Individual:true, Field:'nationality', Required:true },
   ] },
 ] } }
 const agreeText = 'I agree to check these fields only for this event preview.'
@@ -271,7 +271,7 @@ it('drops the review at expiry without sending a second request', async () => {
 it('ignores unknown field names and requests no grants', async () => {
   const page = memberForm.form.Pages[0]
   await findSelf({...memberForm,form:{...memberForm.form,Pages:[{...page,Questions:[
-    {ID:crypto.randomUUID(),Kind:'member',Individual:true,Field:'passportNumber',Label:'Unknown'},
+    {ID:crypto.randomUUID(),Kind:'member' as const,Individual:true,Field:'passportNumber',Label:'Unknown'},
   ]}]}})
   expect(await screen.findByText('No forms available for this group.')).toBeVisible()
   expect(reviewRegistration).not.toHaveBeenCalled()
@@ -422,4 +422,28 @@ it('drops consent on an account switch while masked', async () => {
     expect(reviewRegistration).not.toHaveBeenCalled()
     expect(client.listRegistrationForms).toHaveBeenCalledOnce()
   } finally { visibility.restore() }
+})
+
+it.each(['trial', 'live'] as const)('keeps the reviewed %s mode and sends no member values', async mode => {
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['name','nationality'], values:{name:'Sample name',nationality:'Sample nationality'}, remainingMs:() => 90000})
+  const row = { ...memberForm, title: 'Annual', opensAt: endsAt, closesAt: endsAt, phase: 'scheduled' as const, layout: [], mode }
+  const api = {
+    query: vi.fn(), desk: vi.fn(), decide: vi.fn(), reset: vi.fn(),
+    review: vi.fn().mockImplementation(async body => ({ operationId: body.operationId, mode, state: 'pending' })),
+    submit: vi.fn().mockResolvedValue({ mode, state: 'pending' }),
+  }
+  const refresh = vi.fn()
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row, api, refresh}} />)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  await click(verifyText)
+  await click('Review answers')
+  expect(api.submit).not.toHaveBeenCalled()
+  await click('Confirm and submit')
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  expect(api.submit.mock.calls[0][0]).toEqual(api.review.mock.calls[0][0])
+  expect(api.submit.mock.calls[0][0]).toEqual({eventId,eventVersion,mode,operationId:expect.any(String),subjects:[self],application:{programRevision,surfaceRevision,common:[],people:[[]]}})
+  expect(client.submitMyRegistration).not.toHaveBeenCalled()
 })

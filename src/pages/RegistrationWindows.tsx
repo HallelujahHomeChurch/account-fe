@@ -1,0 +1,128 @@
+import { Button, Card } from '@hallelujahhomechurch/ui'
+import { useEffect, useState } from 'react'
+import type { RegistrationWindowDesk, RegistrationWindowDeskRow, RegistrationWindowMemberList, RegistrationWindowMode, RegistrationWindowSummary } from '@hallelujahhomechurch/operations-client'
+import { windowMessages } from '../i18n/registration-window'
+import { registrationMessages } from '../i18n/registrations'
+import { useLocale } from '../i18n/locale-context'
+import type { RegistrationFormClient, WindowClient } from '../lib/operations-api'
+import type { MemberTransportFetch } from '../lib/member-details'
+import { RegistrationFormPilot } from './RegistrationFormPilot'
+
+type Props = {
+  api: WindowClient
+  client: RegistrationFormClient
+  owner: string
+  send: MemberTransportFetch
+  checking?: boolean
+  hasAuthenticator?: boolean
+  reload: () => void
+}
+
+export function RegistrationWindows({ api, client, reload, ...member }: Props) {
+  const { locale } = useLocale()
+  const w = windowMessages[locale]
+  const t = registrationMessages[locale]
+  const [data, setData] = useState<RegistrationWindowMemberList>()
+  const [failed, setFailed] = useState(false)
+  const [generation, bump] = useState(0)
+  const refresh = () => bump(n => n + 1)
+  const format = (value: string) => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei', hour12: false })
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number | undefined
+    api.query({}, controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      const deadlines = result.rows.flatMap(row => row.phase === 'scheduled' ? [row.opensAt] : row.phase === 'open' ? [row.closesAt] : [])
+      const wait = Math.min(...deadlines.map(value => Date.parse(value) - Date.now()))
+      if (Number.isFinite(wait)) timer = window.setTimeout(refresh, Math.min(2147483647, Math.max(wait + 250, 5000)))
+      setData(result)
+      setFailed(false)
+    }).catch(() => {
+      if (!controller.signal.aborted) { setFailed(true); setData(undefined) }
+    })
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [api, generation])
+  if (failed) return <div role="alert">{t.failed} <Button onPress={refresh}>{w.retry}</Button></div>
+  if (!data) return null
+  return <div className="grid min-w-0 gap-4">
+    {data.managed.map(row => <Desk key={row.eventId + row.eventVersion} api={api} event={row} refresh={refresh} />)}
+    {data.rows.map(row => <Card key={row.eventId + row.eventVersion + row.mode} className="panel-card settings-card wrap-anywhere">
+      <Card.Header><Card.Title>{row.title}</Card.Title></Card.Header>
+      <Card.Content className="grid min-w-0 gap-3">
+        <strong>{row.mode === 'trial' ? w.trial : w[row.phase]}</strong>
+        <p>{w.time}<br />{format(row.opensAt)} – {format(row.closesAt)}</p>
+        {row.mode === 'trial' && <p role="status">{w.trialHint}</p>}
+        {row.layout.filter(block => block.Kind !== 'heading').map((block, i) => <p key={i}>{block.Text}</p>)}
+        {row.mode !== 'trial' && <p>{w.family}</p>}
+        {row.receipt ? <div role="status">
+          <strong>{w[row.receipt.mode]} · {{ ...t, ...w }[row.receipt.state]}</strong>
+          <p>{format(row.receipt.submittedAt)} · {t.entry} {row.receipt.entryId.slice(0, 8).toUpperCase()}</p>
+          <Button variant="secondary" onPress={refresh}>{w.retry}</Button>
+        </div> : row.form && row.mode !== 'none' && <RegistrationFormPilot {...member} selfService client={client} intake={false}
+          paused={member.checking} scheduled={{ row, api, refresh: () => { refresh(); reload() } }} />}
+      </Card.Content>
+    </Card>)}
+    {!data.rows.length && <p>{t.closed}</p>}
+  </div>
+}
+
+function Desk({ api, event, refresh }: { api: WindowClient; event: RegistrationWindowSummary; refresh: () => void }) {
+  const { locale } = useLocale()
+  const t = registrationMessages[locale]
+  const w = windowMessages[locale]
+  const [mode, select] = useState<RegistrationWindowMode>()
+  const [page, setPage] = useState(1)
+  const [list, setList] = useState<RegistrationWindowDesk>()
+  const [failed, setFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [revision, bump] = useState(0)
+  const { eventId, eventVersion } = event
+  const size = 20
+  useEffect(() => {
+    if (!mode) return
+    const controller = new AbortController()
+    api.desk({ eventId, mode, page, size }, controller.signal).then(result => {
+      if (!controller.signal.aborted) { setList(result); setFailed(false) }
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [api, eventId, mode, page, revision])
+  function load(next: RegistrationWindowMode | undefined, number = 1) {
+    setList(undefined); setFailed(false); select(next); setPage(number); bump(n => n + 1)
+  }
+  async function change(row?: RegistrationWindowDeskRow, decision: 'approve' | 'reject' = 'approve') {
+    if (!mode || busy || !window.confirm(row ? w[decision] + ' · ' + row.name + ' · ' + w[mode] : w.warning)) return
+    setBusy(true)
+    try {
+      if (row) await api.decide({ eventId, mode, entryId: row.entryId, entryVersion: row.entryVersion, decision })
+      else if (mode === 'trial') await api.reset({ eventId, eventVersion })
+      load(mode, row ? page : 1)
+      refresh()
+    } catch { setFailed(true); setList(undefined) }
+    finally { setBusy(false) }
+  }
+  return <Card className="panel-card settings-card wrap-anywhere">
+    <Card.Header><Card.Title>{w.desk} · {event.title}</Card.Title></Card.Header>
+    <Card.Content className="grid gap-3">
+      <div className="flex flex-wrap gap-2">
+        {(['trial', 'live'] as const).map(key => <Button key={key} variant={mode === key ? 'primary' : 'secondary'} isDisabled={busy}
+          onPress={() => load(key)}>{w[key]} ({key === 'trial' ? event.trialCount : event.liveCount})</Button>)}
+      </div>
+      {failed && <p role="alert">{t.failed} <Button onPress={() => load(mode, page)}>{w.retry}</Button></p>}
+      {mode && list && <>
+        <strong>{w[mode]} · {list.total}</strong>
+        {list.rows.map(row => <section key={row.entryId} className="grid gap-2 border-t pt-3">
+          <strong>{row.name || row.userId.slice(0, 8)} · {{ ...t, ...w }[row.state]}</strong>
+          {row.answers.map((a, i) => <p key={i}>{a.label} · {a.value}</p>)}
+          {row.state === 'pending' && <div className="flex gap-2">
+            <Button isDisabled={busy} onPress={() => void change(row)}>{w.approve}</Button>
+            <Button variant="secondary" isDisabled={busy} onPress={() => void change(row, 'reject')}>{w.reject}</Button>
+          </div>}
+        </section>)}
+        {page > 1 && <Button isDisabled={busy} onPress={() => load(mode, page - 1)}>{t.prev}</Button>}
+        {page * size < list.total && <Button isDisabled={busy} onPress={() => load(mode, page + 1)}>{t.next}</Button>}
+        {mode === 'trial' && list.total > 0 && <Button variant="secondary" isDisabled={busy} onPress={() => void change()}>{w.reset}</Button>}
+        <Button variant="secondary" isDisabled={busy} onPress={() => load(undefined)}>{t.back}</Button>
+      </>}
+    </Card.Content>
+  </Card>
+}
