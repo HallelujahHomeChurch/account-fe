@@ -760,12 +760,52 @@ it('offers retry if initial capability lookup never returns',async()=>{
  }finally{vi.useRealTimers()}
 })
 
+describe('Family review pilot', () => {
+  function familyPage(enabled: boolean) {
+    const family = {
+      listMyFamilyRequests: vi.fn().mockResolvedValueOnce({items: []}).mockResolvedValue({items: [{requestId: 'aace8eca-2608-4d99-88b5-20d450a27a03', kind: 'child', state: 'pending'}]}),
+      submitFamilyRequest: vi.fn().mockResolvedValue({state: 'pending'}),
+      listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
+    }
+    const account: AuthApi = {...signedInApi, family, getAuthCapabilities: async () => ({providers: [], registrationEnabled: false, familyReviewEnabled: enabled})}
+    const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible: true, responsibilities: []}), listMyResources: vi.fn().mockResolvedValue([])}
+    render(<MemoryRouter initialEntries={['/family']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe/><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+    return family
+  }
+  it('does not load the pilot without the server capability', async () => {
+    const family = familyPage(false)
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/profile'))
+    expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
+  })
+  it('checks the original UUID after a lost family reply, without making a second application', async () => {
+    const family = familyPage(true)
+    family.submitFamilyRequest.mockRejectedValueOnce(new Error('response lost'))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', {name: 'Elder'}))
+    await user.click(screen.getByRole('button', {name: 'Confirm request'}))
+    await user.click(await screen.findByRole('button', {name: 'Retry original request'}))
+    expect(family.submitFamilyRequest.mock.calls[1][0]).toEqual(family.submitFamilyRequest.mock.calls[0][0])
+    expect(await screen.findByText('Pending verification')).toBeVisible()
+  })
+  it('requires review before submitting a request and refreshes the pending list', async () => {
+    const family = familyPage(true)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', {name: 'Child'}))
+    expect(family.submitFamilyRequest).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', {name: 'Confirm request'}))
+    expect(await screen.findByText('Pending verification')).toBeVisible()
+    expect(family.submitFamilyRequest).toHaveBeenCalledExactlyOnceWith({action: 'apply', requestId: expect.stringMatching(/^[a-f0-9-]{36}$/), kind: 'child'})
+    expect(family.listFamilyRequests).not.toHaveBeenCalled()
+  })
+})
+
 describe('My event registrations', () => {
   const row = {
     eventId: 'abcde123-0000-4000-8000-000000000001', entryId: '123abcde-0000-4000-8000-000000000002',
     entryVersion: 'abcde123-0000-4000-8000-000000000007', eventVersion: 'abcde123-0000-4000-8000-000000000008', state: 'confirmed', endsAt: '2032-01-01T00:00:00Z',
     subjects: ['00112233-0000-4000-8000-000000000003', '44556677-0000-4000-8000-000000000004'],
     labels: ['報名 BEEF0001', '報名 ACED0002'],
+    groups: [{subjectId: '00112233-0000-4000-8000-000000000003', category: '回程', name: '接駁 A', details: '南門'}],
   }
   const passCode = 'abcde123-0000-4000-8000-000000000009'
   const zero = '00000000-0000-0000-0000-000000000000'
@@ -789,6 +829,7 @@ describe('My event registrations', () => {
     const ops = open()
     const user = userEvent.setup()
     expect(await screen.findByText('New registrations are closed.')).toBeVisible()
+    expect(screen.getByText('報名 BEEF0001 · 回程 · 接駁 A')).toBeVisible()
     for (const id of [row.entryId, row.eventId, ...row.subjects]) expect(document.body.innerHTML).not.toContain(id)
     expect(ops.issueMyRegistrationPass).not.toHaveBeenCalled()
     await user.click(screen.getByText('Check-in code · 報名 ACED0002'))
@@ -796,7 +837,7 @@ describe('My event registrations', () => {
     const qr = screen.getByRole('img', { name: 'Check-in code · 報名 ACED0002' })
     expect(qr.tagName).toBe('svg')
     expect(qr.querySelector('image, use, [href]')).toBeNull()
-    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(row.eventId, {eventVersion: row.eventVersion, subjectId: row.subjects[1]}, expect.any(AbortSignal))
+    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(row.eventId, {eventVersion: row.eventVersion, entryId: row.entryId, subjectId: row.subjects[1]}, expect.any(AbortSignal))
     await user.click(screen.getByText('Request cancellation'))
     expect(screen.queryByText(passCode)).toBeNull()
     expect(qr).not.toBeInTheDocument()
@@ -882,7 +923,7 @@ describe('My event registrations', () => {
     expect(await screen.findByText('Event code · ABCDE123')).toBeVisible()
     expect(screen.getByText('Event code · DF123ABC')).toBeVisible()
     await user.click(screen.getByText('Check-in code · 報名 0000BEEF'))
-    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(second.eventId, {eventVersion: second.eventVersion, subjectId: second.subjects[1]}, expect.any(AbortSignal))
+    expect(ops.issueMyRegistrationPass).toHaveBeenCalledWith(second.eventId, {eventVersion: second.eventVersion, entryId: second.entryId, subjectId: second.subjects[1]}, expect.any(AbortSignal))
     await user.click(screen.getAllByText('Request cancellation')[1])
     const confirmation = screen.getByRole('alert')
     for (const value of ['Event code · DF123ABC', 'Application code · B1234CCD', 'Participants · 2', ...second.labels]) {

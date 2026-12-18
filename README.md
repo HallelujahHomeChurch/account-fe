@@ -167,3 +167,14 @@ original receipt before reloading. An expired or conflicting receipt requires
 a fresh read and a new user decision. Do not persist the client, plaintext,
 response keys or pending operation across sessions. A saved section does
 not confirm registration. No live route or collection is enabled here.
+
+### Family and event pilot
+
+Family requests use a separate account route only for an authenticated
+eligible member when Account advertises the pilot. Review and identity
+verification happen in the staff console. A lost application result can be
+retried with its original ID for 30 minutes in the same page. On account
+change or reload, check the current list before making another request.
+No travel document or supporting identity data is accepted here. Event
+passes include the selected entry ID. Roll back this consumer before a
+service version that predates entry-bound passes.

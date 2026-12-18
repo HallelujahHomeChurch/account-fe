@@ -2,6 +2,7 @@ import { memberCsrfFailure, type PrivateTransportPath } from './member-details'
 import {
   AccountSessionError,
   createAccountDataRequestsClient,
+  createAccountFamilyClient,
   createAccountLegalClient,
   isLegalSnapshot,
   type LegalLocale,
@@ -74,6 +75,7 @@ export type AuthCapabilities = {
   providers: string[]
   registrationEnabled: boolean
   nicknameWriteEnabled?: boolean
+  familyReviewEnabled?: boolean
   memberDetailsEnabled?: boolean
   emailCorrectionEnabled?: boolean
   policy?: PolicyCapabilities
@@ -217,6 +219,9 @@ export class AccountApi {
   private readonly setAccessToken?: (token: string | null) => void
   private readonly refreshAfterUnauthorized?: (rejectedToken: string) => Promise<string | null>
   private csrfToken: string | null = null
+  readonly family = createAccountFamilyClient((path, options) => this.request<unknown>(path, {
+    ...options, retry: false, csrfRetry: false, recoverWithoutReplay: true,
+  }))
   readonly dataRequests = createAccountDataRequestsClient((path, options) => this.request<unknown>(path, {
     ...options,
     // Writes reconcile their nonce/version in the controller; never replay a lost response.
@@ -531,7 +536,7 @@ export class AccountApi {
   }
 
   async getAuthCapabilities(): Promise<AuthCapabilities> {
-    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
+    const response = await this.request<{ providers?: string[]; registration_enabled?: boolean; nickname_write_enabled?: boolean; member_details_enabled?: boolean; family_review_enabled?: boolean; policy?: PolicyCapabilities; dataRequests?: { emailCorrection?: { enabled?: boolean } } }>(
       '/oauth-providers',
       { auth: false },
     )
@@ -539,6 +544,7 @@ export class AccountApi {
       providers: response.providers ?? [],
       registrationEnabled: response.registration_enabled === true,
       nicknameWriteEnabled: response.nickname_write_enabled === true,
+      familyReviewEnabled: response.family_review_enabled === true,
       memberDetailsEnabled: response.member_details_enabled === true,
       emailCorrectionEnabled: response.dataRequests?.emailCorrection?.enabled === true,
       policy: response.policy,

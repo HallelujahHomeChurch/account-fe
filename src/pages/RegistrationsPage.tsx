@@ -78,8 +78,7 @@ export function RegistrationsPage() {
         setPass(undefined)
         if ('subject' in action) {
           const { subject } = action
-          // Before re-registration is enabled, pass issuance must also bind the selected entryId.
-          const { code } = await operationsApi.issueMyRegistrationPass(eventId, { eventVersion, subjectId: subject }, signal)
+          const { code } = await operationsApi.issueMyRegistrationPass(eventId, { eventVersion, entryId, subjectId: subject }, signal)
           if (!isRegistrationUuid(code)) throw new Error()
           if (!signal.aborted) setPass({ subject, entry, code })
           return
@@ -156,6 +155,14 @@ export function RegistrationsPage() {
               <p>{t.entry} · {entryCode}</p>
               <p>{t.ends} · <time dateTime={entry.endsAt}>{new Date(entry.endsAt).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}</time></p>
               <p role="status">{t[entry.state]}</p>
+              {labels && entry.state !== 'pending' && Array.isArray(entry.groups) && entry.groups.map(group => {
+                const label = labels[entry.subjects.indexOf(group.subjectId)]
+                if (!label) return null
+                return <div key={JSON.stringify([label, group.category, group.name, group.details])}>
+                  <strong>{label} · {group.category} · {group.name}</strong>
+                  {group.details && <p>{group.details}</p>}
+                </div>
+              })}
               {!labels ? <p role="alert">{t.noLabels}</p> : confirm === entry ? (
                 <div className="grid gap-3">
                   <div role="alert">
