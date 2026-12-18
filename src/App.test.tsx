@@ -840,6 +840,25 @@ describe('Family review pilot', () => {
 })
 
 describe('My event registrations', () => {
+  it.each([[false, true], [true, false], [true, true]])('requires explicit pilot=%s and member access=%s before unlocking forms', async (flag, eligible) => {
+    vi.stubEnv('VITE_REGISTRATION_PILOT', flag ? '1' : '0')
+    try {
+      const account: AuthApi = { ...signedInApi, memberTransportFetch: vi.fn(), getAuthCapabilities: async () => ({
+        providers: [], registrationEnabled: false, memberProfileEditEnabled: true, memberDetailsEnabled: false,
+      }) }
+      const operations = {
+        listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ memberDetailsEligible: eligible, responsibilities: [] }),
+        queryMyRegistrations: vi.fn().mockResolvedValue({ total: 0, intakeEnabled: false, rows: [] }),
+        registrationForms: { listRegistrationForms: vi.fn() },
+      }
+      render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+      expect(await screen.findByText('New registrations are closed.')).toBeVisible()
+      if (flag && eligible) expect(await screen.findByRole('button', { name: 'Try a form' })).toBeVisible()
+      else expect(screen.queryByText('Try a form')).toBeNull()
+      expect(operations.registrationForms.listRegistrationForms).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+
   const row = {
     eventId: 'abcde123-0000-4000-8000-000000000001', entryId: '123abcde-0000-4000-8000-000000000002',
     entryVersion: 'abcde123-0000-4000-8000-000000000007', eventVersion: 'abcde123-0000-4000-8000-000000000008', state: 'confirmed', endsAt: '2032-01-01T00:00:00Z',

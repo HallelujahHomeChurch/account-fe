@@ -240,7 +240,7 @@ function LayoutContent() {
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || (capabilities.familyReviewEnabled && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
                 : <Navigate replace to="/profile" />} />
-              <Route element={owner ? <RegistrationsPage key={owner} /> : <Navigate replace to="/profile" />} path="/registrations" />
+              <Route element={owner ? <RegistrationsPage key={owner} pilot={sections ? { owner, send: sections.bind(auth.api) } : undefined} /> : <Navigate replace to="/profile" />} path="/registrations" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />
               <Route element={<Navigate replace to="/profile#email-notifications" />} path="/notifications" />

@@ -1,3 +1,5 @@
+import { RegistrationFormPilot } from './RegistrationFormPilot'
+import type { MemberTransportFetch } from '../lib/member-details'
 import { Button, Card, Skeleton } from '@hallelujahhomechurch/ui'
 import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -33,7 +35,7 @@ function problem(error: unknown, writing: boolean): Problem {
   return writing ? 'uncertain' : 'failed'
 }
 
-export function RegistrationsPage() {
+export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: MemberTransportFetch } }) {
   const { operationsApi } = useAuth()
   const { locale, messages } = useLocale()
   const t = registrationMessages[locale]
@@ -163,6 +165,10 @@ export function RegistrationsPage() {
       {error && <p className="form-error" role="alert">{t[error]}</p>}
       {!data && !error && <Skeleton className="account-page-skeleton" label={messages.profile.loading} />}
       {data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
+      {import.meta.env.DEV && import.meta.env.VITE_REGISTRATION_PILOT === '1'
+        && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+        && pilot && operationsApi.registrationForms && data && !error &&
+        <RegistrationFormPilot {...pilot} client={operationsApi.registrationForms} intake={data.intakeEnabled === true} />}
       {data?.total === 0 && <p role="status">{t.empty}</p>}
       {data?.rows.map(entry => {
         const labels = participantLabels(entry)
