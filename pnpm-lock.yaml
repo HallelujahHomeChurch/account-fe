@@ -19,11 +19,11 @@ importers:
   .:
     dependencies:
       '@hallelujahhomechurch/account-client':
-        specifier: 1.0.72
-        version: 1.0.72
+        specifier: 1.1.66
+        version: 1.1.66
       '@hallelujahhomechurch/operations-client':
-        specifier: 1.1.50
-        version: 1.1.50
+        specifier: 1.1.66
+        version: 1.1.66
       '@hallelujahhomechurch/preferences':
         specifier: 1.0.47
         version: 1.0.47
@@ -194,14 +194,11 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@hallelujahhomechurch/account-client@1.0.72':
-    resolution: {integrity: sha512-Jys2sNATRumanrIOuYK8ILL3pEX1qn+qocTMnXv3/ArA3sHNueppDPT+BGNkAkQZk7NBRA6pOJ9tzTVXwrspMg==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.0.72/70d8338d0a35704360a1b85bdd7a80432b5540cd}
+  '@hallelujahhomechurch/account-client@1.1.66':
+    resolution: {integrity: sha512-6m+02LHClxX2rLC/tOCXOWtsSYlcmoTYrMIofUxllma1AvNUQXBwNGm3NKiv5Knx2nrzDvXuRuycCqFVCQe/bw==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.1.66/106d48b3845ed950dce22e1f6bf841ecac9e159c}
 
-  '@hallelujahhomechurch/account-client@1.1.50':
-    resolution: {integrity: sha512-dpSTlVCnkJCOLgo7omKsbg1BzPfAlBI30nbPLxeu1/H4n095Ue2WtzPHRHvQVpXRDwmPhB/X7HRXjh0qZTZyKQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.1.50/c8f0fc864b9f51c19ff31fd79d101022d0e22920}
-
-  '@hallelujahhomechurch/operations-client@1.1.50':
-    resolution: {integrity: sha512-78a405kJgrWgLUelWR3vaqF4uMPOKCe/iCiRr0Adz305Uao9cmbXrp2mwIyZMl0pXejdQhRxdittV74EEsxsbw==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.1.50/95dc29e7e63b080b234d9750812db9a2a2eedecd}
+  '@hallelujahhomechurch/operations-client@1.1.66':
+    resolution: {integrity: sha512-J4ogiGli2vHpUQB48qcZBFqC5hlDmMvX9tM51KsSfUnb0pXQKfnZwCO9rW15Jga3wqvOukYqK86RWjs2aqrdig==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.1.66/b1e74dc85f96d7854fb80154a1f13b5bef580415}
 
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
@@ -1491,13 +1488,11 @@ snapshots:
 
   '@exodus/bytes@1.15.1': {}
 
-  '@hallelujahhomechurch/account-client@1.0.72': {}
+  '@hallelujahhomechurch/account-client@1.1.66': {}
 
-  '@hallelujahhomechurch/account-client@1.1.50': {}
-
-  '@hallelujahhomechurch/operations-client@1.1.50':
+  '@hallelujahhomechurch/operations-client@1.1.66':
     dependencies:
-      '@hallelujahhomechurch/account-client': 1.1.50
+      '@hallelujahhomechurch/account-client': 1.1.66
       openapi-fetch: 0.15.2
 
   '@hallelujahhomechurch/preferences@1.0.47': {}
