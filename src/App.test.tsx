@@ -974,7 +974,7 @@ describe('My event registrations', () => {
     vi.stubEnv('VITE_REGISTRATION_PILOT', '1')
     const hidden = vi.spyOn(document, 'hidden', 'get')
     const visibility = vi.spyOn(document, 'visibilityState', 'get')
-    const directory = vi.spyOn(MemberSubjectClient.prototype, 'subjects').mockResolvedValue([{subjectId:crypto.randomUUID(),kind:'self'}])
+    const directory = vi.spyOn(MemberSubjectClient.prototype, 'registrationSubjects').mockResolvedValue([{subjectId:crypto.randomUUID(),kind:'self'}])
     const session = vi.spyOn(MemberSubjectClient.prototype, 'sameSession').mockResolvedValue(true)
     const consent = vi.spyOn(MemberSubjectClient.prototype, 'reviewRegistration')
     const change = (value: boolean) => {
@@ -1001,14 +1001,7 @@ describe('My event registrations', () => {
       render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
       fireEvent.click(await screen.findByText('Try a form'))
       const code = 'Authenticator code'
-      fireEvent.change(screen.getByLabelText(code), {target:{value:'123'}})
-      change(true)
       expect(screen.queryByLabelText(code)).toBeNull()
-      change(false)
-      expect(await screen.findByLabelText(code)).toHaveValue('')
-      expect(directory).not.toHaveBeenCalled()
-      fireEvent.change(screen.getByLabelText(code), {target:{value:'120001'}})
-      fireEvent.click(screen.getByText('Verify my identity'))
       fireEvent.click(await screen.findByText('Find events'))
       fireEvent.click(await screen.findByText(/Sample event/))
       const agree = /I agree to check these fields/
