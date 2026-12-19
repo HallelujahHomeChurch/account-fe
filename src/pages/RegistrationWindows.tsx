@@ -23,6 +23,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   const w = windowMessages[locale]
   const t = registrationMessages[locale]
   const positioned = useRef('')
+  const [editingEvent, setEditingEvent] = useState<string>()
   const [deskId, openDesk] = useState<string>()
   const [data, setData] = useState<RegistrationWindowMemberList>()
   const [failed, setFailed] = useState(false)
@@ -89,7 +90,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
           <strong>{w[row.receipt.mode]} · {{ ...t, ...w }[row.receipt.state]}</strong>
           <p>{format(row.receipt.submittedAt)} · {t.entry} {row.receipt.entryId.slice(0, 8).toUpperCase()}</p>
           <Button variant="secondary" onPress={refresh}>{w.retry}</Button>
-        </div> : row.form && row.mode !== 'none' && <RegistrationFormPilot {...member} selfService client={client} intake={false}
+        </div> : row.form && row.mode !== 'none' && <RegistrationFormPilot {...member} editingEvent={editingEvent} setEditingEvent={setEditingEvent} selfService client={client} intake={false}
           paused={member.checking} scheduled={{ row, api, refresh: () => { refresh(); reload() } }} />}
       </Card.Content>
     </Card>)}

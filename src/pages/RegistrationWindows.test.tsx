@@ -84,3 +84,19 @@ it.each([true,false])('only focuses an assigned desk and waits for a click befor
     expect(api.desk).not.toHaveBeenCalled()
   }
 })
+
+it('allows only one scheduled editor to own navigation protection at a time',async()=>{
+  const first = {...event,mode:'trial',layout:[],form:{ID:crypto.randomUUID(),Pages:[]}}
+  const api = {
+    query:vi.fn().mockResolvedValue({managed:[],rows:[first,{...first,eventId:crypto.randomUUID(),title:'Second'}]}),
+    desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn(),submit:vi.fn(),
+  }
+  const client = {listRegistrationForms:vi.fn(),reviewRegistrationForm:vi.fn(),submitMyRegistration:vi.fn()}
+  render(<RegistrationWindows owner="owner" send={()=>new Promise(()=>{})} hasAuthenticator client={client} api={api} reload={vi.fn()} />)
+  const start = await screen.findAllByText('Use my member details')
+  expect(start).toHaveLength(2)
+  fireEvent.click(start[0])
+  expect(screen.getByRole('button',{name:'Use my member details'})).toBeDisabled()
+  fireEvent.click(screen.getByRole('button',{name:'Clear and close'}))
+  expect(screen.getAllByRole('button',{name:'Use my member details'}).every(button=>!button.hasAttribute('disabled'))).toBe(true)
+})

@@ -25,6 +25,8 @@ import { project, validateWithProfile, type Draft } from '../lib/registration-fo
 type EventForm = Awaited<ReturnType<RegistrationFormClient['listRegistrationForms']>>['rows'][number]
 type Review = Awaited<ReturnType<RegistrationFormClient['reviewRegistrationForm']>>
 type Props = {
+  editingEvent?: string
+  setEditingEvent?: (id: string | undefined) => void
   scheduled?: { row: RegistrationWindowMember; api: WindowClient; refresh: () => void }
   paused?: boolean
   selfService?: boolean
@@ -53,6 +55,13 @@ export function RegistrationFormPilot(props: Props) {
   const t = formMessages[locale]
   const w = windowMessages[locale]
   const [open, setOpen] = useState(false)
+  const editing = props.setEditingEvent
+  const eventId = props.scheduled?.row.eventId
+  useLayoutEffect(() => {
+    if (!open || !eventId || !editing) return
+    editing(eventId)
+    return () => editing(undefined)
+  }, [editing, eventId, open])
   const [hidden, setHidden] = useState(document.hidden)
   const paused = props.paused || hidden
   const [notice, setNotice] = useState('')
@@ -82,7 +91,7 @@ export function RegistrationFormPilot(props: Props) {
   if (open) return <Editor key={props.owner} {...props} paused={paused} close={close} />
   return <div className="grid gap-3">
     {notice && <p role="alert">{notice}</p>}
-    <Button onPress={() => setOpen(true)}>{props.scheduled ? w.start : t.start}</Button>
+    <Button isDisabled={!!props.editingEvent && props.editingEvent !== eventId} onPress={() => setOpen(true)}>{props.scheduled ? w.start : t.start}</Button>
   </div>
 }
 
