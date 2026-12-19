@@ -124,3 +124,14 @@ it.each([
   expect(Boolean(screen.queryByText(event.eventId + '/' + row.entryId))).toBe(visible)
   expect(api.submit).not.toHaveBeenCalled()
 })
+
+it('offers a dependent supplement even when the applicant booked independently',async()=>{
+  const receipt = { ...row, mode:'live', submittedAt:event.opensAt }
+  const api = {
+    query:vi.fn().mockResolvedValue({managed:[],rows:[{...event,phase:'closed',mode:'none',layout:[],receipt,dependentTicketSubjects:[crypto.randomUUID()]}]}),
+    desk: vi.fn(), decide: vi.fn(), reset: vi.fn(), review: vi.fn(), submit: vi.fn(),
+  }
+  const client = {listRegistrationForms:vi.fn(),reviewRegistrationForm:vi.fn(),submitMyRegistration:vi.fn()}
+  render(<RegistrationWindows owner="owner" send={vi.fn()} client={client} api={api} reload={vi.fn()} />)
+  expect(await screen.findByText(event.eventId + '/' + row.entryId)).toBeVisible()
+})

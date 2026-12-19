@@ -246,7 +246,11 @@ export type RegistrationReviewScope = {
   surfaceRevision: string
 }
 
-export type AnnualTicketStatus = {entryId:string;revision:string;state:'missing'|'review'|'ready';until:string}
+const ticketFields = ['passportFamilyName','passportGivenName','passportNumber','passportExpiry','issuingCountry','nationality']
+export type AnnualAmendment = {revision:string; code:string; delegateToOffice:true} & (
+  {travelVersion:string; passport?:never} | {passport:Record<string,string>; travelVersion?:never}
+)
+export type AnnualTicketStatus = {participant?:string;entryId:string;revision:string;state:'missing'|'review'|'ready';until:string}
 
 export class MemberSubjectClient extends MemberTransport {
   private self?: string
@@ -271,27 +275,33 @@ export class MemberSubjectClient extends MemberTransport {
   }
 
   async annualTicket(eventId: string, entryId: string, signal: AbortSignal,
-    amendment?: { revision: string; travelVersion: string; code: string; delegateToOffice: true }): Promise<AnnualTicketStatus> {
-    const subjectId = this.self
-    if (!this.binding || !subjectId || !isRegistrationUuid(eventId) || !isRegistrationUuid(entryId) ||
-      (amendment && (!isRegistrationUuid(amendment.revision) || !isRegistrationUuid(amendment.travelVersion) || amendment.delegateToOffice !== true))) {
+    amendment?: AnnualAmendment, dependent?: string): Promise<AnnualTicketStatus> {
+    const subjectId = dependent ?? this.self
+    const pinned = this.self
+    const manual = amendment?.passport
+    if (!this.binding || !pinned || !subjectId || !isRegistrationUuid(eventId) || !isRegistrationUuid(entryId) ||
+      (dependent !== undefined && (!isRegistrationUuid(dependent) || dependent === pinned || (amendment && !manual))) ||
+      (amendment && (!isRegistrationUuid(amendment.revision) || amendment.delegateToOffice !== true ||
+        (manual ? amendment.travelVersion !== undefined || !exact(manual, ticketFields) ||
+          ticketFields.some(k => typeof manual[k] !== 'string' || !manual[k].trim()) : !isRegistrationUuid(amendment.travelVersion))))) {
       throw new MemberDetailsError('invalid_scope')
     }
     const action = amendment ? {
-      action: 'annual_ticket_amend', ...factor('member_edit', amendment.code),
-      revision: amendment.revision, travelVersion: amendment.travelVersion, delegateToOffice: true,
+      ...factor('member_edit', amendment.code), revision: amendment.revision, delegateToOffice: true,
+      ...(manual ? {action:'annual_ticket_manual',passport:manual} : {action:'annual_ticket_amend',travelVersion:amendment.travelVersion}),
     } : { action: 'annual_ticket_status' }
     const result = await this.request('POST', { purpose: 'member_edit', subjectId, eventId, entryId, ...action }, null, signal, sectionsPath)
     signal.throwIfAborted()
     const data = result.payload
-    if (result.status !== 200 || result.sessionId !== this.binding || this.self !== subjectId || result.etag !== null ||
-      !exact(data, ['entryId', 'revision', 'state', 'until']) || data.entryId !== entryId || !isRegistrationUuid(data.revision) ||
+    if (result.status !== 200 || result.sessionId !== this.binding || this.self !== pinned || result.etag !== null ||
+      !exact(data, ['entryId', 'revision', 'state', 'until', ...(dependent ? ['participant'] : [])]) ||
+      (dependent && (typeof data.participant !== 'string' || !data.participant.trim() || data.participant.length>768)) || data.entryId !== entryId || !isRegistrationUuid(data.revision) ||
       typeof data.until !== 'string' || !Number.isFinite(Date.parse(data.until)) ||
       (data.state !== 'missing' && data.state !== 'review' && data.state !== 'ready') ||
       (amendment && (data.state !== 'review' || data.revision === amendment.revision))) {
       throw new MemberDetailsError('invalid_response')
     }
-    return { entryId, revision: data.revision, state: data.state, until: data.until }
+    return { entryId, revision: data.revision, state: data.state, until: data.until, ...(dependent ? {participant: String(data.participant)} : {}) }
   }
 
   async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal) {

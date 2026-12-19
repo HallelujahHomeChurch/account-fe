@@ -54,3 +54,37 @@ it('keeps a closed supplement read-only without opening the passport editor',asy
   expect(screen.queryByText('Authorize and submit')).toBeNull()
   expect(read).not.toHaveBeenCalled()
 })
+
+it('keeps a dependent on the original entry without opening the applicant passport',async()=>{
+  const dependent = crypto.randomUUID()
+  const person = {...status,participant:'Example Child'}
+  ticket.mockReset().mockResolvedValueOnce(person).mockResolvedValueOnce({...person,state:'review',revision:crypto.randomUUID()})
+  render(<AnnualTicket {...props} dependent={dependent}/>)
+  expect(await screen.findByText('Example Child')).toBeVisible()
+  fireEvent.click(screen.getByText('Add passport details'))
+  for (const [label,value] of Object.entries({'Passport surname':'SAMPLE','Passport given names':'CHILD','Passport number':'DEMO123','Expiry (YYYY-MM-DD)':'2035-01-01',Nationality:'TWN','Issuing country':'TWN'})) {
+    fireEvent.change(screen.getByLabelText(label),{target:{value}})
+  }
+  fireEvent.click(screen.getByText('Confirm passport details'))
+  fireEvent.click(await screen.findByRole('checkbox'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'123456'}})
+  fireEvent.click(screen.getByText('Authorize and submit'))
+  expect(await screen.findByText('Awaiting staff review')).toBeVisible()
+  expect(ticket).toHaveBeenLastCalledWith(props.eventId,props.entryId,expect.any(AbortSignal),expect.objectContaining({passport:expect.objectContaining({passportNumber:'DEMO123'}),revision:status.revision}),dependent)
+  expect(read).not.toHaveBeenCalled()
+})
+
+it('supports blank entry without profile access and clears a confirmed draft on cancel',async()=>{
+  render(<AnnualTicket {...props}/>)
+  const start = await screen.findByText('Enter manually for this event only')
+  fireEvent.click(start)
+  for (const [label,value] of Object.entries({'Passport surname':'SAMPLE','Passport given names':'PERSON','Passport number':'DEMO123','Expiry (YYYY-MM-DD)':'2035-01-01',Nationality:'TWN','Issuing country':'TWN'})) {
+    fireEvent.change(screen.getByLabelText(label),{target:{value}})
+  }
+  fireEvent.click(screen.getByText('Confirm passport details'))
+  fireEvent.click(await screen.findByText('Cancel and clear'))
+  fireEvent.click(screen.getByText('Enter manually for this event only'))
+  expect(screen.getByLabelText('Passport number')).toHaveValue('')
+  expect(ticket).toHaveBeenCalledTimes(1)
+  expect(read).not.toHaveBeenCalled()
+})

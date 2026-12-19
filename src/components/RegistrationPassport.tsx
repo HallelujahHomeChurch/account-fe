@@ -16,10 +16,17 @@ const copy = {
   ko:['여권 정보 불러오기 또는 입력','변경 사항은 신청 취소 후에도 회원 정보에 남습니다. 사무실과 공유하려면 별도 동의가 필요합니다.','가상 정보만 입력하세요. 여권 정보를 읽거나 저장하지 않습니다.','여권 정보 확인','회원 정보에 저장하고 확인'],
 }
 const mainFields = ['passportFamilyName','passportGivenName','passportNumber','passportExpiry'] as const
-type Props = { onVersion?:(version:string)=>void; onSaving:(saving:boolean)=>void; owner:string; subject:string; session:string; send:MemberTransportFetch; trial:boolean; onReady:(ready:boolean)=>void }
+const manualCopy = {
+  'zh-Hant':'僅用於本場訂票，不更新會員資料',
+  'zh-Hans':'仅用于本场订票，不更新会员资料',
+  en:'Use for this event only, without updating the profile',
+  ja:'この行事の予約だけに使用し、会員情報を更新しない',
+  ko:'이 행사 예약에만 사용하고 회원 정보를 변경하지 않음',
+}
+type Props = { manualOnly?:boolean; onManual?:(values:Record<string,string>)=>void; onVersion?:(version:string)=>void; onSaving:(saving:boolean)=>void; owner:string; subject:string; session:string; send:MemberTransportFetch; trial:boolean; onReady:(ready:boolean)=>void }
 
-export function RegistrationPassport({ onVersion, onSaving, owner, subject, session, send, trial, onReady }: Props) {
-  const fields = onVersion ? [...mainFields, 'nationality', 'issuingCountry'] as const : mainFields
+export function RegistrationPassport({ manualOnly, onManual, onVersion, onSaving, owner, subject, session, send, trial, onReady }: Props) {
+  const fields = onVersion || onManual ? [...mainFields, 'nationality', 'issuingCountry'] as const : mainFields
   const {locale} = useLocale()
   const t = sectionMessages[locale]
   const [load,notice,sample,confirm,save] = copy[locale]
@@ -34,13 +41,22 @@ export function RegistrationPassport({ onVersion, onSaving, owner, subject, sess
   const changed = Object.keys(changes).length > 0
   const complete = fields.every(k=>values[k]?.trim()) && /^\d{4}-\d{2}-\d{2}$/.test(values.passportExpiry ?? '')
   const pending = editor?.client.hasPendingWrite
-  async function act() {
+  async function act(manual=false) {
     if (request.current || done || ((trial || editor) && !complete)) return
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
     setError('')
     try {
+      if (manual && !trial && onManual && complete && !pending) {
+        onManual(Object.fromEntries(fields.map(k=>[k,values[k].trim()])))
+        setValues({})
+        setEditor(undefined)
+        setDone(true)
+        onReady(true)
+        return
+      }
+      if (manualOnly) return
       if (!trial && !editor) {
         const client = new MemberSectionClient(send, owner, { purpose:'member_edit',subjectId:subject,section:'travel' }, session)
         const result = await memberDeadline(controller.signal, signal=>client.read(fields,signal,null))
@@ -82,16 +98,18 @@ export function RegistrationPassport({ onVersion, onSaving, owner, subject, sess
   return <fieldset data-sentry-block data-sentry-mask className="grid min-w-0 gap-3">
     <legend>{t.travel}</legend>
     {done ? <p role="status">{confirm} ✓</p> : <>
-      <p>{trial ? sample : notice}</p>
-      {(trial || editor) && fields.map(k=><label key={k} className="grid min-w-0 gap-1">{t[k]}
+      <p>{trial ? sample : manualOnly ? manualCopy[locale] : notice}</p>
+      {(trial || editor || manualOnly) && fields.map(k=><label key={k} className="grid min-w-0 gap-1">{t[k]}
         <input autoComplete="off" spellCheck={false} required disabled={busy || pending} className="min-w-0 w-full rounded-lg border p-2"
           type={k==='passportExpiry'?'date':'text'} maxLength={k==='passportNumber'?64:k==='nationality'||k==='issuingCountry'?96:128}
           value={values[k] ?? ''} onChange={e=>setValues({...values,[k]:e.target.value})}/>
       </label>)}
       {error && <p role="alert">{error}</p>}
-      <Button isDisabled={busy || (!!editor || trial) && !complete} onPress={()=>void act()}>
+      {!trial && onManual && (manualOnly || (editor && changed)) && !pending &&
+        <Button isDisabled={busy || !complete} onPress={()=>void act(true)}>{manualOnly ? confirm : manualCopy[locale]}</Button>}
+      {!manualOnly && <Button isDisabled={busy || (!!editor || trial) && !complete} onPress={()=>void act()}>
         {pending ? t.reconcile : trial ? confirm : !editor ? load : changed ? save : confirm}
-      </Button>
+      </Button>}
       <Button variant="secondary" isDisabled={busy} onPress={()=>{
         if (pending ? window.confirm(t.uncertain) : !changed || !Object.keys(values).length || window.confirm(memberDetailsMessages[locale].leave)) onReady(false)
       }}>{registrationMessages[locale].back}</Button>

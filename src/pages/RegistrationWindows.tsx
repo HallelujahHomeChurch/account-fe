@@ -89,9 +89,16 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
         {row.mode !== 'trial' && <p>{w.family}</p>}
         {row.receipt?.mode === 'live' && row.phase !== 'paused' && row.mode !== 'trial' &&
           (row.receipt.state === 'pending' || row.receipt.state === 'confirmed') &&
-          'ticketFollowUp' in row && row.ticketFollowUp === true &&
-          <AnnualTicket key={member.owner + row.receipt.entryId + row.receipt.entryVersion}
-            {...member} eventId={row.eventId} entryId={row.receipt.entryId} />}
+          <>
+            {'ticketFollowUp' in row && row.ticketFollowUp === true &&
+              <AnnualTicket key={member.owner + row.receipt.entryId + row.receipt.entryVersion}
+                {...member} eventId={row.eventId} entryId={row.receipt.entryId} />}
+            {'dependentTicketSubjects' in row && Array.isArray(row.dependentTicketSubjects) &&
+              row.dependentTicketSubjects.length <= 99 && new Set(row.dependentTicketSubjects).size === row.dependentTicketSubjects.length &&
+              row.dependentTicketSubjects.map(subject => typeof subject === 'string' && subject && row.receipt &&
+                <AnnualTicket key={member.owner + row.receipt.entryId + row.receipt.entryVersion + subject}
+                  {...member} dependent={subject} eventId={row.eventId} entryId={row.receipt.entryId} />)}
+          </>}
         {row.receipt ? <div role="status">
           <strong>{w[row.receipt.mode]} · {{ ...t, ...w }[row.receipt.state]}</strong>
           <p>{format(row.receipt.submittedAt)} · {t.entry} {row.receipt.entryId.slice(0, 8).toUpperCase()}</p>

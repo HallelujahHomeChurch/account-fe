@@ -570,6 +570,13 @@ describe('self profile review for one registration preview', () => {
     expect(saved.state).toBe('review')
     expect(requests[2].payload).toEqual({subjectId:subject,eventId:scope.eventId,entryId:entry,purpose:'member_edit',action:'annual_ticket_amend',revision:status.revision,travelVersion:amendment.travelVersion,delegateToOffice:true,mfaCode:'123457'})
     expect(JSON.stringify(calls)).not.toContain('annual_ticket_amend')
+    const passport={passportFamilyName:'SAMPLE',passportGivenName:'TEST',passportNumber:'DEMO9102',passportExpiry:'2035-01-01',nationality:'TWN',issuingCountry:'TWN'}
+    const manual={passport,revision:saved.revision,code:'123458',delegateToOffice:true as const}
+    await expect(client.annualTicket(scope.eventId,entry,signal,amendment,crypto.randomUUID())).rejects.toThrow()
+    await expect(client.annualTicket(scope.eventId,entry,signal,{...manual,passport:{...passport,alias:'extra'}})).rejects.toThrow()
+    await client.annualTicket(scope.eventId,entry,signal,manual)
+    expect(requests[3].payload).toEqual({subjectId:subject,eventId:scope.eventId,entryId:entry,purpose:'member_edit',action:'annual_ticket_manual',revision:saved.revision,passport,delegateToOffice:true,mfaCode:'123458'})
+    expect(JSON.stringify(calls)).not.toMatch(/DEMO9102|annual_ticket_manual/)
     setSession('b'.repeat(64))
     await expect(client.annualTicket(scope.eventId,entry,signal,amendment)).rejects.toMatchObject({code:'session_changed'})
     for(const mode of ['wrong-entry','leak']){
