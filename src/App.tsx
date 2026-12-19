@@ -7,7 +7,7 @@ import { registrationMessages } from './i18n/registrations'
 import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
-import { CalendarDays, Ellipsis, ShieldCheck, UserRound } from 'lucide-react'
+import { CalendarDays, Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
@@ -95,17 +95,22 @@ function LayoutContent() {
     return () => { active = false }
   }, [auth.operationsApi, auth.presentation, auth.profile, isAuthRoute, isResourceRoute, verified])
 
-  const navigation = [
-    { icon: UserRound, label: t.nav.personalInfo, path: '/profile' },
-    { icon: ShieldCheck, label: t.nav.security, path: '/security' },
+  // Reserve the member slot during verification without creating a navigable route.
+  const checkingMember = memberStatus === 'checking'
+  const primaryItems = [
+    { icon: SlidersHorizontal, mobileLabel: t.nav.mobile.profile, label: t.nav.personalInfo, path: '/profile' },
+    ...(memberAllowed || checkingMember ? [{ icon: IdCard, mobileLabel: t.nav.mobile.member, label: memberText.title, path: '/profile/member-details' }] : []),
+    ...(sections ? [{ icon: IdCard, mobileLabel: t.nav.mobile.member, label: sectionMessages[locale].title, path: '/profile/sections' }] : []),
+    { icon: ShieldCheck, mobileLabel: t.nav.mobile.security, label: t.nav.security, path: '/security' },
+  ]
+  const moreItems = [
     ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
-    ...(selfEnabled && memberAllowed ? [{ icon: UserRound, label: memberText.title, path: '/profile/member-details' }] : []),
-    ...(sections ? [{ icon: UserRound, label: sectionMessages[locale].title, path: '/profile/sections' }] : []),
     ...(familyClient && (!embeddedFamily || familyReview) ? [{ icon: UserRound, label: embeddedFamily ? familyMessages[locale].title : familyTitle, path: '/family' }] : []),
     ...(owner ? [{ icon: CalendarDays, label: registrationMessages[locale].title, path: '/registrations' }] : []),
   ]
 
+  const navigation = [...primaryItems, ...moreItems]
   const mobile = useMobileLayout()
   const scopeKey = `${owner ?? ''}:${verified}:${location.pathname}:${locale}`
   const [searchState, setSearchState] = useState({ key: '', value: '' })
@@ -131,7 +136,6 @@ function LayoutContent() {
   ] : []
   const active = (path: string) => location.pathname === path ||
     (location.pathname.startsWith(`${path}/`) && !navigation.some(item => item.path === location.pathname))
-  const moreItems = navigation.filter(item => item.path === '/profile/member-details' || item.path === '/profile/sections' || item.path === '/family' || item.path === '/registrations' || item.path === '/data-requests' || item.path === '/resources')
 
   if (isAuthRoute) {
     return (
@@ -227,7 +231,9 @@ function LayoutContent() {
       <div className="account-layout">
         {!mobile ? <aside className="account-sidebar" aria-label={t.nav.accountSections}>
           <nav className="nav-links" aria-label={t.nav.accountNavigation}>
-            {navigation.map(({ icon: Icon, label, path }) => <Link key={path} aria-current={active(path) ? 'page' : undefined} to={path}><Icon size={17} />{label}</Link>)}
+            {navigation.map(({ icon: Icon, label, path }) => checkingMember && path === '/profile/member-details'
+              ? <span key={path} className="member-tab-pending" aria-busy="true"><Icon size={17} />{label}</span>
+              : <Link key={path} aria-current={active(path) ? 'page' : undefined} to={path}><Icon size={17} />{label}</Link>)}
           </nav>
         </aside> : null}
         <div className="account-content">
@@ -239,7 +245,7 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
+              <Route element={<><ProfilePage key={owner} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route path="/profile/member-details" element={memberAllowed || (selfEnabled && memberStatus === 'checking')
                 ? <MemberDetailsPage key={owner} draft={draft} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
@@ -277,12 +283,14 @@ function LayoutContent() {
         </footer>
       </div>
       {mobile ? <nav className="account-mobile-tabs" aria-label={t.nav.accountNavigation} data-mobile-hidden={!chromeVisible}>
-        {navigation.filter(item => ['/profile', '/security'].includes(item.path)).map(({ icon: Icon, label, path }) => <Link key={path} to={path} aria-current={active(path) ? 'page' : undefined} className="account-mobile-tab" data-active={active(path) || undefined}><Icon aria-hidden="true" /><span>{label}</span></Link>)}
+        {primaryItems.map(({ icon: Icon, label, mobileLabel, path }) => checkingMember && path === '/profile/member-details'
+          ? <span key={path} className="account-mobile-tab member-tab-pending" aria-busy="true"><Icon aria-hidden="true" /><span>{mobileLabel}</span></span>
+          : <Link key={path} to={path} aria-label={label} aria-current={active(path) ? 'page' : undefined} className="account-mobile-tab" data-active={active(path) || undefined}><Icon aria-hidden="true" /><span>{mobileLabel}</span></Link>)}
         {moreItems.length ? <Menu label={t.search.more} items={moreItems.map(item => ({ id: item.path, label: item.label }))}
           onAction={id => { if (moreItems.some(item => item.path === id)) navigate(id) }}
           trigger={<Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} data-active={moreItems.some(item => active(item.path)) || undefined}><Ellipsis aria-hidden="true" /><span>{t.search.more}</span></Button>} /> :
           <Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} aria-describedby="account-more-unavailable" isDisabled><Ellipsis aria-hidden="true" /><span>{t.search.more}</span><span className="sr-only" id="account-more-unavailable">{t.search.emptyMore}</span></Button>}
-        <div className="account-mobile-avatar">{accountMenu}{verified && destinations && <span aria-hidden="true">{t.nav.my}</span>}</div>
+        <div className="account-mobile-avatar">{accountMenu}{verified && destinations && <span aria-hidden="true">{t.nav.mobile.my}</span>}</div>
       </nav> : null}
     </div>
   )

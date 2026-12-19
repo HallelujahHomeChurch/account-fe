@@ -104,7 +104,6 @@
     max-height: min(70dvh, 480px);
     overflow-y: auto;
   }
-  body:has(.booking-site-account [aria-expanded="true"]) .hhc-menu__item { min-height: 44px; }
   .booking-site-header ~ .book-main { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
   html:has(.booking-site-header) { scroll-padding-block: 76px calc(74px + env(safe-area-inset-bottom)); }
 }

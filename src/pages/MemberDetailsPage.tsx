@@ -336,6 +336,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
               ) : (
                 <TextField
                   key={field}
+                  className={field === 'identityDocument' ? 'member-identity' : undefined}
                   name={field}
                   type="text"
                   value={editor.fields[field] ?? ''}
@@ -371,7 +372,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
           )}
           <div className="member-details-actions">
             {slots ? <>
-              <Button type="submit" aria-label={cards.save} isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.saveShort}</Button>
+              <Button type="submit" isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
             </> : <>
             <Button type="submit" isDisabled={disabled}>
               {t.save}
@@ -396,7 +397,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
       {dataRouter ? <DirtyNavigationGuard dirty={unsaved} message={t.leave} /> : null}
       <div className="page-heading member-heading">
         <h1>{t.title}</h1>
-        <Link to="/profile">{t.back}</Link>
+        {!selfEnabled && <Link to="/profile">{t.back}</Link>}
       </div>
       {selfEnabled && editor?.session && state === 'failed' && !suspended && <div role="alert">
         <p>{t.failed}</p>

@@ -8,7 +8,7 @@ import { AuthProvider, type AuthApi } from '../auth/auth-context'
 import { LocaleProvider } from '../i18n/locale-context'
 import {
   FamilyContactClient, MemberDetailsClient, MemberDetailsError, MemberSectionClient, MemberSubjectClient,
-  PassportPhotoClient, sectionFields,
+  PassportPhotoClient, sectionFields, selfEmergencyFields, selfTravelFields,
 } from '../lib/member-details'
 
 const owner = crypto.randomUUID()
@@ -24,12 +24,12 @@ async function save() {
 beforeEach(() => vi.stubGlobal('crypto', webcrypto))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-async function page({ self = true, photo = true, mfa = true, mixed = false, links = false, travel = 'TW', path = '/profile/member-details' } = {}) {
+async function page({ self = true, photo = true, mfa = true, mixed = false, links = false, synced = false, relationship = '', travel = 'TW', path = '/profile/member-details' } = {}) {
   const linkId = crypto.randomUUID()
   const api: AuthApi = {
     family: {
       listMyFamilyRequests: vi.fn(), submitFamilyRequest: vi.fn(), listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
-      listFamilyLinks: vi.fn().mockResolvedValue({items:[{state:'linked',linkId,displayName:'Family A'}, {linkId:crypto.randomUUID(),state:'confirm',expiresAt:new Date(Date.now()+30_000).toISOString()}]}),
+      listFamilyLinks: vi.fn().mockResolvedValue({items:[{state:'linked',linkId,displayName:'Family A',relationship}, {linkId:crypto.randomUUID(),state:'confirm',expiresAt:new Date(Date.now()+30_000).toISOString()}]}),
       changeFamilyLink: vi.fn(),
     },
     login: async () => ({access_token: 'test'}), refreshAccessToken: async () => 'test', logout: async () => ({}),
@@ -45,7 +45,9 @@ async function page({ self = true, photo = true, mfa = true, mixed = false, link
   })
   vi.spyOn(MemberSubjectClient.prototype, 'binding', 'get').mockReturnValue(session)
   const subjects = vi.spyOn(MemberSubjectClient.prototype, 'subjects').mockResolvedValue(mixed ? [person,{kind:'child',subjectId:crypto.randomUUID()}] : [person])
-  const read = vi.spyOn(MemberSectionClient.prototype, 'read').mockImplementation(async fields => fields === sectionFields.travel ? (travel ? {etag:'v3',values:{passportNumber:'fixture',issuingCountry:travel}} : {etag:null,values:{}}) : {etag:'v2',values:Object.create(null)})
+  const read = vi.spyOn(MemberSectionClient.prototype, 'read').mockImplementation(async fields =>
+    synced && fields === selfEmergencyFields ? {etag:'v3',values:{emergencyLinkId:linkId}} :
+    fields === selfTravelFields ? (travel ? {etag:'v3',values:{passportNumber:'fixture',issuingCountry:travel}} : {etag:null,values:{}}) : {etag:'v2',values:Object.create(null)})
   const patch = vi.spyOn(MemberSectionClient.prototype, 'patch').mockResolvedValue(receipt)
   const saveBasic = vi.spyOn(MemberDetailsClient.prototype,'save').mockResolvedValue('new')
   const perform = vi.spyOn(PassportPhotoClient.prototype, 'perform').mockResolvedValue(undefined)
@@ -53,8 +55,46 @@ async function page({ self = true, photo = true, mfa = true, mixed = false, link
     <App />
   </AuthProvider></LocaleProvider></MemoryRouter>)
   if (path !== '/profile') await screen.findByLabelText('Family name')
-  return { binding, subjects, read, patch, perform, saveBasic, linkId }
+  return { binding, subjects, read, patch, perform, saveBasic, linkId, family:api.family }
 }
+
+it.each([true, false])('exposes the full member form and navigation on mobile=%s', async mobile => {
+  vi.spyOn(PassportPhotoClient.prototype, 'status', 'get').mockReturnValue({version: crypto.randomUUID()})
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: mobile && query === '(max-width: 767px)', media: query,
+    addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(),
+  }))
+  await page({links:true})
+  const nav = within(screen.getByRole('navigation', {name:'Account navigation'}))
+  expect(nav.getAllByRole('link').slice(0,3).map(a => a.getAttribute('href')))
+    .toEqual(['/profile', '/profile/member-details', '/security'])
+  expect(nav.getByRole('link', {name:'Member details'})).toHaveAttribute('aria-current','page')
+  for (const anchor of ['personal', 'family', 'passport']) {
+    expect(document.querySelector(`.member-jumps a[href="#${anchor}"]`)).toBeVisible()
+    expect(document.getElementById(anchor)).toBeVisible()
+  }
+  for (const label of ['Family name', 'Given name', 'Address', 'Contact name', 'Relationship', 'Phone', 'Passport number']) {
+    expect(await screen.findByLabelText(label)).toBeVisible()
+  }
+  expect(screen.getByRole('group', {name:'Birth date'})).toBeVisible()
+  expect(screen.queryByRole('group', {name:'Date of issue'})).toBeNull()
+  expect(screen.getByRole('group', {name:'Expiry date'})).toBeVisible()
+  expect(document.querySelectorAll('.member-mobile-row')).toHaveLength(2)
+  for (const field of ['identityDocument', 'mobile', 'passportName', 'passportAlias']) {
+    expect(document.querySelector(`input[name="${field}"]`)).toBeVisible()
+  }
+  expect(screen.getByLabelText('Choose photo')).toBeInTheDocument()
+  for (const name of [/Gender/, /Nationality/, /Issuing country/, /Save personal details/, /Save passport details/, /Take photo/]) {
+    expect(await screen.findByRole('button', {name})).toBeVisible()
+  }
+  expect(await screen.findByText('Family A')).toBeVisible()
+  if (mobile) {
+    expect(nav.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['More','My account'])
+    await userEvent.click(nav.getByRole('button', {name:'More'}))
+    expect(await screen.findAllByRole('menuitem')).not.toHaveLength(0)
+    expect(screen.queryByRole('menuitem', {name:'Member details'})).toBeNull()
+  }
+})
 
 it('keeps basic editing available without the self capability, even if the old pilot and photo flags are set', async () => {
   const {subjects} = await page({ self: false })
@@ -67,8 +107,8 @@ it('keeps basic editing available without the self capability, even if the old p
 it('opens both cards for a signed-in member without an authenticator or pilot access', async () => {
   const {subjects,perform} = await page({mfa:false,path:'/profile/sections'})
   expect(await screen.findByLabelText('Address')).toBeVisible()
-  expect(screen.getByText('Personal details')).toBeVisible()
-  expect(screen.getByText('Passport and documents')).toBeVisible()
+  expect(screen.getByRole('link', {name:'Personal details'})).toBeVisible()
+  expect(screen.getByRole('link', {name:'Passport and documents'})).toBeVisible()
   expect(document.querySelectorAll('.member-details-page .settings-card')).toHaveLength(2)
   expect(screen.queryByLabelText('Authenticator code')).toBeNull()
   expect(screen.queryByText(/pilot|sample data|mock passport|Enable MFA/i)).toBeNull()
@@ -109,8 +149,8 @@ it('preserves basic drafts while editing all text sections with the photo featur
   await save()
   expect(saveBasic).toHaveBeenCalledOnce()
   expect(patch).toHaveBeenLastCalledWith({emergencyName:'Test',emergencyMobile:'+886900000000',emergencyRelationship:'Fixture'},'v2',expect.any(AbortSignal),null)
-  expect(read).toHaveBeenCalledWith(sectionFields.travel,expect.any(AbortSignal),null)
-  for (const label of ['Passport surname','Passport given names','Passport number']) {
+  expect(read).toHaveBeenCalledWith(selfTravelFields,expect.any(AbortSignal),null)
+  for (const label of ['Name on passport','Also known as (optional)','Passport number']) {
     expect(await screen.findByLabelText(label)).toBeVisible()
   }
   expect(screen.getByRole('group',{name:'Expiry date'})).toBeVisible()
@@ -120,7 +160,7 @@ it('preserves basic drafts while editing all text sections with the photo featur
   const dialog = await screen.findByRole('alertdialog')
   expect(patch).toHaveBeenCalledTimes(2)
   await userEvent.click(within(dialog).getByRole('button',{name:'Clear'}))
-  expect(patch).toHaveBeenLastCalledWith(Object.fromEntries(sectionFields.travel.map(key=>[key,null])),'v3',expect.any(AbortSignal),null)
+  expect(patch).toHaveBeenLastCalledWith(Object.fromEntries(selfTravelFields.map(key=>[key,null])),'v3',expect.any(AbortSignal),null)
   expect(subjects).toHaveBeenCalledTimes(1)
   expect(await screen.findByLabelText('Given name')).toHaveValue('Unsaved')
 })
@@ -199,29 +239,32 @@ it('keeps both native photo inputs across the camera handoff and drops them afte
   await act(async () => { await vi.advanceTimersByTimeAsync(90_001) })
   expect(document.querySelector('input[capture]')).toBeNull()
   expect(perform).toHaveBeenCalledOnce()
+  vi.useRealTimers()
+  visibility.mockReturnValue('visible')
+  fireEvent(document,new Event('visibilitychange'))
+  expect(await screen.findByLabelText('Passport number')).toBeVisible()
+  expect(await screen.findByRole('button',{name:'Take photo'})).toBeVisible()
+  expect(perform).toHaveBeenCalledTimes(2)
 })
 
-it.each([true,false])('checks sharing again before saving a contact, still shared = %s', async allowed => {
+it.each([true,false])('rechecks consent and saves only a reference, shared = %s', async allowed => {
   const {patch,linkId} = await page({links:true,path:'/family'})
   vi.spyOn(FamilyContactClient.prototype,'list').mockResolvedValue([{linkId,sharing:false,available:true}])
   const contact = {name:'Synthetic Member',mobile:'+886900000000'}
   const get = vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValueOnce(contact)
-  if (allowed) get.mockResolvedValueOnce(contact)
-  else get.mockRejectedValueOnce(new MemberDetailsError('revoked',403))
+  if (allowed) get.mockResolvedValue(contact)
+  else get.mockRejectedValue(new MemberDetailsError('revoked',403))
   await click('Choose family member')
   await click('Use contact')
-  await waitFor(() => expect(screen.getByLabelText('Contact name')).toHaveValue(contact.name))
+  expect(await screen.findByText(contact.name)).toBeVisible()
+  expect(screen.queryByLabelText('Contact name')).toBeNull()
   expect(patch).not.toHaveBeenCalled()
-  await set('Relationship','Sibling')
   await save()
   expect(get).toHaveBeenCalledTimes(2)
-  if (allowed) expect(patch).toHaveBeenCalledWith({
-    emergencyName:contact.name,emergencyMobile:contact.mobile,emergencyRelationship:'Sibling',
-  },'v2',expect.any(AbortSignal),null)
+  if (allowed) expect(patch).toHaveBeenCalledWith({emergencyLinkId:linkId},'v2',expect.any(AbortSignal),null)
   else {
-    expect(await screen.findByText(/Sharing or contact details could not be verified/)).toBeVisible()
-    expect(screen.getByLabelText('Contact name')).toHaveValue('')
-    expect(screen.getByLabelText('Relationship')).toHaveValue('Sibling')
+    expect(await screen.findByText(/This contact is unavailable/)).toBeVisible()
+    expect(screen.queryByText(contact.name)).toBeNull()
     expect(patch).not.toHaveBeenCalled()
   }
 })
@@ -230,13 +273,58 @@ it('defaults both new passport countries and writes nothing until a member saves
   const {patch} = await page({travel:''})
   expect(await screen.findByRole('button',{name:/Nationality.*Taiwan/})).toBeVisible()
   expect(screen.getByRole('button',{name:/Issuing country.*Taiwan/})).toBeVisible()
-  expect(screen.getByRole('button',{name:'Save personal details'})).toHaveTextContent(/^Save$/)
-  expect(screen.getByRole('button',{name:'Save passport details'})).toHaveTextContent(/^Save$/)
+  expect(screen.getByRole('button',{name:'Save personal details'})).toHaveTextContent('Save personal details')
+  expect(screen.getByRole('button',{name:'Save passport details'})).toHaveTextContent('Save passport details')
   expect(screen.getByRole('button',{name:'Clear basic details only'})).toHaveTextContent(/^Clear$/)
   expect(patch).not.toHaveBeenCalled()
   await set('Passport number','EXAMPLE')
   await click('Save passport details')
   expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE', issuingCountry:'TW', nationality:'TW'},null,expect.any(AbortSignal),null)
+})
+
+it('keeps the passport name in one input and only splits at an explicit comma when saving', async () => {
+  const {patch} = await page()
+  await set('Name on passport','VAN DER LIN YI-EN')
+  await click('Save passport details')
+  expect(patch).not.toHaveBeenCalled()
+  await set('Name on passport','VAN DER LIN， YI-EN')
+  await set('Also known as (optional)','LIN, ANN')
+  await click('Save passport details')
+  expect(patch).toHaveBeenCalledWith({passportFamilyName:'VAN DER LIN', passportGivenName:'YI-EN', passportAlias:'LIN, ANN'},'v3',expect.any(AbortSignal),null)
+})
+
+it('keeps the selected family contact and passport draft through a brief background check', async () => {
+  const {linkId,patch} = await page({links:true,relationship:'youngerSister'})
+  vi.spyOn(FamilyContactClient.prototype,'list').mockResolvedValue([{linkId,sharing:false,available:true}])
+  const get = vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValue({name:'林小安',mobile:'+886900000000'})
+  await click('Choose family member')
+  await click('Use contact')
+  await screen.findByText('林小安')
+  expect(screen.getAllByText('Younger sister').length).toBeGreaterThan(1)
+  await set('Passport number','Draft')
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  fireEvent(document,new Event('visibilitychange'))
+  expect(screen.queryByText('林小安')).toBeNull()
+  visibility.mockReturnValue('visible')
+  fireEvent(document,new Event('visibilitychange'))
+  fireEvent(window,new Event('focus'))
+  expect(await screen.findByLabelText('Passport number')).toHaveValue('Draft')
+  expect(await screen.findByText('Family A')).toBeVisible()
+  expect(await screen.findByText('林小安')).toBeVisible()
+  await save()
+  expect(get).toHaveBeenCalledTimes(3)
+  expect(patch).toHaveBeenCalledWith({emergencyLinkId:linkId},'v2',expect.any(AbortSignal),null)
+})
+
+it('reloads all cards after page restoration without reusing an expired travel draft', async () => {
+  const {subjects} = await page({links:true})
+  await set('Passport number','Old draft')
+  fireEvent(window, new PageTransitionEvent('pagehide', {persisted:true}))
+  expect(screen.queryByDisplayValue('Old draft')).toBeNull()
+  fireEvent(window, new PageTransitionEvent('pageshow', {persisted:true}))
+  expect(await screen.findByLabelText('Passport number')).toHaveValue('fixture')
+  expect(await screen.findByText('Family A')).toBeVisible()
+  expect(subjects).toHaveBeenCalledTimes(2)
 })
 
 it('preserves a legacy country instead of replacing it on a different edit', async () => {
@@ -261,29 +349,22 @@ it('retries only the conflicted part of a personal save', async () => {
   expect(patch).toHaveBeenCalledTimes(2)
 })
 
-it.each([true,false])('preserves manual edits after picking family, both fields replaced = %s', async both => {
+it('switches to a blank, independent manual contact without copying family details', async () => {
   const {linkId,patch} = await page({links:true})
   vi.spyOn(FamilyContactClient.prototype,'list').mockResolvedValue([{linkId,sharing:false,available:true}])
-  const get = vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValueOnce({name:'Initial',mobile:'+886900000000'})
-    .mockRejectedValue(new MemberDetailsError('revoked',403))
+  const get = vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValue({name:'Initial',mobile:'+886900000000'})
   await set('Relationship','Old')
   await click('Choose family member')
   await click('Use contact')
   await click('Replace contact')
-  await waitFor(() => expect(screen.getByLabelText('Relationship')).toHaveValue(''))
+  await click('Enter manually')
+  expect(screen.getByLabelText('Relationship')).toHaveValue('')
+  expect(screen.getByLabelText('Contact name')).toHaveValue('')
+  expect(screen.getByLabelText('Phone')).toHaveValue('')
   await set('Contact name','Manual')
-  if (both) await set('Phone','0900000001')
+  await set('Phone','0900000001')
   await save()
-  if (!both) {
-    expect(await screen.findByText(/Sharing or contact details could not be verified/)).toBeVisible()
-    expect(screen.getByLabelText('Contact name')).toHaveValue('Manual')
-    expect(screen.getByLabelText('Phone')).toHaveValue('')
-    await save()
-    expect(patch).not.toHaveBeenCalled()
-    await set('Phone','0900000001')
-    await save()
-  }
-  expect(get).toHaveBeenCalledTimes(both ? 1 : 2)
+  expect(get).toHaveBeenCalledTimes(1)
   expect(patch).toHaveBeenCalledWith({emergencyName:'Manual',emergencyMobile:'+886900000001'},'v2',expect.any(AbortSignal),null)
 })
 
@@ -354,4 +435,29 @@ it.each([false,true])('keeps explicit blanks on a new passport retry without era
   }
   await click('Save passport details')
   expect(patch).toHaveBeenLastCalledWith({passportNumber:'EXAMPLE'},concurrent ? 'new' : null,expect.any(AbortSignal),null)
+})
+
+it('reloads saved links with current details, masks a revoked source and can detach manually', async () => {
+  const get = vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValue({name:'Latest',mobile:'+886900000001'})
+  const {family,linkId,read,patch} = await page({links:true,synced:true,relationship:'other:Aunt'})
+  await screen.findByText('Latest')
+  expect(screen.getByText('+886900000001')).toBeVisible()
+  get.mockResolvedValue({name:'New name',mobile:'+886900000002'})
+  vi.mocked(family!.listFamilyLinks).mockResolvedValue({items:[
+    {state:'linked',linkId,autoJoin:true,mutualAutoJoin:true,relationship:'mother'},
+  ]})
+  await click('Refresh contact')
+  await screen.findByText('New name')
+  expect(screen.getByText('+886900000002')).toBeVisible()
+  expect(screen.getByText('Mother')).toBeVisible()
+  read.mockResolvedValueOnce({etag:'v3',values:{emergencyLinkId:'unavailable'}})
+  await click('Refresh contact')
+  expect(await screen.findByText(/This contact is unavailable/)).toBeVisible()
+  expect(screen.queryByText('New name')).toBeNull()
+  expect(screen.queryByText('+886900000002')).toBeNull()
+  expect(patch).not.toHaveBeenCalled()
+  await click('Enter manually')
+  await set('Contact name','Manual')
+  await save()
+  expect(patch).toHaveBeenCalledWith({emergencyLinkId:null,emergencyName:'Manual'},'v3',expect.any(AbortSignal),null)
 })

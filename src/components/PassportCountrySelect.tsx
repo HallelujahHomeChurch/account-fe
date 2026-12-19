@@ -26,7 +26,7 @@ export function PassportCountrySelect({label,value,disabled,onChange}: {
     return regions.map(id => {
       const label = id === 'TW' ? t.taiwan : local.of(id) ?? id
       const aliases = id === 'TW' ? 'TWN 台灣 臺灣 台湾 中華民國 Taiwan' : ''
-      return {id, label, search: [id,label,english.of(id),aliases].join(' ').normalize('NFKC').toLowerCase()}
+      return {id, label, english: id === 'TW' ? memberCardMessages.en.taiwan : english.of(id), search: [id,label,english.of(id),aliases].join(' ').normalize('NFKC').toLowerCase()}
     }).sort((a,b) => a.id === 'TW' ? -1 : b.id === 'TW' ? 1 : a.label.localeCompare(b.label,locale))
   }, [locale,t.taiwan])
   // Preserve existing free-text values until a deliberate selection.
@@ -37,8 +37,10 @@ export function PassportCountrySelect({label,value,disabled,onChange}: {
   const items = !open ? [selected ?? unset] : term
     ? rows.filter(row => row.search.includes(term)) : [unset, ...rows]
   if (disabled) return <Select isDisabled label={label} items={[]} placeholder={selected?.label || value || t.choose}/>
-  return <SearchableSelect onOpenChange={setOpen} label={label} items={items} selectedKey={selected?.id ?? null}
+  return <><SearchableSelect onOpenChange={setOpen} label={label} items={items} selectedKey={selected?.id ?? null}
     selectedLabel={selected?.label || value || undefined} placeholder={t.choose}
     inputValue={query} onInputChange={setQuery} emptyText={m.noCountries} loadingText={m.loading}
     onSelectionChange={id => onChange(id === 'unset' ? '' : id)} />
+    {selected && locale !== 'en' && <span lang="en" className="text-sm text-[var(--color-muted)]">{selected.english}</span>}
+  </>
 }
