@@ -560,6 +560,9 @@ describe('self profile review for one registration preview', () => {
     await expect(new MemberSubjectClient(fixture('duplicate').send,subject).registrationSubjects(signal)).rejects.toThrow()
   })
   it.each(['excess','empty-value','raw','duplicate-name','unsorted','unrequested','elapsed','late'])('refuses a malformed %s reply', async scenario => {
+    // The late fixture is 181 seconds from issue. Crossing a wall-clock
+    // second before validation would make it valid at the 180-second limit.
+    if (scenario === 'late') vi.useFakeTimers({ toFake: ['Date'] })
     const client = new MemberSubjectClient(fixture(scenario).send, subject)
     await client.subjects('123450',signal)
     await expect(client.reviewRegistration(scope,['name','phone'],'123451',signal)).rejects.toThrow()
