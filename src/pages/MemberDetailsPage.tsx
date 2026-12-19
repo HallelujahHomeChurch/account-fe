@@ -316,7 +316,13 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
         <Form onSubmit={event => submit(event, slots)} autoComplete="off">
           <fieldset disabled={disabled} className="member-details-fields">
             <legend className="sr-only">{t.title}</legend>
-            {slots && <h3>{labels.basic}</h3>}
+            {slots && <div className="member-wide flex flex-wrap items-center justify-between gap-2">
+              <h3>{labels.basic}</h3>
+              {editor.etag && <AlertDialog title={labels.clearBasic} description={labels.confirmBasic}
+                trigger={<Button variant="ghost" aria-label={labels.clearBasic} isDisabled={disabled}>{t.remove}</Button>}
+                closeLabel={authLabels.cancel} cancelLabel={authLabels.cancel} confirmLabel={t.remove}
+                onConfirm={() => write(null)} />}
+            </div>}
             {(['familyName', 'givenName', 'gender', 'identityDocument'] as const).map((field) =>
               field === 'gender' ? (
                 <div className={slots ? 'member-person-row' : undefined} key={field}>
@@ -365,11 +371,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
           )}
           <div className="member-details-actions">
             {slots ? <>
-              {editor.etag && <AlertDialog title={labels.clearBasic} description={labels.confirmBasic}
-                trigger={<Button variant="ghost" isDisabled={disabled}>{labels.clearBasic}</Button>}
-                closeLabel={authLabels.cancel} cancelLabel={authLabels.cancel} confirmLabel={labels.clearBasic}
-                onConfirm={() => write(null)} />}
-              <Button type="submit" isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
+              <Button type="submit" aria-label={cards.save} isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.saveShort}</Button>
             </> : <>
             <Button type="submit" isDisabled={disabled}>
               {t.save}

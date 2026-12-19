@@ -26,3 +26,21 @@ it('reveals chrome on upward scroll and pins it during search or route changes',
     expect(screen.getByTestId('chrome')).toHaveAttribute('data-visible', 'true')
   } finally { spy.mockRestore() }
 })
+
+it('restores navigation at the end of the page even on a short final scroll', async () => {
+  let y = 0
+  const offset = vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => y)
+  const height = vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(innerHeight + 100)
+  try {
+    render(<Chrome />)
+    y = 91
+    fireEvent.scroll(window)
+    await waitFor(() => expect(screen.getByTestId('chrome')).toHaveAttribute('data-visible', 'false'))
+    y = 100
+    fireEvent.scroll(window)
+    await waitFor(() => expect(screen.getByTestId('chrome')).toHaveAttribute('data-visible', 'true'))
+  } finally {
+    height.mockRestore()
+    offset.mockRestore()
+  }
+})

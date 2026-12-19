@@ -21,6 +21,7 @@ import {
 import { normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { PassportPhotoPanel } from './PassportPhotoPanel'
 
+const passportCountries = ['nationality', 'issuingCountry'] as const
 type TextSection = 'additional' | 'travel' | 'emergency'
 type Section = 'basic' | TextSection | 'photo'
 type Context = { owner: string; send: MemberTransportFetch; session: string; paused: boolean; onDirty: (dirty: boolean) => void }
@@ -190,14 +191,16 @@ function MemberCards({renderBasic, familyCard, photoEnabled, contacts, ...contex
           emergency: <section aria-label={labels.emergency} className="member-subsection">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3>{labels.emergency}</h3>
-              {family && contacts && emergency.ready && <FamilyContactPicker client={family} contacts={contacts}
-                disabled={busy} hasValues={emergency.hasContact} onPick={emergency.pick} />}
+              <div className="flex flex-wrap items-center gap-2">
+                {emergency.clear}
+                {family && contacts && emergency.ready && <FamilyContactPicker client={family} contacts={contacts}
+                  disabled={busy} hasValues={emergency.hasContact} onPick={emergency.pick} />}
+              </div>
             </div>
             <div className="member-contact-grid">
               {emergency.field('emergencyName')}{emergency.field('emergencyRelationship')}{emergency.field('emergencyMobile')}
             </div>
             {emergency.feedback}
-            {emergency.clear}
           </section>,
           busy, dirty: extra.changed || emergency.changed,
           validate: () => extra.validate() && emergency.validate(),
@@ -218,7 +221,7 @@ function MemberCards({renderBasic, familyCard, photoEnabled, contacts, ...contex
           {travel.feedback}
           <div className="member-details-actions">
             {travel.clear}
-            {travel.ready && <Button isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
+            {travel.ready && <Button aria-label={cards.savePassport} isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.saveShort}</Button>}
           </div>
         </section>
         {photoEnabled && <section className="member-subsection">
@@ -238,7 +241,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   const s = sectionMessages[locale]
   const t = selfProfileMessages[locale]
   const [editor, setEditor] = useState<Editor>()
-  const [draft, setDraft] = useState<Record<string, string>>()
+  const [draft, setDraft] = useState<{ edits: Record<string,string>; omitted: string[] }>()
   const [values, setValues] = useState<Record<string, string>>({})
   const [phone, setPhone] = useState(splitMobile(null))
   const [busy, setBusy] = useState(false)
@@ -285,7 +288,9 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   function restore(keep: boolean) {
     if (!editor || !draft) return
     if (!keep) {setPicked(undefined); setRecheckFailed(false)}
-    const next = keep ? { ...editor.original, ...draft } : editor.original
+    const next = keep ? { ...editor.original, ...draft.edits } : editor.original
+    // Suppress defaults again on a new record, never clear a concurrently saved value.
+    if (keep && !editor.etag) for (const key of draft.omitted) next[key] = ''
     setValues(next)
     setPhone(splitMobile(next.emergencyMobile ?? null))
     setDraft(undefined)
@@ -335,8 +340,12 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
         }
       }
       // Defaults belong only to the first write. Never replay them over a concurrent edit.
-      const patch = section === 'travel' && !editor.etag && values.issuingCountry === undefined
-        ? {...changes, issuingCountry:'TW'} : changes
+      const patch = {...changes}
+      if (section === 'travel' && !editor.etag) {
+        for (const key of passportCountries) {
+          if (values[key] === undefined) patch[key] = 'TW'
+        }
+      }
       if (pending) await editor.client.reconcile(signal, null)
       else await editor.client.patch(clear ? Object.fromEntries(fields.map(k => [k, null])) : patch, editor.etag, signal, null)
       signal.throwIfAborted()
@@ -353,7 +362,10 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
       // A failed write may have raced a newer edit. Preserve only local
       // changes and require a fresh read plus an explicit merge decision.
       if (editor && dirty && !clear) {
-        setDraft(Object.fromEntries(Object.keys(changes).map(key => [key, values[key] ?? changes[key] ?? ''])))
+        const edits = Object.fromEntries(Object.keys(changes).map(key => [key, values[key]]))
+        const omitted = section === 'travel' && !editor.etag
+          ? passportCountries.filter(key => values[key] === '') : []
+        setDraft({edits, omitted})
       }
       setEditor(undefined)
       setValues({})
@@ -370,7 +382,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
     <Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div> : <Skeleton label={m.loading} />
     : draft ? <>
       <p role="alert">{m.conflict}</p>
-      <ul>{Object.keys(draft).map(key => <li key={key}>{s[key as keyof typeof s]}</li>)}</ul>
+      <ul>{Object.keys(draft.edits).map(key => <li key={key}>{s[key as keyof typeof s]}</li>)}</ul>
       <Button onPress={() => restore(true)}>{m.keep}</Button>
       <Button variant="secondary" onPress={() => restore(false)}>{m.latest}</Button>
     </> : <>
@@ -390,7 +402,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
 
   function field(key: string) {
     if (!ready || paused) return null
-    if (key === 'emergencyMobile') return <MobileNumberField draft={phone} label={s.emergencyMobile} name={key}
+    if (key === 'emergencyMobile') return <MobileNumberField draft={phone} label={c.phone} name={key}
       invalid={invalid === key} isDisabled={busy} onDirty={next => {
         setPhone(next)
         edit(key, normalizeMobile(next.number, next.country) ?? '')
@@ -403,9 +415,9 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
     if (key === 'nationality' || key === 'issuingCountry') {
       const issuer = key === 'issuingCountry'
       return <PassportCountrySelect label={issuer ? c.issuer : s.nationality} disabled={busy}
-        value={values[key] ?? (issuer && !editor?.etag ? 'TW' : '')} onChange={value => edit(key,value)}/>
+        value={values[key] ?? (!editor?.etag ? 'TW' : '')} onChange={value => edit(key,value)}/>
     }
-    const labels:Record<string,string> = {address:c.address, passportFamilyName:c.surname,
+    const labels:Record<string,string> = {address:c.address, emergencyName:c.contactName, passportFamilyName:c.surname,
       passportGivenName:c.given, emergencyRelationship:c.emergencyRelationship}
     return <TextField name={key} autoComplete="off" value={values[key] ?? ''}
       isInvalid={invalid === key} isDisabled={busy} onChange={value => edit(key, value)}>
@@ -416,9 +428,9 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
     hasContact: !!(values.emergencyName || values.emergencyMobile || values.emergencyRelationship),
     save: () => { if (changed) void submit() },
     clear: ready && editor && Object.keys(editor.original).length > 0 &&
-      <AlertDialog title={t.clearSection} description={t.confirmSection}
-        trigger={<Button variant="ghost" isDisabled={!canSubmit}>{t.clearSection}</Button>}
+      <AlertDialog title={title} description={t.confirmSection}
+        trigger={<Button variant="ghost" aria-label={m.remove + " " + title} isDisabled={!canSubmit}>{m.remove}</Button>}
         closeLabel={messages.security.cancel} cancelLabel={messages.security.cancel}
-        confirmLabel={t.clearSection} onConfirm={() => submit(true)} />,
+        confirmLabel={m.remove} onConfirm={() => submit(true)} />,
   }
 }

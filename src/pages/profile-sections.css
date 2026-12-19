@@ -66,7 +66,14 @@
 .member-person-row { display: contents; }
 .member-wide, .member-details-fields > h3 { grid-column: 1 / -1; }
 .member-wide:empty { display: none; }
-.member-contact-grid { display: grid; gap: 1rem; }
+.member-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 1rem;
+}
+.member-contact-grid .member-mobile-row { grid-column: 1 / -1; }
+.member-details-page .member-contact-grid .hhc-field__label { overflow-wrap: anywhere; }
 .member-details-page :is(.member-contact-grid,.member-details-fields) > * { min-width: 0; }
 .member-details-page .member-details-actions { justify-content: flex-end; margin-top: .75rem; }
 .member-details-page :is(.hhc-date-picker__group,.hhc-searchable-select__trigger,.hhc-select__trigger) {
@@ -76,8 +83,6 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 @media (min-width: 960px) {
-  .member-contact-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,2fr); }
-  .member-details-page .member-contact-grid .member-mobile-row { grid-column: auto; }
   .member-details-page .profile-section-fields .member-details-fields:has(.member-person-row) {
     grid-template-columns: repeat(6, minmax(0,1fr));
   }
@@ -90,5 +95,5 @@
     grid-template-columns: repeat(2, minmax(0,1fr));
   }
   .member-person-row > *, .member-person-row ~ * { grid-column: 1 / -1; }
-  .member-details-page .member-details-actions > button { width: 100%; }
+  .member-details-page .member-details-actions > button { flex: 1 1 auto; }
 }

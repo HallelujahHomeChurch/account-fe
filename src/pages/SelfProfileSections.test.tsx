@@ -104,7 +104,7 @@ it('preserves basic drafts while editing all text sections with the photo featur
   await screen.findByText(/Changes saved/)
   expect(patch).toHaveBeenLastCalledWith({birthDate:'2020-02-29',address:'Fixture'},'v2',expect.any(AbortSignal),null)
   await set('Contact name','Test')
-  await set('Phone (+country code)','0900000000')
+  await set('Phone','0900000000')
   await set('Relationship','Fixture')
   await save()
   expect(saveBasic).toHaveBeenCalledOnce()
@@ -116,10 +116,10 @@ it('preserves basic drafts while editing all text sections with the photo featur
   expect(screen.getByRole('group',{name:'Expiry date'})).toBeVisible()
   expect(screen.getByText('Nationality')).toBeVisible()
   expect(screen.getByText('Issuing country')).toBeVisible()
-  await userEvent.click(within(screen.getByRole('region',{name:'Passport details'})).getByRole('button',{name:'Clear this section'}))
+  await userEvent.click(within(screen.getByRole('region',{name:'Passport details'})).getByRole('button',{name:'Clear Passport details'}))
   const dialog = await screen.findByRole('alertdialog')
   expect(patch).toHaveBeenCalledTimes(2)
-  await userEvent.click(within(dialog).getByRole('button',{name:'Clear this section'}))
+  await userEvent.click(within(dialog).getByRole('button',{name:'Clear'}))
   expect(patch).toHaveBeenLastCalledWith(Object.fromEntries(sectionFields.travel.map(key=>[key,null])),'v3',expect.any(AbortSignal),null)
   expect(subjects).toHaveBeenCalledTimes(1)
   expect(await screen.findByLabelText('Given name')).toHaveValue('Unsaved')
@@ -226,18 +226,23 @@ it.each([true,false])('checks sharing again before saving a contact, still share
   }
 })
 
-it('defaults only a new passport issuer and writes nothing until a member saves', async () => {
+it('defaults both new passport countries and writes nothing until a member saves', async () => {
   const {patch} = await page({travel:''})
-  expect(await screen.findByText('Republic of China (Taiwan)',{selector:'span'})).toBeVisible()
+  expect(await screen.findByRole('button',{name:/Nationality.*Taiwan/})).toBeVisible()
+  expect(screen.getByRole('button',{name:/Issuing country.*Taiwan/})).toBeVisible()
+  expect(screen.getByRole('button',{name:'Save personal details'})).toHaveTextContent(/^Save$/)
+  expect(screen.getByRole('button',{name:'Save passport details'})).toHaveTextContent(/^Save$/)
+  expect(screen.getByRole('button',{name:'Clear basic details only'})).toHaveTextContent(/^Clear$/)
   expect(patch).not.toHaveBeenCalled()
   await set('Passport number','EXAMPLE')
   await click('Save passport details')
-  expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE', issuingCountry:'TW'},null,expect.any(AbortSignal),null)
+  expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE', issuingCountry:'TW', nationality:'TW'},null,expect.any(AbortSignal),null)
 })
 
 it('preserves a legacy country instead of replacing it on a different edit', async () => {
   const {patch} = await page({travel:'Legacy value'})
   expect(await screen.findByText('Legacy value')).toBeVisible()
+  expect(screen.getByRole('button',{name:/Nationality/})).not.toHaveTextContent('Taiwan')
   await set('Passport number','EXAMPLE')
   await click('Save passport details')
   expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE'},'v3',expect.any(AbortSignal),null)
@@ -267,15 +272,15 @@ it.each([true,false])('preserves manual edits after picking family, both fields 
   await click('Replace contact')
   await waitFor(() => expect(screen.getByLabelText('Relationship')).toHaveValue(''))
   await set('Contact name','Manual')
-  if (both) await set('Phone (+country code)','0900000001')
+  if (both) await set('Phone','0900000001')
   await save()
   if (!both) {
     expect(await screen.findByText(/Sharing or contact details could not be verified/)).toBeVisible()
     expect(screen.getByLabelText('Contact name')).toHaveValue('Manual')
-    expect(screen.getByLabelText('Phone (+country code)')).toHaveValue('')
+    expect(screen.getByLabelText('Phone')).toHaveValue('')
     await save()
     expect(patch).not.toHaveBeenCalled()
-    await set('Phone (+country code)','0900000001')
+    await set('Phone','0900000001')
     await save()
   }
   expect(get).toHaveBeenCalledTimes(both ? 1 : 2)
@@ -319,5 +324,34 @@ it('offers only matching countries while searching, including TWN and foreign pa
   expect(screen.getAllByRole('option')).toHaveLength(1)
   await userEvent.click(screen.getByRole('option',{name:'Japan'}))
   await click('Save passport details')
-  expect(patch).toHaveBeenCalledWith({issuingCountry:'JP'},null,expect.any(AbortSignal),null)
+  expect(patch).toHaveBeenCalledWith({issuingCountry:'JP',nationality:'TW'},null,expect.any(AbortSignal),null)
+})
+
+it('respects an explicit blank nationality when saving a new passport', async () => {
+  const {patch} = await page({travel:''})
+  await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
+  await userEvent.click(await screen.findByRole('option',{name:'Not provided'}))
+  await set('Passport number','EXAMPLE')
+  await click('Save passport details')
+  expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE',issuingCountry:'TW'},null,expect.any(AbortSignal),null)
+})
+
+it.each([false,true])('keeps explicit blanks on a new passport retry without erasing concurrent countries, concurrent = %s', async concurrent => {
+  const {read,patch} = await page({travel:''})
+  for (const name of [/Nationality/, /Issuing country/]) {
+    await userEvent.click(await screen.findByRole('button',{name}))
+    await userEvent.click(await screen.findByRole('option',{name:'Not provided'}))
+  }
+  await set('Passport number','EXAMPLE')
+  patch.mockRejectedValueOnce(new MemberDetailsError('unavailable',503))
+  await click('Save passport details')
+  if (concurrent) read.mockResolvedValueOnce({etag:'new',values:{nationality:'JP',issuingCountry:'JP'}})
+  await click('Reload')
+  await click('Keep my draft')
+  for (const name of [/Nationality/, /Issuing country/]) {
+    const trigger = await screen.findByRole('button',{name})
+    expect(trigger).toHaveTextContent(concurrent ? 'Japan' : 'Select a country')
+  }
+  await click('Save passport details')
+  expect(patch).toHaveBeenLastCalledWith({passportNumber:'EXAMPLE'},concurrent ? 'new' : null,expect.any(AbortSignal),null)
 })
