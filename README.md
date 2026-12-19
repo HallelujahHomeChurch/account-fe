@@ -238,7 +238,7 @@ sharing is a separate opt-in.
 of `family_review_enabled` for dependent applications. Both require member
 eligibility. Enter the verified email of a family member. The generic acknowledgement
 does not reveal whether it matched. Only the recipient sees a pending invitation
-in their account, valid for 15 minutes. No external email is sent. Confirming
+in their account, valid for 7 days. Resending does not extend a pending invitation. New invitations also trigger a notification email linking to the family list. The link does not grant consent. Confirming
 a direct family link groups both members automatically for shared events.
 A link grants no proxy access. Leaving a group stops automatic rejoining for
 that event. Members still register individually.
