@@ -122,10 +122,18 @@ it.each(['/profile', '/profile/member-details'])('surfaces a pending family requ
 })
 
 it('rejects mixed subjects before reading or uploading additional data', async () => {
-  const {read,perform} = await page({mixed:true})
+  const {read,perform,subjects} = await page({mixed:true,links:true})
   expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load/)
   expect(read).not.toHaveBeenCalled()
   expect(perform).not.toHaveBeenCalled()
+  for (const id of ['personal','family','passport']) expect(document.getElementById(id)).toBeVisible()
+  expect(screen.getByRole('button',{name:'Save personal details'})).toBeDisabled()
+  expect(screen.queryByLabelText('Passport number')).toBeNull()
+  await set('Family name','Draft')
+  subjects.mockResolvedValue([person])
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button'))
+  expect(await screen.findByLabelText('Passport number')).toBeVisible()
+  expect(screen.getByLabelText('Family name')).toHaveValue('Draft')
 })
 
 it('preserves basic drafts while editing all text sections with the photo feature off', async () => {
