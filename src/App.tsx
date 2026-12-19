@@ -1,10 +1,10 @@
+import { registrationMessages } from './i18n/registrations'
 import { FamilyCount, useFamilyInbox } from './lib/family-inbox'
 import { ProfileSectionsPage } from './pages/ProfileSectionsPage'
 import { sectionMessages } from './i18n/sections'
 import { FamilyPage } from './pages/FamilyPage'
 import { familyMessages } from './i18n/family'
 import { RegistrationsPage } from './pages/RegistrationsPage'
-import { registrationMessages } from './i18n/registrations'
 import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
@@ -121,7 +121,6 @@ function LayoutContent() {
     ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
     ...(slots.family ? [{ icon: UserRound, label: slots.family === 'review' ? familyMessages[locale].title : familyTitle, path: '/family' }] : []),
-    ...(owner ? [{ icon: CalendarDays, label: registrationMessages[locale].title, path: '/registrations' }] : []),
   ]
 
   const navigation = [...primaryItems, ...moreItems]
@@ -147,7 +146,6 @@ function LayoutContent() {
     ...(memberAllowed ? [{ id: 'member-details', label: memberDetailsMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/member-details' }] : []),
     ...(sections ? [{ id: 'profile-sections', label: sectionMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/sections' }] : []),
     ...(familyClient ? [{ id: 'family', label: familyTitle, category: t.search.more, keywords: [], to: familyPath }] : []),
-    { id: 'registrations', label: registrationMessages[locale].title, category: t.search.more, keywords: [], to: '/registrations' },
   ] : []
   const active = (path: string) => location.pathname === path ||
     (location.pathname.startsWith(`${path}/`) && !navigation.some(item => item.path === location.pathname))
@@ -281,7 +279,9 @@ function LayoutContent() {
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || ((familyLinks || familyReview) && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
                 : <Navigate replace to="/profile" />} />
-              <Route element={owner ? <RegistrationsPage key={owner} pilot={selfReview
+              <Route element={owner && !location.hash
+                ? <RegistrationDirectoryLink href={publicSiteUrl + '/' + locale + '/registrations#mine'} />
+                : owner ? <RegistrationsPage key={owner} pilot={selfReview
                 ? { owner, send: selfReview, selfService: true, hasAuthenticator, checking: !memberAllowed }
                 : sections ? { owner, send: sections.bind(auth.api) } : undefined} /> : <Navigate replace to="/profile" />} path="/registrations" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
@@ -339,4 +339,12 @@ export default function Layout() {
       <AnalyticsBoundary><LayoutContent /></AnalyticsBoundary>
     </ToastProvider>
   )
+}
+
+// Keep event, desk and existing receipt deep links on their authenticated
+// handlers. Only a bare bookmark moves to the public directory.
+function RegistrationDirectoryLink({ href }: { href: string }) {
+  const { locale } = useLocale()
+  useEffect(() => { window.location.replace(href) }, [href])
+  return <a href={href} rel="noreferrer">{registrationMessages[locale].title}</a>
 }

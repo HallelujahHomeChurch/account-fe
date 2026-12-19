@@ -93,9 +93,11 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
   expect(await screen.findByText('Family A')).toBeVisible()
   if (mobile) {
     expect(nav.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['More','My account'])
-    await userEvent.click(nav.getByRole('button', {name:'More'}))
-    expect(await screen.findAllByRole('menuitem')).not.toHaveLength(0)
-    expect(screen.queryByRole('menuitem', {name:'Member details'})).toBeNull()
+    // Family is embedded and this account has no other optional actions.
+    const more = nav.getByRole('button', {name:'More'})
+    expect(more).toBeDisabled()
+    expect(more).toHaveAccessibleDescription(/.+/)
+    expect(screen.queryByRole('menuitem')).toBeNull()
   }
 })
 
