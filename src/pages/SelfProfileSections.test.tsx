@@ -474,3 +474,54 @@ it('reloads saved links with current details, masks a revoked source and can det
   await save()
   expect(patch).toHaveBeenCalledWith({emergencyLinkId:null,emergencyName:'Manual'},'v3',expect.any(AbortSignal),null)
 })
+
+it('keeps the linked contact and focus during a slow poll, then updates or masks it', async () => {
+  const timers = vi.spyOn(window,'setInterval')
+  const get = vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValue({name:'First',mobile:'+886900000001'})
+  const {linkId,read,patch} = await page({links:true,synced:true})
+  const original = await screen.findByText('First')
+  const tick = () => act(async()=>{
+    for (const [fn,delay] of timers.mock.calls) if (delay===60_000 && typeof fn==='function') fn()
+  })
+  const button = screen.getByRole('button',{name:'Refresh contact'})
+  button.focus()
+  let finish!: () => void
+  read.mockImplementationOnce(()=>new Promise(resolve=>{
+    finish = () => resolve({etag:'v3',values:{emergencyLinkId:linkId}})
+  }))
+  await tick()
+  expect(original).toBeVisible()
+  expect(button).toHaveFocus()
+  await act(async()=>finish())
+  expect(screen.getByText('First')).toBe(original)
+  expect(button).toHaveFocus()
+  get.mockResolvedValue({name:'Updated',mobile:'+886900000002'})
+  await tick()
+  expect(await screen.findByText('Updated')).toBeVisible()
+  expect(button).toHaveFocus()
+  read.mockResolvedValueOnce({etag:'v3',values:{emergencyLinkId:'unavailable'}})
+  await tick()
+  expect(await screen.findByText(/This contact is unavailable/)).toBeVisible()
+  expect(screen.queryByText('Updated')).toBeNull()
+  expect(patch).not.toHaveBeenCalled()
+})
+
+it('ignores a delayed background response after switching to a manual draft', async () => {
+  const timers = vi.spyOn(window,'setInterval')
+  vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValue({name:'Synced',mobile:'+886900000001'})
+  const {read,patch} = await page({links:true,synced:true})
+  await screen.findByText('Synced')
+  let finish!: () => void
+  read.mockImplementationOnce(()=>new Promise(resolve=>{
+    finish = () => resolve({etag:'new',values:{emergencyLinkId:'unavailable'}})
+  }))
+  await act(async()=>{
+    for (const [fn,delay] of timers.mock.calls) if (delay===60_000 && typeof fn==='function') fn()
+  })
+  await click('Enter manually')
+  await set('Contact name','Draft')
+  await act(async()=>finish())
+  expect(screen.getByLabelText('Contact name')).toHaveValue('Draft')
+  expect(screen.queryByText('Synced')).toBeNull()
+  expect(patch).not.toHaveBeenCalled()
+})
