@@ -21,7 +21,10 @@ function show(manager: boolean) {
   render(<RegistrationWindows owner="owner" send={vi.fn()} client={client} api={api} reload={vi.fn()} />)
   return api
 }
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  history.replaceState(null, '', '/')
+})
 
 it('shows the schedule but no trial or management actions to a regular member', async () => {
   const api = show(false)
@@ -32,6 +35,7 @@ it('shows the schedule but no trial or management actions to a regular member', 
 })
 
 it('keeps trial decisions and clearing restricted to the selected desk', async () => {
+  history.replaceState(null, '', '#event-' + event.eventId)
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const api = show(true)
   const desk = await screen.findByRole('button', { name: /Registration management/ })
@@ -44,6 +48,7 @@ it('keeps trial decisions and clearing restricted to the selected desk', async (
   await waitFor(() => expect(api.decide).toHaveBeenCalledWith({
     eventId: event.eventId, entryId: row.entryId, entryVersion: row.entryVersion, mode: 'trial', decision: 'approve',
   }))
+  await waitFor(() => expect(api.query).toHaveBeenCalledTimes(2))
   confirm.mockReturnValue(false)
   fireEvent.click(await screen.findByText('Clear trials'))
   expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Annual event · 1 · '))

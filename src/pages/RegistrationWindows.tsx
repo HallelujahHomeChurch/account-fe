@@ -1,5 +1,5 @@
 import { Button, Card } from '@hallelujahhomechurch/ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RegistrationWindowDesk, RegistrationWindowDeskRow, RegistrationWindowMemberList, RegistrationWindowMode, RegistrationWindowSummary } from '@hallelujahhomechurch/operations-client'
 import { windowMessages } from '../i18n/registration-window'
 import { registrationMessages } from '../i18n/registrations'
@@ -22,6 +22,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   const { locale } = useLocale()
   const w = windowMessages[locale]
   const t = registrationMessages[locale]
+  const positioned = useRef('')
   const [deskId, openDesk] = useState<string>()
   const [data, setData] = useState<RegistrationWindowMemberList>()
   const [failed, setFailed] = useState(false)
@@ -47,7 +48,9 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
     if (!data) return
     function locate() {
       const target = data?.rows.find(row => window.location.hash === '#event-' + row.eventId)
-      if (!target) return
+      if (!target) { positioned.current = ''; return }
+      if (positioned.current === target.eventId) return
+      positioned.current = target.eventId
       openDesk(undefined)
       document.getElementById('event-' + target.eventId)?.scrollIntoView?.({ block: 'center' })
     }
