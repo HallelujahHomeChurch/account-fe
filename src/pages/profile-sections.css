@@ -75,8 +75,14 @@
   /* Keep absolute accessibility inputs within the independently scrolling panel. */
   position: relative;
   container: member / inline-size;
+  align-content: start;
+  overflow-anchor: none;
   width: min(100%, 820px);
   gap: 6px;
+}
+.member-details-page #family[aria-busy="true"] {
+  height: var(--member-family-height, auto);
+  overflow: hidden;
 }
 .member-details-page .settings-card { box-shadow: none; border-radius: 18px; }
 .member-details-page .hhc-card__header { padding-bottom: 14px; }

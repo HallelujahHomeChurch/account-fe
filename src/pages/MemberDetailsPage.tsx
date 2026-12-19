@@ -7,7 +7,7 @@ import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { AlertDialog, Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
-import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useLayoutEffect, type RefObject, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { normalizeMobile, splitMobile } from '../lib/mobile-number'
@@ -47,7 +47,8 @@ function normalized(editor: Draft) {
   }
 }
 
-export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = false, photoEnabled = false, suspended = false }: {
+export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false, selfEnabled = false, photoEnabled = false, suspended = false }: {
+  visibleSession?: RefObject<((signal: AbortSignal) => Promise<boolean>) | null>
   draft?: MemberDraft
   familyEnabled?: boolean
   selfEnabled?: boolean
@@ -90,6 +91,42 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
   const [notice, setNotice] = useState<keyof typeof t | ''>('')
   const [latest, setLatest] = useState<Latest>()
   const [revision, setRevision] = useState(0)
+  const page = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (!visibleSession || !selfEnabled || suspended || !client || !editor?.session || state !== 'ready') return
+    visibleSession.current = signal => client.binding === editor.session ? client.sameSession(signal) : Promise.resolve(false)
+    return () => { visibleSession.current = null }
+  }, [visibleSession, selfEnabled, suspended, client, editor?.session, state])
+
+  // Keep the scroll range while private fields are masked on a true background transition.
+  const scroll = useRef<{ documentTop: number; panelTop: number } | null>(null)
+  const masked = suspended || state === 'loading'
+  useLayoutEffect(() => {
+    const node = page.current
+    if (!selfEnabled || !node || masked) return
+    node.style.removeProperty('min-height')
+    const panel = node.closest('.account-content')
+    const root = document.scrollingElement
+    // WebKit can reset either scroll container while the form is masked.
+    if (scroll.current) {
+      if (root) root.scrollTop = scroll.current.documentTop
+      if (panel) panel.scrollTop = scroll.current.panelTop
+      scroll.current = null
+    }
+    const reserve = () => {
+      scroll.current ??= { documentTop: root?.scrollTop ?? 0, panelTop: panel?.scrollTop ?? 0 }
+      node.style.minHeight = node.offsetHeight + 'px'
+      const family = node.querySelector<HTMLElement>('#family')
+      if (family) node.style.setProperty('--member-family-height', family.offsetHeight + 'px')
+    }
+    // Reserve before React removes fields, otherwise browsers clamp the scroll offset.
+    document.addEventListener('visibilitychange', reserve, true)
+    window.addEventListener('pagehide', reserve, true)
+    return () => {
+      document.removeEventListener('visibilitychange', reserve, true)
+      window.removeEventListener('pagehide', reserve, true)
+    }
+  }, [masked, selfEnabled])
   useProfileUpdate(state === 'ready' && !unsaved && !suspended && !editor?.pending)
   const request = useRef<AbortController | null>(null)
   useEffect(() => {
@@ -399,7 +436,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
   </>
   }
   return (
-    <section className="account-document member-details-page" data-sentry-block data-sentry-mask>
+    <section ref={page} className="account-document member-details-page" data-sentry-block data-sentry-mask>
       {dataRouter ? <DirtyNavigationGuard dirty={unsaved} message={t.leave} /> : null}
       <div className="page-heading member-heading">
         <h1>{t.title}</h1>

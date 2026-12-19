@@ -55,7 +55,7 @@ async function page({ self = true, photo = true, mfa = true, mixed = false, link
     <App />
   </AuthProvider></LocaleProvider></MemoryRouter>)
   if (path !== '/profile') await screen.findByLabelText('Family name')
-  return { binding, subjects, read, patch, perform, saveBasic, linkId, family:api.family }
+  return { operations, binding, subjects, read, patch, perform, saveBasic, linkId, family:api.family }
 }
 
 it.each([true, false])('exposes the full member form and navigation on mobile=%s', async mobile => {
@@ -178,6 +178,39 @@ it('preserves basic drafts while editing all text sections with the photo featur
   expect(await screen.findByLabelText('Given name')).toHaveValue('Unsaved')
 })
 
+it('keeps the focused draft mounted during a visible recheck and hides it on lost eligibility', async () => {
+  const {operations} = await page({links:true})
+  const check = vi.spyOn(MemberDetailsClient.prototype,'sameSession').mockResolvedValue(true)
+  await set('Passport number','Draft')
+  const input = screen.getByLabelText('Passport number')
+  input.focus()
+  fireEvent(window,new Event('focus'))
+  await waitFor(() => expect(check).toHaveBeenCalledOnce())
+  expect(screen.getByLabelText('Passport number')).toBe(input)
+  expect(input).toHaveFocus()
+  expect(input).toHaveValue('Draft')
+  expect(MemberDetailsClient.prototype.load).toHaveBeenCalledOnce()
+  operations.getMyAccess.mockResolvedValue({memberDetailsEligible:false,responsibilities:[]})
+  fireEvent(window,new Event('focus'))
+  await waitFor(() => expect(input).not.toBeInTheDocument())
+})
+
+it('does not pull the user back to the family anchor on resume', async () => {
+  await page({links:true,path:'/profile/member-details#family'})
+  await waitFor(() => expect(document.getElementById('family')).toHaveFocus())
+  const panel = document.querySelector<HTMLElement>('.account-content')!
+  panel.scrollTop = 640
+  const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  fireEvent(document,new Event('visibilitychange'))
+  expect(screen.queryByLabelText('Family name')).toBeNull()
+  panel.scrollTop = 0
+  visible.mockReturnValue('visible')
+  fireEvent(document,new Event('visibilitychange'))
+  await screen.findByLabelText('Family name')
+  expect(panel.scrollTop).toBe(640)
+  expect(document.getElementById('family')).not.toHaveFocus()
+})
+
 it('restores the same-session draft across foreground switching, then discards it after a session change', async () => {
   const {binding} = await page()
   await set('Address','Short-lived draft')
@@ -189,6 +222,7 @@ it('restores the same-session draft across foreground switching, then discards i
   expect(await screen.findByLabelText('Address')).toHaveValue('Short-lived draft')
   binding.mockReturnValue('b'.repeat(64))
   fireEvent(window,new Event('focus'))
+  await waitFor(() => expect(MemberDetailsClient.prototype.load).toHaveBeenCalledTimes(3))
   expect(await screen.findByLabelText('Family name')).toBeVisible()
   expect(screen.queryByDisplayValue('Short-lived draft')).toBeNull()
 })
