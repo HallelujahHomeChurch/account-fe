@@ -1,9 +1,10 @@
+import { FamilyCount } from '../lib/family-inbox'
 import { FamilyRelationshipField } from '../components/FamilyRelationshipField'
 import { relationshipLabel, relationshipMessages } from '../i18n/family-relationship'
 import { isFamilyRelationship, type FamilyRelationship, type FamilyLink, type FamilyLinkInput, type FamilyMatch } from '@hallelujahhomechurch/account-client'
 import { AlertDialog, Avatar, Button, Card, Dialog, Form, Input, Label, Skeleton, Switch, TextField } from '@hallelujahhomechurch/ui'
 import { Check, ChevronRight, Plus, UsersRound } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { familyMessages } from '../i18n/family'
 import { familyLabel, familyLinkMessages } from '../i18n/family-links'
 import { useLocale } from '../i18n/locale-context'
@@ -38,12 +39,15 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
   const [view, setView] = useState<View>()
   const [issue, setIssue] = useState<Issue>()
   const active = useRef<AbortController | null>(null)
+  const report = useContext(FamilyCount)
+  const background = useRef<AbortController | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const accepting = useRef<string | null>(null)
   const restoreFocus = useRef(false)
 
   const refresh = useCallback(async (input?: Change) => {
     if (active.current) return
+    background.current?.abort()
     const request = new AbortController()
     active.current = request
     setIssue(undefined)
@@ -60,7 +64,7 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
       const { items, discoverable } = await memberDeadline(request.signal, signal => client.listFamilyLinks(signal))
       if (request.signal.aborted) return
       if (items.some(item => item.state !== 'linked' && !item.expiresAt)) throw new Error()
-      const notice = input?.action === 'invite_email' || input?.action === 'invite_choice' ? 'sent' : input?.action === 'withdraw_email' ? 'withdrawn'
+      const notice = input?.action === 'invite_email' || input?.action === 'invite_choice' ? 'sent' : input?.action === 'withdraw_sent' ? 'withdrawn'
         : input?.action === 'share' ? 'shareSaved' : undefined
       setView(currentLinks({ items, discoverable, notice }))
     } catch (error) {
@@ -82,8 +86,43 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
   }, [refresh])
 
   useEffect(() => {
-    onPendingChange?.(view?.items.filter(row => row.state === 'confirm').length ?? 0)
-  }, [view, onPendingChange])
+    if (!view) return
+    const count = view.items.filter(row => row.state === 'confirm').length
+    onPendingChange?.(count)
+    report(count)
+  }, [view, onPendingChange, report])
+
+  useEffect(() => {
+    const blocked = () => document.hidden || active.current || document.querySelector('[role="dialog"],[role="alertdialog"]')
+    async function sync() {
+      if (background.current || blocked()) return
+      const request = new AbortController()
+      background.current = request
+      try {
+        const result = await memberDeadline(request.signal,signal=>client.listFamilyLinks(signal))
+        if (request.signal.aborted || blocked()) return
+        if (result.items.some(row=>row.state !== 'linked' && !row.expiresAt)) throw new Error()
+        setView(previous=>previous && currentLinks(result))
+      } catch (error) {
+        if (request.signal.aborted || blocked()) return
+        if ([401,403].includes((error as {status?:number})?.status ?? 0)) {
+          setView(undefined)
+          setIssue('unavailable')
+          report(0)
+        }
+      } finally { if (background.current===request) background.current=null }
+    }
+    const timer = window.setInterval(sync,60_000)
+    window.addEventListener('pageshow',sync)
+    document.addEventListener('visibilitychange',sync)
+    return ()=>{
+      background.current?.abort()
+      background.current=null
+      window.clearInterval(timer)
+      window.removeEventListener('pageshow',sync)
+      document.removeEventListener('visibilitychange',sync)
+    }
+  },[client,report])
 
   useEffect(() => {
     // The trigger disappears on refresh or expiry. Wait until the shared
@@ -129,6 +168,7 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
             {row.relationship && <bdi className="text-sm font-normal text-[var(--color-muted)]">{relationshipLabel(locale,row.relationship)}</bdi>}
           </h3>
           {state === 'confirm' && <p className="text-sm">{contacts ? t.incoming : t.confirm}</p>}
+          {row.maskedEmail && row.maskedEmail !== row.displayName && <p className="text-sm"><bdi>{row.maskedEmail}</bdi></p>}
           {state === 'waiting' && <p>{t.waiting}</p>}
           {expiresAt && <p className="text-sm text-[var(--color-muted)]">{t.expires} · <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</time></p>}
         </div>
@@ -138,12 +178,16 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
           <span className="inline-flex items-center gap-1 text-sm text-[var(--color-success)]"><Check size={16} aria-hidden />{t.linked}</span>
           <Dialog isDismissable={false} title={t.manage} closeLabel={messages.security.cancel}
             trigger={<Button variant="ghost">{t.manage}<ChevronRight size={16} aria-hidden /></Button>}>
-            <ManageContact relationship={row.relationship} contacts={contacts} linkId={linkId} label={label} change={change}/>
+            <ManageContact autoJoin={row.autoJoin} relationship={row.relationship} contacts={contacts} linkId={linkId} label={label} change={change}/>
           </Dialog>
         </> : <>
-          <Button variant="ghost" onPress={() => change({ action: 'remove', linkId })}>
+          {row.outgoing ? <AlertDialog title={t.withdraw} description={t.withdrawHint + ' · ' + label}
+            confirmLabel={t.withdraw} closeLabel={messages.security.cancel} cancelLabel={messages.security.cancel}
+            trigger={<Button variant="ghost">{t.withdraw}</Button>}
+            onConfirm={() => change({action:'withdraw_sent',linkId})}/> :
+          <Button variant="ghost" onPress={() => change({ action: state === 'confirm' ? 'decline' : 'remove', linkId })}>
             {state === 'confirm' ? t.decline : t.cancel}
-          </Button>
+          </Button>}
           {state === 'confirm' && <Dialog isDismissable={false} title={t.link} closeLabel={messages.security.cancel}
                 onOpenChange={open => { accepting.current = open ? expiresAt ?? null : null }}
                 trigger={<Button>{t.accept}</Button>}>
@@ -174,15 +218,14 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
           {view.notice && <p>{t[view.notice]}</p>}
           {view.expired && <p>{t.expired}</p>}
         </div>
-        {view.items.filter(row => row.state === 'confirm').map(renderLink)}
-        {view.items.filter(row => row.state !== 'confirm').map(renderLink)}
-        <div className="flex flex-wrap justify-end gap-1">
-          <Button variant="ghost" onPress={() => change()}>{t.refresh}</Button>
-          <AlertDialog title={t.withdraw} description={t.withdrawHint} confirmLabel={t.withdraw}
-            closeLabel={messages.security.cancel} cancelLabel={messages.security.cancel}
-            trigger={<Button variant="ghost">{t.withdraw}</Button>}
-            onConfirm={() => change({action:'withdraw_email'})} />
-        </div>
+        {!view.items.length && <p className="text-sm text-[var(--color-muted)]">{t.noFamily}</p>}
+        {(['received','relatives','outgoing'] as const).map(group=>{
+          const rows = view.items.filter(row=>(row.state==='confirm' ? 'received' : row.state==='linked' ? 'relatives' : 'outgoing')===group)
+          return rows.length > 0 && <div key={group} className="grid gap-3 min-w-0">
+            <h3 className="text-sm font-semibold text-[var(--color-muted)]">{t[group]} · {rows.length}</h3>
+            {rows.map(renderLink)}
+          </div>
+        })}
       </>}
     </Card.Content>
   </Card>
@@ -204,7 +247,7 @@ function LinkForm({ confirm, canShare, change, client }: LinkAction & {
   const [choice, setChoice] = useState<FamilyMatch>()
   const [matches, setMatches] = useState<FamilyMatch[] | 'failed'>()
   const query = email.trim()
-  const lookup = !!client && !choice && !query.includes('@') && [...query].length >= 2 && [...query].length <= 64
+  const lookup = !!client && !choice && [...query].length >= 2 && [...query].length <= 254
   useEffect(() => {
     if (!lookup || !client) return
     const controller = new AbortController()
@@ -271,7 +314,8 @@ function Unlink({ linkId, change }: LinkAction & {linkId: string}) {
     onConfirm={() => change({ action: 'remove', linkId })}/>
 }
 
-function ManageContact({ contacts, linkId, label, change, relationship }: LinkAction & {
+function ManageContact({ autoJoin, contacts, linkId, label, change, relationship }: LinkAction & {
+  autoJoin: boolean
   relationship?: FamilyRelationship
   contacts?: FamilyContacts
   linkId: string
@@ -304,6 +348,8 @@ function ManageContact({ contacts, linkId, label, change, relationship }: LinkAc
       const next = term.trim()
       if (next === '' || isFamilyRelationship(next)) change({action:'relationship',linkId,relationship:next === '' ? 'unset' : next})
     }}>{relationshipMessages[locale].save}</Button>}
+    <Switch label={t.autoJoin} isSelected={autoJoin} isDisabled={changed || (typeof original==='boolean' && sharing!==original)}
+      onChange={next=>change({action:next?'enable':'disable',linkId})}/>
     {contacts && (original === undefined ? <Skeleton label={messages.profile.loading}/>
       : original === 'failed' ? <p role="alert">{t.shareError}</p>
       : <Switch label={t.share} description={t.shareHint} isSelected={sharing} isDisabled={changed} onChange={setSharing}/>)}

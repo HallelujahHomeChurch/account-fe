@@ -93,3 +93,24 @@ body:has(.account-app .hhc-account-menu__trigger[aria-expanded="true"], .account
 @media (prefers-reduced-motion: reduce) {
   body:has(.account-app)::after { transition: none; }
 }
+
+.family-inbox-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 4px;
+  border-radius: 99px;
+  color: white;
+  background: var(--color-primary-solid);
+  font-size: 11px;
+  line-height: 1;
+  margin-inline-start: auto;
+}
+.account-mobile-tab:has(.family-inbox-count) { position: relative; }
+.account-mobile-tab .family-inbox-count {
+  position: absolute;
+  top: 1px;
+  inset-inline-start: calc(50% + 6px);
+  box-shadow: 0 0 0 2px var(--color-paper);
+}

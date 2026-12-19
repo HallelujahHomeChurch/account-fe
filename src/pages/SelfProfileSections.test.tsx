@@ -69,6 +69,9 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
   expect(nav.getAllByRole('link').slice(0,3).map(a => a.getAttribute('href')))
     .toEqual(['/profile', '/profile/member-details', '/security'])
   expect(nav.getByRole('link', {name:'Member details'})).toHaveAttribute('aria-current','page')
+  const memberNav = nav.getByRole('link',{name:'Member details'})
+  await waitFor(()=>expect(memberNav.querySelector('.family-inbox-count')).toHaveTextContent('1'))
+  expect(memberNav).toHaveAccessibleDescription('Family members · 1')
   for (const anchor of ['personal', 'family', 'passport']) {
     expect(document.querySelector(`.member-jumps a[href="#${anchor}"]`)).toBeVisible()
     expect(document.getElementById(anchor)).toBeVisible()
