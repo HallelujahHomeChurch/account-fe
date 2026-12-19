@@ -62,7 +62,7 @@ export function NewsletterPreferenceRow() {
   const handoffMessage = uncertain ? t.notificationSettings.updateUnknown : handoff === 'pending' ? t.notificationSettings.handoffPending : handoff === 'needs-renewal' ? t.notificationSettings.needsRenewal : handoff === 'superseded' ? t.notificationSettings.superseded : undefined
 
   return (
-    <div id="email-notifications" tabIndex={-1} aria-label={t.notificationSettings.emailTitle} className="settings-row newsletter-preference-row">
+    <div aria-busy={isSaving || isLoading} data-update-blocked={uncertain || undefined} id="email-notifications" tabIndex={-1} aria-label={t.notificationSettings.emailTitle} className="settings-row newsletter-preference-row">
       {isLoading ? <Skeleton className="settings-list-skeleton" label={t.notificationSettings.loading} /> : error ? (
         <><p className="form-error" role="alert">{t.notificationSettings.loadFailed}</p><Button variant="secondary" onPress={() => setRevision(value => value + 1)}>{t.notificationSettings.retry}</Button></>
       ) : <div className="newsletter-preference-control">

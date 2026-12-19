@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { sectionMessages } from '../i18n/sections'
 import { memberDetailsMessages } from '../i18n/member-details'
 
+import { useProfileUpdate } from '../lib/profile-update'
 import { useAuth } from '../auth/auth-context'
 import { ProfileAvatarEditor } from '../components/ProfileAvatarEditor'
 import { LanguageSelector } from '../components/LanguageSelector'
@@ -29,6 +30,7 @@ export function ProfilePage({ familyPath, familyEnabled = false, memberDetailsAv
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const profile = auth.profile
+  useProfileUpdate(!!profile && !auth.isBootstrapping && !isNameDialogOpen)
 
   useEffect(() => {
     if (!profile && auth.accessToken && !auth.isBootstrapping) {

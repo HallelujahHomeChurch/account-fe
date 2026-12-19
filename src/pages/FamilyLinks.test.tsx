@@ -14,6 +14,7 @@ const contact = { name: 'Example Contact', mobile: '+886900000000' }
 function setup() {
   const client = {
     listMyFamilyRequests: vi.fn(), submitFamilyRequest: vi.fn(), listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
+    searchFamily: vi.fn().mockResolvedValue([]),
     listFamilyLinks: vi.fn().mockResolvedValue({items: [linked, {...linked, linkId: other, displayName: 'Second'}, invitation]}),
     changeFamilyLink: vi.fn().mockResolvedValue({ok: true}),
   }
@@ -40,7 +41,7 @@ it('uses independent opt-in on each invitation and confirmation, and refreshes t
   expect(count).toHaveBeenLastCalledWith(1)
   expect(screen.getByText(/accept within 7 days.*email notification/)).toBeVisible()
   expect(screen.getByRole('switch')).not.toBeChecked()
-  fireEvent.change(screen.getByLabelText(/verified email/),{target:{value:'test@example.invalid'}})
+  fireEvent.change(screen.getByLabelText(/Family member’s email/),{target:{value:'test@example.invalid'}})
   await userEvent.click(screen.getByRole('switch'))
   await click('Send invitation')
   expect(client.changeFamilyLink).toHaveBeenCalledWith({action: 'invite_email',email:'test@example.invalid',shareContact:true},expect.any(AbortSignal))
@@ -134,7 +135,7 @@ it('does not carry sharing consent to a corrected email address', async () => {
   const {client,contacts} = setup()
   render(<FamilyLinks client={client} contacts={contacts}/>)
   await click('Invite family')
-  const input = screen.getByLabelText(/verified email/)
+  const input = screen.getByLabelText(/Family member’s email/)
   fireEvent.change(input,{target:{value:'first@example.invalid'}})
   await userEvent.click(screen.getByRole('switch'))
   fireEvent.change(input,{target:{value:'other@example.invalid'}})
@@ -182,9 +183,69 @@ it('sends the selected relationship without opting in to contact sharing', async
   const {client,contacts} = setup()
   render(<FamilyLinks client={client} contacts={contacts}/>)
   await click('Invite family')
-  fireEvent.change(screen.getByLabelText(/verified email/),{target:{value:'family@example.invalid'}})
+  fireEvent.change(screen.getByLabelText(/Family member’s email/),{target:{value:'family@example.invalid'}})
   await userEvent.click(screen.getByRole('button',{name:/They are my/}))
   await userEvent.click(await screen.findByRole('option',{name:'Mother'}))
   await click('Send invitation')
   expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'invite_email',email:'family@example.invalid',relationship:'mother'},expect.any(AbortSignal))
+})
+
+it('searches only after two characters, binds consent to the chosen person and submits a token', async () => {
+  const {client,contacts} = setup()
+  const token = crypto.randomUUID()
+  client.listFamilyLinks.mockResolvedValue({items:[],discoverable:false})
+  client.searchFamily.mockResolvedValue([{nickname:'小安',maskedEmail:'a***@e***',token}])
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  expect(await screen.findByRole('switch',{name:/Allow family/})).not.toBeChecked()
+  await click('Invite family')
+  const field = screen.getByLabelText(/Family member’s email/)
+  fireEvent.change(field,{target:{value:'小'}})
+  await new Promise(resolve => setTimeout(resolve,400))
+  expect(client.searchFamily).not.toHaveBeenCalled()
+  fireEvent.change(field,{target:{value:'小安'}})
+  await userEvent.click(await screen.findByRole('button',{name:/小安/}))
+  expect(client.searchFamily).toHaveBeenCalledWith('小安',expect.any(AbortSignal))
+  expect(client.changeFamilyLink).not.toHaveBeenCalled()
+  await click('Send invitation')
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'invite_choice',token},expect.any(AbortSignal))
+})
+
+it('keeps full email entry independent of nickname discovery',async()=>{
+  const {client} = setup()
+  client.listFamilyLinks.mockResolvedValue({items:[],discoverable:false})
+  render(<FamilyLinks client={client}/>)
+  await click('Invite family')
+  fireEvent.change(screen.getByLabelText(/Family member’s email/),{target:{value:'name@example.invalid'}})
+  await click('Send invitation')
+  expect(client.searchFamily).not.toHaveBeenCalled()
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'invite_email',email:'name@example.invalid'},expect.any(AbortSignal))
+})
+
+it('requires an explicit opt-in and reflects the saved preference',async()=>{
+  const {client} = setup()
+  client.listFamilyLinks.mockResolvedValueOnce({items:[],discoverable:false}).mockResolvedValue({items:[],discoverable:true})
+  render(<FamilyLinks client={client}/>)
+  const toggle = await screen.findByRole('switch',{name:/Allow family/})
+  expect(toggle).not.toBeChecked()
+  expect(client.changeFamilyLink).not.toHaveBeenCalled()
+  await userEvent.click(toggle)
+  expect(await screen.findByRole('switch',{name:/Allow family/})).toBeChecked()
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'discoverability',discoverable:true},expect.any(AbortSignal))
+})
+
+it('drops a late search result after the input becomes a full address',async()=>{
+  const {client} = setup()
+  client.listFamilyLinks.mockResolvedValue({items:[],discoverable:false})
+  let complete!: (rows: unknown[]) => void
+  client.searchFamily.mockReturnValue(new Promise<unknown[]>(resolve => { complete = resolve }))
+  render(<FamilyLinks client={client}/>)
+  await click('Invite family')
+  const field = screen.getByLabelText(/Family member’s email/)
+  fireEvent.change(field,{target:{value:'小安'}})
+  await waitFor(()=>expect(client.searchFamily).toHaveBeenCalledOnce())
+  fireEvent.change(field,{target:{value:'other@example.invalid'}})
+  await act(async()=>complete([{nickname:'小安',maskedEmail:'a***@e***',token:linkId}]))
+  expect(screen.queryByRole('button',{name:/小安/})).toBeNull()
+  await click('Send invitation')
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'invite_email',email:'other@example.invalid'},expect.any(AbortSignal))
 })

@@ -29,7 +29,7 @@ async function page({ self = true, photo = true, mfa = true, mixed = false, link
   const api: AuthApi = {
     family: {
       listMyFamilyRequests: vi.fn(), submitFamilyRequest: vi.fn(), listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
-      listFamilyLinks: vi.fn().mockResolvedValue({items:[{state:'linked',linkId,displayName:'Family A',relationship}, {linkId:crypto.randomUUID(),state:'confirm',expiresAt:new Date(Date.now()+30_000).toISOString()}]}),
+      searchFamily: vi.fn(), listFamilyLinks: vi.fn().mockResolvedValue({items:[{state:'linked',linkId,displayName:'Family A',relationship}, {linkId:crypto.randomUUID(),state:'confirm',expiresAt:new Date(Date.now()+30_000).toISOString()}]}),
       changeFamilyLink: vi.fn(),
     },
     login: async () => ({access_token: 'test'}), refreshAccessToken: async () => 'test', logout: async () => ({}),
@@ -84,7 +84,7 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
     expect(document.querySelector(`input[name="${field}"]`)).toBeVisible()
   }
   expect(screen.getByLabelText('Choose photo')).toBeInTheDocument()
-  for (const name of [/Gender/, /Nationality/, /Issuing country/, /Save personal details/, /Save passport details/, /Take photo/]) {
+  for (const name of [/Gender/, /Nationality/, /Issuing country/, /Save personal details/, /Save passport details/, /Choose photo/]) {
     expect(await screen.findByRole('button', {name})).toBeVisible()
   }
   expect(await screen.findByText('Family A')).toBeVisible()
@@ -226,32 +226,32 @@ it('uses a retention notice for a lifetime photo instead of exposing an artifici
   expect(screen.queryByText(/9999/)).toBeNull()
 })
 
-it('keeps both native photo inputs across the camera handoff and drops them after 90 seconds', async () => {
+it('keeps the single native photo input across the camera handoff and drops them after 90 seconds', async () => {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version: crypto.randomUUID()})
   const {perform} = await page()
   const fileInput = await screen.findByLabelText('Choose photo')
-  const camera = document.querySelector('input[capture="environment"]')
-  expect(camera).not.toBeNull()
+  expect(fileInput).toHaveAttribute('accept','image/*')
+  expect(fileInput).not.toHaveAttribute('capture')
+  expect(document.querySelectorAll('input[type=file]')).toHaveLength(1)
   expect(screen.queryByText(/pilot|mock passport|approved test/i)).toBeNull()
   const visibility = vi.spyOn(document,'visibilityState','get').mockReturnValue('hidden')
   fireEvent(document,new Event('visibilitychange'))
-  expect(screen.queryByRole('button',{name:'Take photo'})).toBeNull()
+  expect(screen.queryByRole('button',{name:'Choose photo'})).toBeNull()
   visibility.mockReturnValue('visible')
   fireEvent(document,new Event('visibilitychange'))
-  await waitFor(() => expect(screen.getByRole('button',{name:'Take photo'})).toBeVisible())
+  await waitFor(() => expect(screen.getByRole('button',{name:'Choose photo'})).toBeVisible())
   expect(screen.getByLabelText('Choose photo')).toBe(fileInput)
-  expect(document.querySelector('input[capture="environment"]')).toBe(camera)
   vi.useFakeTimers()
   visibility.mockReturnValue('hidden')
   fireEvent(document,new Event('visibilitychange'))
   await act(async () => { await vi.advanceTimersByTimeAsync(90_001) })
-  expect(document.querySelector('input[capture]')).toBeNull()
+  expect(fileInput).not.toBeInTheDocument()
   expect(perform).toHaveBeenCalledOnce()
   vi.useRealTimers()
   visibility.mockReturnValue('visible')
   fireEvent(document,new Event('visibilitychange'))
   expect(await screen.findByLabelText('Passport number')).toBeVisible()
-  expect(await screen.findByRole('button',{name:'Take photo'})).toBeVisible()
+  expect(await screen.findByRole('button',{name:'Choose photo'})).toBeVisible()
   expect(perform).toHaveBeenCalledTimes(2)
 })
 

@@ -200,7 +200,7 @@ while hidden. They are dropped on navigation, session change or expiry.
 Saving or uploading grants no event access and submits no registration.
 
 `member_passport_photo_enabled` separately adds the passport data page.
-Members can choose a JPEG or PNG or use camera capture on supported devices.
+One native image picker allows photo selection or camera capture on supported devices. Only JPEG and PNG are accepted for processing.
 The browser accepts source images up to 16 MiB and 50 megapixels, corrects
 orientation and creates a JPEG up to 2400 pixels per side and 2 MiB, without
 the original filename or EXIF. Check status first. The upload allows 35 seconds
@@ -238,7 +238,10 @@ sharing is a separate opt-in.
 of `family_review_enabled` for dependent applications. Both require member
 eligibility. Enter the verified email of a family member. The generic acknowledgement
 does not reveal whether it matched. Only the recipient sees a pending invitation
-in their account, valid for 7 days. Resending does not extend a pending invitation. New invitations also trigger a notification email linking to the family list. The link does not grant consent. Confirming
+in their account, valid for 7 days. The optional nickname lookup shows
+only opted-in members and a masked email. A selection submits an opaque
+token. Changing the recipient clears relationship and contact sharing.
+Full email invitations remain available without search permission. Resending does not extend a pending invitation. New invitations also trigger a notification email linking to the family list. The link does not grant consent. Confirming
 a direct family link groups both members automatically for shared events.
 A link grants no proxy access. Leaving a group stops automatic rejoining for
 that event. Members still register individually.
@@ -296,3 +299,14 @@ the original member values. Before opening, only designated testers see a
 trial form. Trial receipts are separate and must be followed by a fresh live
 application. Event delegates review either list here and can clear trials
 after confirmation. The existing development pilot remains loopback-only.
+
+## Profile release detection
+
+The production personalization and member details pages compare the hashed
+Vite entry with a credential-free, uncached GET of the profile shell after
+30 seconds of inactivity and then at most every five minutes. Resume and
+focus also check when due. Editing, unsaved changes, file selection, open
+dialogs and pending writes defer the update. Reload preserves the current URL.
+A ten-minute per-tab guard prevents loops during rollout or rollback.
+No new endpoint or service worker is required. Older tabs without this logic
+need one normal navigation or refresh to pick up the first release.

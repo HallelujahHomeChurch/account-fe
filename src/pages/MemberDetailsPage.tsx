@@ -9,6 +9,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from
 import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { normalizeMobile, splitMobile } from '../lib/mobile-number'
+import { useProfileUpdate } from '../lib/profile-update'
 import { useAuth } from '../auth/auth-context'
 import { useLocale } from '../i18n/locale-context'
 import { memberDetailsMessages } from '../i18n/member-details'
@@ -86,6 +87,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
   const [notice, setNotice] = useState<keyof typeof t | ''>('')
   const [latest, setLatest] = useState<Latest>()
   const [revision, setRevision] = useState(0)
+  useProfileUpdate(state === 'ready' && !unsaved && !suspended && !editor?.pending)
   const request = useRef<AbortController | null>(null)
   useEffect(() => {
     if (!unsaved) return
@@ -268,6 +270,7 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
     event.preventDefault()
     if (!editor || state !== 'ready') return
     const input = normalized(editor)
+    input.gender ??= 'male'
     if (slots && !slots.validate()) return
     if ((!slots || dirty) && !isMemberDetails(input)) {
       const first = (Object.keys(empty) as Field[]).find((key) => !isMemberDetails({ ...empty, [key]: input[key] }))
