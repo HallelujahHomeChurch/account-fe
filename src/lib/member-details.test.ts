@@ -561,6 +561,34 @@ describe('self profile review for one registration preview', () => {
     await expect(client.reviewRegistration(scope, ['name'], '123452', signal)).rejects.toMatchObject({code:'session_changed'})
     expect(calls).toHaveLength(2)
   })
+  it('binds a pending dependent to the applicant contact without sending their name or travel document',async()=>{
+    const {send,requests}=fixture('annual-lost')
+    const client=new MemberSubjectClient(send,subject)
+    await client.registrationSubjects(signal)
+    const guest={kind:'child' as const,name:'NOT_FOR_WIRE',subjectId:crypto.randomUUID(),choice:'pending' as const,basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID()}
+    const submission={mode:'live' as const,subjects:[subject,guest.subjectId],eventId:scope.eventId,eventVersion:scope.eventVersion,operationId:crypto.randomUUID(),application:{}}
+    await expect(client.authorizeAnnual(submission,'independent',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal,[{...guest,subjectId:subject}])).rejects.toMatchObject({code:'invalid_scope'})
+    await client.authorizeAnnual(submission,'independent',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal,[guest])
+    expect(requests[1].payload).toMatchObject({participants:[{kind:'self',delegateToOffice:false},{subjectId:guest.subjectId,useApplicantContact:true,delegateToOffice:true}]})
+    expect(JSON.stringify(requests)).not.toMatch(/NOT_FOR_WIRE|travelVersion/)
+    expect(requests[2].payload).toMatchObject({action:'annual_resume',participants:[{kind:'self'},{kind:'child',choice:'pending'}]})
+  })
+  it('keeps event-only passports off the profile, retry and independent applications',async()=>{
+    const {send,requests}=fixture('annual-lost')
+    const client=new MemberSubjectClient(send,subject)
+    await client.registrationSubjects(signal)
+    const passport={passportFamilyName:'TEST',passportGivenName:'GUEST',passportNumber:'DEMO0100',passportExpiry:'2035-01-01',nationality:'TWN',issuingCountry:'TWN'}
+    const guest={kind:'child' as const,name:'Guest',subjectId:crypto.randomUUID(),choice:'office' as const,basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID(),passport}
+    const submission={mode:'live' as const,subjects:[subject,guest.subjectId],eventId:scope.eventId,eventVersion:scope.eventVersion,operationId:crypto.randomUUID(),application:{}}
+    const apply=(choice:'office'|'independent',version?:string)=>client.authorizeAnnual(submission,choice,crypto.randomUUID(),crypto.randomUUID(),version,'123456',signal,[guest],passport)
+    await expect(apply('independent')).rejects.toMatchObject({code:'invalid_scope'})
+    await expect(apply('office',crypto.randomUUID())).rejects.toMatchObject({code:'invalid_scope'})
+    expect(requests).toHaveLength(1)
+    await apply('office')
+    expect(requests[1].payload).toMatchObject({participants:[{kind:'self',passport},{kind:'child',passport,delegateToOffice:true}]})
+    expect(JSON.stringify(requests[2])).not.toMatch(/DEMO0100|passportNumber/)
+    expect(requests.every(r=>r.method==='POST')).toBe(true)
+  })
   it('only resumes the original operation when the encrypted authorization response is lost',async()=>{
     const {send,requests}=fixture('annual-lost')
     const client=new MemberSubjectClient(send,subject)

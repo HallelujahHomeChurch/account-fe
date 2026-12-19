@@ -526,7 +526,43 @@ it('requires a separate affirmative mandate for the same reviewed independent bo
   fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120003'}})
   await click('Confirm and submit')
   await waitFor(()=>expect(api.submit).toHaveBeenCalledOnce())
-  expect(authorizeAnnual).toHaveBeenCalledWith(api.review.mock.calls[0][0],'independent',basicVersion,additionalVersion,undefined,'120003',expect.any(AbortSignal))
+  expect(authorizeAnnual).toHaveBeenCalledWith(api.review.mock.calls[0][0],'independent',basicVersion,additionalVersion,undefined,'120003',expect.any(AbortSignal),[],undefined)
+  expect(JSON.stringify(api.submit.mock.calls)).not.toMatch(/120003|Synthetic|DEMO/)
+  expect(authorizeAnnual.mock.invocationCallOrder[0]).toBeLessThan(api.submit.mock.invocationCallOrder[0])
+})
+
+it('keeps selected dependent answers and consent separate from the owner',async()=>{
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  const basicVersion=crypto.randomUUID(),additionalVersion=crypto.randomUUID()
+  const child={subjectId:crypto.randomUUID(),kind:'child',name:'Family Guest',basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID()}
+  reviewRegistration.mockResolvedValue({dependents:[child],available:['name','phone'],values:{name:'Synthetic',phone:'DEMO'},basicVersion,additionalVersion,remainingMs:()=>30000})
+  const form = {ID:'3d487a41-0ad0-4264-84cc-634274037b16',Pages:[{ID:crypto.randomUUID(),Title:'Annual',Questions:[
+    {ID:crypto.randomUUID(),Label:'Name',Kind:'member' as const,Field:'name',Individual:true,Required:true},
+    {ID:crypto.randomUUID(),Label:'Phone',Kind:'member' as const,Field:'phone',Individual:true,Required:true},
+    {ID:'0b362ae9-b152-4a93-ba38-569d04ce0dd6',Label:'Ticket',Kind:'single' as const,Individual:true,Required:true,Options:[{ID:'6559dfe3-5a43-4388-8f73-c40530c110af',Label:'Independent'}]},
+  ]}]}
+  const row={...event,form,annualConsent:true,title:'Annual',opensAt:endsAt,closesAt:endsAt,phase:'open' as const,layout:[],mode:'live' as const}
+  const api={query:vi.fn(),desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn().mockImplementation(async body=>({operationId:body.operationId,mode:'live',state:'pending'})),submit:vi.fn().mockResolvedValue({mode:'live',state:'pending'})}
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row,api,refresh:vi.fn()}}/>)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText(/Show children/))
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120002'}})
+  await click(verifyText)
+  fireEvent.click(await screen.findByLabelText(/Family Guest/))
+  expect(screen.getAllByLabelText('Independent')).toHaveLength(2)
+  for(const item of screen.getAllByLabelText('Independent'))fireEvent.click(item)
+  expect(screen.getByLabelText(/Family Guest/)).toBeDisabled()
+  await click('Review answers')
+  expect(await screen.findByRole('button',{name:'Confirm and submit'})).toBeDisabled()
+  expect(screen.queryByText('Passport details')).toBeNull()
+  fireEvent.click(screen.getByLabelText(/I agree to share/))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120003'}})
+  await click('Confirm and submit')
+  await waitFor(()=>expect(api.submit).toHaveBeenCalledOnce())
+  expect(api.review).not.toHaveBeenCalled()
+  expect(api.submit.mock.calls[0][0].subjects).toEqual([self,child.subjectId])
+  expect(authorizeAnnual).toHaveBeenCalledWith(api.submit.mock.calls[0][0],'independent',basicVersion,additionalVersion,undefined,'120003',expect.any(AbortSignal),[{...child,choice:'independent'}],undefined)
   expect(JSON.stringify(api.submit.mock.calls)).not.toMatch(/120003|Synthetic|DEMO/)
   expect(authorizeAnnual.mock.invocationCallOrder[0]).toBeLessThan(api.submit.mock.invocationCallOrder[0])
 })

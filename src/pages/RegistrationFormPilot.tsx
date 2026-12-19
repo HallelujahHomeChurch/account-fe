@@ -17,7 +17,7 @@ import { selfProfileMessages } from '../i18n/self-profile'
 import { registrationMemberMessages } from '../i18n/registration-member'
 import { requestedFields } from '../lib/registration-member'
 import { formMessages } from '../i18n/registration-form'
-import { MemberSubjectClient, type MemberTransportFetch, type ProfileSubject } from '../lib/member-details'
+import { MemberSubjectClient, type MemberTransportFetch, type AnnualDependent, type EventPassport, type ProfileSubject } from '../lib/member-details'
 import { memberDeadline } from '../lib/member-deadline'
 import type { RegistrationFormClient } from '../lib/operations-api'
 import { project, validateWithProfile, type Draft } from '../lib/registration-form'
@@ -95,6 +95,13 @@ export function RegistrationFormPilot(props: Props) {
   </div>
 }
 
+const householdText = {
+ 'zh-Hant':['我要為我管理的兒童或長輩代報，驗證後顯示姓名。','選擇代報對象。聯絡方式沿用我的手機及 Email，開始填答後請勿更換人員。','找不到可代報的兒童或長輩。','我有權替勾選的家人報名，並同意本場使用他們的姓名、生日、性別及我的聯絡方式。'],
+ 'zh-Hans':['我要为我管理的儿童或长辈代报，验证后显示姓名。','选择代报对象。联系方式沿用我的手机及 Email，开始填答后请勿更换人员。','找不到可代报的儿童或长辈。','我有权替勾选的家人报名，并同意本场使用他们的姓名、生日、性别及我的联系方式。'],
+ en:['Show children or elders in my care after verification.','Select participants before answering. They will use my phone and email.','No eligible dependents found.','I am authorized to register these people and share their names, birth dates and gender with my contact details.','Add dependent passports to the original registration. Select “Not confirmed” if verification is pending.'],
+ ja:['認証後に扶養する子どもや高齢者を表示します。','回答前に対象者を選択してください。私の電話とメールを使用します。','対象者はいません。','代理申込の権限があり、氏名、生年月日、性別と私の連絡先の利用に同意します。','旅券は元の申込で追加します。未確認なら未確認を選んでください。'],
+ ko:['인증 후 돌보는 어린이나 어르신을 표시합니다.','답변 전에 대상자를 선택하세요. 내 전화번호와 이메일을 사용합니다.','대상자가 없습니다.','대리 신청 권한이 있으며 이름, 생년월일, 성별과 내 연락처 사용에 동의합니다.','여권은 원래 신청서에 추가하세요. 확인 전이면 미확인을 선택하세요.'],
+}
 const authorization = {
  'zh-Hant':'我同意本場使用我的姓名、電話、Email、生日及性別。若選辦公室代訂，我委託同工依本次確認的護照資料購票。資料保留至活動結束後 30 天。請輸入新一期驗證碼。',
  'zh-Hans':'我同意本场使用我的姓名、电话、Email、生日及性别。若选办公室代订，我委托同工依本次确认的护照资料购票。资料保留至活动结束后 30 天。请输入新一期验证码。',
@@ -131,7 +138,11 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
-  const selected = people.filter(p => checked.includes(p.subjectId))
+  const [household,setHousehold]=useState(false)
+  const [guestIds,setGuestIds]=useState<string[]>([])
+  const copy=householdText[locale]
+  const guests=grant?.dependents?.filter(g=>guestIds.includes(g.subjectId)) ?? []
+  const selected = [...people.filter(p => checked.includes(p.subjectId)),...guests]
   const subjects = selected.map(p => p.subjectId)
   const projected = event && project(event.form, subjects.length, draft)
   const fields = event ? requestedFields(event.form) : []
@@ -140,20 +151,25 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const missing = scheduled && grant && !dirty ? projected?.pages.flatMap(page => page.fields)
     .filter(field => validateWithProfile(field, grant.available) === 'profile') : undefined
   const protectedAnnual = scheduled?.row.mode==='live' && 'annualConsent' in scheduled.row && scheduled.row.annualConsent===true
+  const partyAllowed=selfOnly || (protectedAnnual && selected[0]?.kind==='self' && selected.length===1+guests.length && guests.length===guestIds.length)
+  const guestLabel=(guest:AnnualDependent)=>guest.name+' · '+familyMessages[locale][guest.kind]+' · '+guest.subjectId.slice(0,8).toUpperCase()
   const [travelVersion,setTravelVersion]=useState<string>()
   const assisted = !!scheduled && !!event && officeTicket(event.form.ID, draft) && !passportPending(event.form.ID, draft)
-  const passportStep = assisted && projected && page === projected.pages.length - 1
+  const [documents,setDocuments]=useState<Record<string,EventPassport>>({})
+  const nextDocument=assisted && !passportReady ? 0 : guests.findIndex((g,i)=>event && annualChoice(event.form.ID,draft,i+1)==='office' && !documents[g.subjectId])+1
+  const needsDocument=!!(assisted && !passportReady) || nextDocument>0
+  const passportStep = needsDocument && projected && page === projected.pages.length - 1
   const needsProfile = !!fields?.length
   const submit = import.meta.env.MODE === 'test' && !selfService && !needsProfile && intake && enabled(event?.submissionEnabled)
     && enabled(review?.submissionEnabled) && !review?.full ? testSubmit : undefined
   const label = (person: ProfileSubject) => person.kind === 'self' ? s.self
-    : familyMessages[locale][person.kind] + ' · ' + person.subjectId.slice(0, 8).toUpperCase()
+    : ('name' in person ? guestLabel(person as AnnualDependent) : familyMessages[locale][person.kind] + ' · ' + person.subjectId.slice(0, 8).toUpperCase())
 
   const [masked, setMasked] = useState(false)
   const hiddenAt = useRef<number | undefined>(undefined)
   const waitingForCode = useEffectEvent(() => {
     const waiting = selfService && !busy && !request.current && ((!grant && !review) || (protectedAnnual && !!review)) &&
-      selfOnly && needsProfile && consent
+      partyAllowed && needsProfile && consent
     setCode('')
     return waiting
   })
@@ -210,7 +226,12 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   function resetConsent(timedOut = false) {
     agree(false)
     setCode('')
-    if (!timedOut) setPassportReady(false)
+    if (!timedOut || protectedAnnual) {
+      setPassportReady(false)
+      setDocuments({})
+      setTravelVersion(undefined)
+      setEditingPassport(false)
+    }
     setGrant(undefined)
     setReview(undefined)
     setExpired(timedOut)
@@ -218,11 +239,12 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
     setPage(0)
   }
 
+  const expireConsent=useEffectEvent(()=>resetConsent(true))
   useEffect(() => {
     if (!grant) return
     const timer = setTimeout(() => {
       request.current?.abort()
-      resetConsent(true)
+      expireConsent()
     }, Math.max(0, grant.remainingMs()))
     return () => clearTimeout(timer)
   }, [grant])
@@ -295,14 +317,15 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         if (!event || !projected || !(cutoff(event) > Date.now())) return close(r.stale)
         const { eventId, eventVersion, programRevision, surfaceRevision } = event
         if (needsProfile) {
-          if (!fields || !selfService || !selfOnly || event.submissionEnabled !== false) return close(r.denied)
+          if (!fields || !selfService || !partyAllowed || event.submissionEnabled !== false) return close(r.denied)
           if (action === 'consent') {
             if (!consent || grant || !/^\d{6}$/.test(code)) return
             const check = await directory.reviewRegistration({
               subjectId: subjects[0], eventId, eventVersion, programRevision, surfaceRevision,
-            }, fields, code, signal, ...(protectedAnnual ? [true] as const : [] as const))
+            }, fields, code, signal, ...(protectedAnnual ? household ? [true,true] as const : [true] as const : [] as const))
             signal.throwIfAborted()
             if (check.remainingMs() <= 0 || cutoff(event) <= Date.now()) return close(r.stale)
+            if(guestIds.length && check.dependents?.filter(g=>guestIds.includes(g.subjectId)).map(g=>g.subjectId).join()!==guestIds.join())return close(r.stale)
             setGrant(check)
             agree(false)
             setExpired(false)
@@ -310,15 +333,26 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
           }
           if (!grant || grant.remainingMs() <= 0) return resetConsent(true)
         }
-        if (assisted && !passportReady) return
+        if (needsDocument) return
         const { common, people: answers } = projected
         const application = { programRevision, surfaceRevision, common, people: answers }
         if (scheduled) {
           const mode = scheduled.row.mode
-          if (mode === 'none' || !grant || !selfOnly || !needsProfile) return close(r.denied)
+          if (mode === 'none' || !grant || !partyAllowed || !needsProfile) return close(r.denied)
           const body = { eventId, eventVersion, subjects, operationId, mode, application } as const
           if (overLimit(body) > 0) return shorten()
           if (action === 'review') {
+            if(guests.length){
+              for(let i=1;i<subjects.length;i++){
+                const choice=annualChoice(event.form.ID,draft,i)
+                if(!choice)return setProblem(t.invalid)
+                if(choice==='office' && !documents[subjects[i]])return setProblem(t.invalid)
+              }
+              // Household preview stays local. Account validates all answers against
+              // Operations during explicit authorization before any submit.
+              setReview({state:'pending',late:false,full:false,submissionEnabled:false})
+              return
+            }
             const result = await scheduled.api.review(body, signal)
             signal.throwIfAborted()
             if (result.mode !== mode || result.operationId !== operationId || result.state !== 'pending') return close(r.stale)
@@ -328,7 +362,13 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
             if(protectedAnnual){
               const choice=annualChoice(event.form.ID,draft)
               if (!choice || !consent || !/^\d{6}$/.test(code) || !grant.basicVersion || !grant.additionalVersion || mode!=='live') return close(r.denied)
-              await directory.authorizeAnnual({...body,mode},choice,grant.basicVersion,grant.additionalVersion,choice==='office'?travelVersion:undefined,code,signal)
+              const party:(AnnualDependent & {choice:'pending'|'independent'|'contact'|'office';passport?:EventPassport})[]=[]
+              for(const [i,guest] of guests.entries()){
+                const answer=annualChoice(event.form.ID,draft,i+1)
+                if(!answer || (answer==='office' && !documents[guest.subjectId]))return close(r.denied)
+                party.push({...guest,choice:answer,...(answer==='office'?{passport:documents[guest.subjectId]}:{})})
+              }
+              await directory.authorizeAnnual({...body,mode},choice,grant.basicVersion,grant.additionalVersion,choice==='office'?travelVersion:undefined,code,signal,party,choice==='office'?documents[subjects[0]]:undefined)
               signal.throwIfAborted()
               if (cutoff(event)<=Date.now()) return close(r.stale)
             }
@@ -389,7 +429,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
     if (invalid) return locate(invalid.key)
     setProblem('')
     if (page < projected.pages.length - 1) setPage(page + 1)
-    else if (assisted && !passportReady) setEditingPassport(true)
+    else if (needsDocument) setEditingPassport(true)
     else void run('review')
   }
 
@@ -421,10 +461,16 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
           {row.form.Pages[0].Title} · {row.eventId.slice(0, 8).toUpperCase()}
         </Button>)}
         <Button variant="secondary" onPress={() => setEvents(undefined)}>{r.back}</Button>
-      </> : editingPassport && scheduled && directory.binding && selfOnly && assisted ? <>
-        <RegistrationPassport onVersion={protectedAnnual?setTravelVersion:undefined} onSaving={setSavingPassport} owner={owner} subject={subjects[0]} session={directory.binding} send={send}
+      </> : editingPassport && scheduled && directory.binding && partyAllowed && needsDocument ? <>
+        <strong>{label(selected[nextDocument])}</strong>
+        <RegistrationPassport key={subjects[nextDocument]} manualOnly={nextDocument>0}
+          onManual={protectedAnnual?values=>{
+            setDocuments(previous=>({...previous,[subjects[nextDocument]]:values}))
+            if(nextDocument===0)setTravelVersion(undefined)
+          }:undefined}
+          onVersion={protectedAnnual && nextDocument===0 ? setTravelVersion:undefined} onSaving={setSavingPassport} owner={owner} subject={subjects[nextDocument]} session={directory.binding} send={send}
           trial={scheduled.row.mode === 'trial'} onReady={ready => {
-            setPassportReady(ready)
+            if(nextDocument===0)setPassportReady(ready)
             setEditingPassport(false)
           }} />
       </> : needsProfile && !grant ? <>
@@ -432,6 +478,10 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         <p>{s.self} · {event.form.Pages[0].Title} · {event.eventId.slice(0, 8).toUpperCase()}</p>
         <p>{m.detail}</p>
         <ul className="list-inside list-disc">{fields?.map(field => <li key={field}>{m[field]}</li>)}</ul>
+        {protectedAnnual && <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={household} disabled={busy || guestIds.length>0} onChange={e=>{setHousehold(e.target.checked);agree(false);setCode('')}}/>
+          {copy[0]}
+        </label>}
         {expired && <p role="alert">{m.expired}</p>}
         <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" checked={consent} disabled={busy} onChange={e => { agree(e.target.checked); setCode('') }} />
@@ -450,20 +500,35 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         <Link className="underline" to="/profile/member-details" state={{ registrationEvent: scheduled.row.eventId }}>{m.complete}</Link>
         <Button variant="secondary" onPress={() => close()}>{r.back}</Button>
       </> : projected && <>
+        {protectedAnnual && grant?.dependents && !review && page===0 && <fieldset disabled={busy||dirty}>
+          <legend>{grant.dependents.length?copy[1]:copy[2]}</legend>
+          {grant.dependents.map(g=><label key={g.subjectId} className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" checked={guestIds.includes(g.subjectId)} onChange={e=>{
+              setGuestIds(grant.dependents!.filter(p=>p.subjectId===g.subjectId?e.target.checked:guestIds.includes(p.subjectId)).map(p=>p.subjectId))
+            }}/>{guestLabel(g)}
+          </label>)}
+        </fieldset>}
         <p>{selected.map(label).join(' / ')}</p>
         {review && <div role="status" className="grid gap-2">
           <strong>{t.preview}</strong>
-          <p>{t.expected} · {r[review.state]} {review.late && t.late} {review.full && t.full}</p>
+          {!guests.length && <p>{t.expected} · {r[review.state]} {review.late && t.late} {review.full && t.full}</p>}
         </div>}
         {projected.pages.map(({ title, fields }, index) => (review || page === index) && <section key={index} className="grid gap-4">
           <h3 className="font-semibold">{index + 1} / {projected.pages.length} · {title}</h3>
-          {fields.map(field => <RegistrationAnswer key={field.key} field={field} available={grant?.available} memberValues={grant?.values} reviewing={!!review}
+          {fields.map(field => <RegistrationAnswer key={field.key} field={field} available={grant?.available} memberValues={field.person>0 && guests.length ? {name:guests[field.person-1].name,phone:grant?.values?.phone} : grant?.values} reviewing={!!review}
             scope={field.person < 0 ? t.shared : label(selected[field.person])} disabled={busy} invalid={invalid === field.key}
             change={values => {
               setInvalid('')
               setProblem('')
               const next = project(event.form, subjects.length, { ...draft, [field.key]: values }).draft
-              if (!officeTicket(event.form.ID, next) || passportPending(event.form.ID, next)) setPassportReady(false)
+              if (!officeTicket(event.form.ID, next) || passportPending(event.form.ID, next)) {
+                setPassportReady(false)
+                setTravelVersion(undefined)
+              }
+              if(protectedAnnual)setDocuments(previous=>Object.fromEntries(Object.entries(previous).filter(([id])=>{
+                const index=subjects.indexOf(id)
+                return index>=0 && annualChoice(event.form.ID,next,index)==='office'
+              })))
               setDraft(next)
             }} />)}
         </section>)}
@@ -471,7 +536,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         {review ? <>
           <Button isDisabled={busy} onPress={() => { agree(false); setCode(''); setReview(undefined); setPage(0) }}>{t.edit}</Button>
           {protectedAnnual && <>
-            <label><input type="checkbox" disabled={busy} checked={consent} onChange={e=>{agree(e.target.checked);setCode('')}}/> {authorization[locale]}</label>
+            <label><input type="checkbox" disabled={busy} checked={consent} onChange={e=>{agree(e.target.checked);setCode('')}}/> {authorization[locale]} {guests.length>0 && copy[3]}</label>
             {consent && <TextField value={code} onChange={setCode} isDisabled={busy}>
               <Label>{s.code}</Label><Input type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6}/>
             </TextField>}
@@ -485,7 +550,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
             setProblem('')
           }}>{page ? r.prev : r.back}</Button>
           <Button isDisabled={busy} onPress={advance}>{page < projected.pages.length - 1 ? r.next :
-            passportStep && !passportReady ? selfProfileMessages[locale].travel : t.review}</Button>
+            passportStep ? selfProfileMessages[locale].travel : t.review}</Button>
         </div>}
       </>}
       {problem && <p className="form-error" role="alert">{problem}</p>}
