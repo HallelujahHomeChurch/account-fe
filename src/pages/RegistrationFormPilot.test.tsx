@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
 
 const { subjects, sameSession, reviewRegistration } = vi.hoisted(() => ({ subjects: vi.fn(), sameSession: vi.fn(), reviewRegistration: vi.fn() }))
-vi.mock('../lib/member-details', () => ({ MemberSubjectClient: class { registrationSubjects = subjects; subjects = subjects; sameSession = sameSession; reviewRegistration = reviewRegistration } }))
+vi.mock('../lib/member-details', () => ({ MemberSubjectClient: class { binding="session"; registrationSubjects = subjects; subjects = subjects; sameSession = sameSession; reviewRegistration = reviewRegistration } }))
 
 const eventId = crypto.randomUUID()
 const eventVersion = crypto.randomUUID()
@@ -470,4 +470,34 @@ it('asks for missing required member details before collecting event answers', a
   expect(screen.queryByLabelText('Yes')).toBeNull()
   expect(screen.queryByText('Sample nationality')).toBeNull()
   expect(api.review).not.toHaveBeenCalled()
+})
+
+it('keeps the trial passport editor through expiry then requires fresh consent', async()=>{
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['name'],values:{name:'Synthetic'},remainingMs:()=>30000})
+  const form = {ID:'3d487a41-0ad0-4264-84cc-634274037b16',Pages:[{ID:crypto.randomUUID(),Title:'Annual',Questions:[
+    {ID:crypto.randomUUID(),Label:'Name',Kind:'member' as const,Field:'name',Individual:true,Required:true},
+    {ID:'0b362ae9-b152-4a93-ba38-569d04ce0dd6',Label:'Ticket',Kind:'single' as const,Individual:true,Required:true,Options:[{ID:'b1d58d80-b1d7-4066-83e5-1f7d2d4d5500',Label:'Office'}]},
+  ]}]}
+  const row = {...event,form,title:'Annual',opensAt:endsAt,closesAt:endsAt,phase:'scheduled' as const,layout:[],mode:'trial' as const}
+  const api = {query:vi.fn(),desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn(),submit:vi.fn()}
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row,api,refresh:vi.fn()}}/>)
+  await click('Use my member details')
+  const agree = 'I agree to check these details for this event.'
+  fireEvent.click(await screen.findByLabelText(agree))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120002'}})
+  vi.useFakeTimers()
+  try {
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:verifyText}))})
+    fireEvent.click(screen.getByLabelText('Office'))
+    fireEvent.click(screen.getByRole('button',{name:'Passport details'}))
+    fireEvent.change(screen.getByLabelText('Passport number'),{target:{value:'TEST'}})
+    await act(async()=>vi.advanceTimersByTimeAsync(31000))
+    expect(screen.getByLabelText('Passport number')).toHaveValue('TEST')
+    for(const [index,value] of ['TEST','SAMPLE','TEST','2030-01-01'].entries()) fireEvent.change(document.querySelectorAll('input')[index],{target:{value}})
+    fireEvent.click(screen.getByRole('button',{name:'Confirm passport details'}))
+    expect(screen.getByLabelText(agree)).not.toBeChecked()
+    expect(screen.queryByLabelText('Passport number')).toBeNull()
+    expect(api.review).not.toHaveBeenCalled()
+  } finally {vi.useRealTimers()}
 })

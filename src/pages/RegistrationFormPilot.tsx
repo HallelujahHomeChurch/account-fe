@@ -1,3 +1,5 @@
+import { officeTicket, passportPending } from '../lib/annual-ticket'
+import { RegistrationPassport } from '../components/RegistrationPassport'
 import { windowMessages } from '../i18n/registration-window'
 import type { WindowClient } from '../lib/operations-api'
 import type { RegistrationWindowMember } from '@hallelujahhomechurch/operations-client'
@@ -106,6 +108,9 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const [draft, setDraft] = useState<Draft>({})
   const [page, setPage] = useState(0)
   const [review, setReview] = useState<Review>()
+  const [savingPassport, setSavingPassport] = useState(false)
+  const [editingPassport, setEditingPassport] = useState(false)
+  const [passportReady, setPassportReady] = useState(false)
   const [invalid, setInvalid] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
@@ -118,6 +123,8 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const dirty = !!Object.keys(draft).length
   const missing = scheduled && grant && !dirty ? projected?.pages.flatMap(page => page.fields)
     .filter(field => validateWithProfile(field, grant.available) === 'profile') : undefined
+  const assisted = !!scheduled && !!event && officeTicket(event.form.ID, draft) && !passportPending(event.form.ID, draft)
+  const passportStep = assisted && projected && page === projected.pages.length - 1
   const needsProfile = !!fields?.length
   const submit = import.meta.env.MODE === 'test' && !selfService && !needsProfile && intake && enabled(event?.submissionEnabled)
     && enabled(review?.submissionEnabled) && !review?.full ? testSubmit : undefined
@@ -185,6 +192,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   function resetConsent(timedOut = false) {
     agree(false)
     setCode('')
+    if (!timedOut) setPassportReady(false)
     setGrant(undefined)
     setReview(undefined)
     setExpired(timedOut)
@@ -284,6 +292,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
           }
           if (!grant || grant.remainingMs() <= 0) return resetConsent(true)
         }
+        if (assisted && !passportReady) return
         const { common, people: answers } = projected
         const application = { programRevision, surfaceRevision, common, people: answers }
         if (scheduled) {
@@ -355,13 +364,14 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
     if (invalid) return locate(invalid.key)
     setProblem('')
     if (page < projected.pages.length - 1) setPage(page + 1)
+    else if (assisted && !passportReady) setEditingPassport(true)
     else void run('review')
   }
 
   if (paused || masked) return null
   return <Card className="panel-card settings-card wrap-anywhere">
     <Card.Content className="grid min-w-0 gap-4">
-      {router && <DirtyNavigationGuard dirty={dirty} message={leave} />}
+      {router && <DirtyNavigationGuard dirty={dirty} message={leave} saving={savingPassport} />}
       <h2 className="text-xl font-semibold">{scheduled ? scheduled.row.title : t.start}</h2>
       <p>{scheduled ? w.hint : selfService ? m.hint : t.hint}</p>
       {!people.length && !selfService ? <>
@@ -386,6 +396,12 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
           {row.form.Pages[0].Title} · {row.eventId.slice(0, 8).toUpperCase()}
         </Button>)}
         <Button variant="secondary" onPress={() => setEvents(undefined)}>{r.back}</Button>
+      </> : editingPassport && scheduled && directory.binding && selfOnly && assisted ? <>
+        <RegistrationPassport onSaving={setSavingPassport} owner={owner} subject={subjects[0]} session={directory.binding} send={send}
+          trial={scheduled.row.mode === 'trial'} onReady={ready => {
+            setPassportReady(ready)
+            setEditingPassport(false)
+          }} />
       </> : needsProfile && !grant ? <>
         <h3 className="font-semibold">{m.title}</h3>
         <p>{s.self} · {event.form.Pages[0].Title} · {event.eventId.slice(0, 8).toUpperCase()}</p>
@@ -421,9 +437,12 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
             change={values => {
               setInvalid('')
               setProblem('')
-              setDraft(project(event.form, subjects.length, { ...draft, [field.key]: values }).draft)
+              const next = project(event.form, subjects.length, { ...draft, [field.key]: values }).draft
+              if (!officeTicket(event.form.ID, next) || passportPending(event.form.ID, next)) setPassportReady(false)
+              setDraft(next)
             }} />)}
         </section>)}
+        {assisted && passportReady && <p role="status">{selfProfileMessages[locale].travel} ✓</p>}
         {review ? <>
           <Button isDisabled={busy} onPress={() => { setReview(undefined); setPage(0) }}>{t.edit}</Button>
           {(scheduled || submit) && <Button isDisabled={busy} onPress={() => void run('submit')}>{scheduled ? w.send : r.send}</Button>}
@@ -434,11 +453,12 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
             setInvalid('')
             setProblem('')
           }}>{page ? r.prev : r.back}</Button>
-          <Button isDisabled={busy} onPress={advance}>{page < projected.pages.length - 1 ? r.next : t.review}</Button>
+          <Button isDisabled={busy} onPress={advance}>{page < projected.pages.length - 1 ? r.next :
+            passportStep && !passportReady ? selfProfileMessages[locale].travel : t.review}</Button>
         </div>}
       </>}
       {problem && <p className="form-error" role="alert">{problem}</p>}
-      <Button variant="secondary" isDisabled={busy} onPress={() => { if (!dirty || window.confirm(leave)) close() }}>{t.clear}</Button>
+      {!editingPassport && <Button variant="secondary" isDisabled={busy} onPress={() => { if (!dirty || window.confirm(leave)) close() }}>{t.clear}</Button>}
     </Card.Content>
   </Card>
 }
