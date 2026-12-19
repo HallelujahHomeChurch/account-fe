@@ -1,4 +1,6 @@
-import type { FamilyLink, FamilyLinkInput } from '@hallelujahhomechurch/account-client'
+import { FamilyRelationshipField } from '../components/FamilyRelationshipField'
+import { relationshipLabel, relationshipMessages } from '../i18n/family-relationship'
+import { isFamilyRelationship, type FamilyRelationship, type FamilyLink, type FamilyLinkInput } from '@hallelujahhomechurch/account-client'
 import { AlertDialog, Avatar, Button, Card, Dialog, Form, Input, Label, Skeleton, Switch, TextField } from '@hallelujahhomechurch/ui'
 import { Check, ChevronRight, Plus, UsersRound } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -15,6 +17,7 @@ type Change = FamilyLinkInput | { action: 'share'; linkId: string; sharing: bool
 type Props = {
   client: AccountApi['family']
   contacts?: FamilyContacts
+  onMutation?: () => void
   onPendingChange?: (count: number) => void
 }
 
@@ -28,7 +31,7 @@ function currentLinks({ items, notice, expired }: View): View {
   }
 }
 
-export function FamilyLinks({ client, contacts, onPendingChange }: Props) {
+export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: Props) {
   const { locale, messages } = useLocale()
   const t = familyLinkMessages[locale]
   const common = familyMessages[locale]
@@ -65,9 +68,10 @@ export function FamilyLinks({ client, contacts, onPendingChange }: Props) {
       const status = (error as { status?: number } | null)?.status
       setIssue(status === 409 ? 'invalid' : input ? 'uncertain' : 'unavailable')
     } finally {
+      if (input && !request.signal.aborted) onMutation?.()
       if (active.current === request) active.current = null
     }
-  }, [client, contacts])
+  }, [client, contacts, onMutation])
 
   useEffect(() => {
     void refresh()
@@ -112,6 +116,8 @@ export function FamilyLinks({ client, contacts, onPendingChange }: Props) {
     void refresh(input)
   }
 
+  // A WebKit option click in the portalled Select can look like an outside
+  // click. Keep all three dialogs open until explicit cancel or submission.
   function renderLink(row: FamilyLink) {
     const { linkId, state, expiresAt } = row
     const label = state === 'invited' ? t.invited : familyLabel(row, view?.items ?? [], t.member)
@@ -119,7 +125,9 @@ export function FamilyLinks({ client, contacts, onPendingChange }: Props) {
       <div className="flex min-w-0 flex-auto items-center gap-2">
         <Avatar size="sm" name={row.displayName || '?'} className="bg-[var(--color-primary-soft)]! text-[var(--color-primary-solid)]!" />
         <div className="min-w-0">
-          <h3 className="font-semibold"><bdi>{label}</bdi></h3>
+          <h3 className="font-semibold flex flex-wrap items-center gap-2"><bdi>{label}</bdi>
+            {row.relationship && <bdi className="text-sm font-normal text-[var(--color-muted)]">{relationshipLabel(locale,row.relationship)}</bdi>}
+          </h3>
           {state === 'confirm' && <p className="text-sm">{contacts ? t.incoming : t.confirm}</p>}
           {state === 'waiting' && <p>{t.waiting}</p>}
           {expiresAt && <p className="text-sm text-[var(--color-muted)]">{t.expires} · <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</time></p>}
@@ -128,21 +136,19 @@ export function FamilyLinks({ client, contacts, onPendingChange }: Props) {
       <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
         {state === 'linked' ? <>
           <span className="inline-flex items-center gap-1 text-sm text-[var(--color-success)]"><Check size={16} aria-hidden />{t.linked}</span>
-          {contacts ? <Dialog title={t.manage} closeLabel={messages.security.cancel}
+          <Dialog isDismissable={false} title={t.manage} closeLabel={messages.security.cancel}
             trigger={<Button variant="ghost">{t.manage}<ChevronRight size={16} aria-hidden /></Button>}>
-            <ManageContact contacts={contacts} linkId={linkId} label={label} change={change}/>
-          </Dialog> : <Unlink linkId={linkId} change={change}/>}
+            <ManageContact relationship={row.relationship} contacts={contacts} linkId={linkId} label={label} change={change}/>
+          </Dialog>
         </> : <>
           <Button variant="ghost" onPress={() => change({ action: 'remove', linkId })}>
             {state === 'confirm' ? t.decline : t.cancel}
           </Button>
-          {state === 'confirm' && (contacts
-            ? <Dialog title={t.link} closeLabel={messages.security.cancel}
+          {state === 'confirm' && <Dialog isDismissable={false} title={t.link} closeLabel={messages.security.cancel}
                 onOpenChange={open => { accepting.current = open ? expiresAt ?? null : null }}
                 trigger={<Button>{t.accept}</Button>}>
-                <LinkForm confirm={{linkId,label}} canShare change={change}/>
-              </Dialog>
-            : <Button onPress={() => change({action:'confirm',linkId})}>{t.link}</Button>)}
+                <LinkForm confirm={{linkId,label,invitedAs:row.invitedAs}} canShare={!!contacts} change={change}/>
+              </Dialog>}
         </>}
       </div>
     </section>
@@ -154,7 +160,7 @@ export function FamilyLinks({ client, contacts, onPendingChange }: Props) {
         <h2 className="inline-flex items-center gap-2 text-xl font-semibold" ref={heading} tabIndex={-1}>
           <UsersRound size={22} aria-hidden className="text-[var(--color-primary-solid)]" />{contacts ? common.members : t.title}
         </h2>
-        {view && <Dialog title={t.invite} closeLabel={messages.security.cancel}
+        {view && <Dialog isDismissable={false} title={t.invite} closeLabel={messages.security.cancel}
           trigger={<Button variant="secondary"><Plus size={16} aria-hidden />{t.invite}</Button>}>
           <LinkForm canShare={!!contacts} change={change} />
         </Dialog>}
@@ -185,32 +191,39 @@ export function FamilyLinks({ client, contacts, onPendingChange }: Props) {
 type LinkAction = { change: (input: Change) => void }
 
 function LinkForm({ confirm, canShare, change }: LinkAction & {
-  confirm?: {linkId: string; label: string}
+  confirm?: {linkId: string; label: string; invitedAs?: FamilyRelationship}
   canShare: boolean
 }) {
   const { locale } = useLocale()
   const t = familyLinkMessages[locale]
+  const terms = relationshipMessages[locale]
+  const [term,setTerm] = useState<string>(confirm?.invitedAs === 'spouse' ? 'spouse' : '')
+  const relationship = term.trim()
   const [email, setEmail] = useState('')
   const [share, setShare] = useState(false)
   return <Form data-sentry-mask data-sentry-block className="grid gap-4 wrap-anywhere" autoComplete="off" onSubmit={event => {
     event.preventDefault()
-    const consent = canShare && share ? {shareContact:true} : {}
+    if (relationship && !isFamilyRelationship(relationship)) return
+    const consent = {...(canShare && share && {shareContact:true}), ...(isFamilyRelationship(relationship) && {relationship})}
     if (confirm) change({ action: 'confirm', linkId: confirm.linkId, ...consent })
     else if (email.trim()) change({ action: 'invite_email', email: email.trim(), ...consent })
   }}>
     {confirm ? <>
       <strong><bdi>{confirm.label}</bdi></strong>
+      {confirm.invitedAs && <p>{terms.invited} <bdi className="font-semibold">{relationshipLabel(locale,confirm.invitedAs)}</bdi></p>}
       <p>{t.confirm}</p>
       <p>{t.hint}</p>
     </> : <>
       <p>{t.inviteHint}</p>
-      <TextField type="email" isRequired value={email} onChange={value => { setEmail(value); setShare(false) }}>
+      <TextField type="email" isRequired value={email} onChange={value => { if (email.trim()) setTerm(''); setEmail(value); setShare(false) }}>
         <Label>{t.email}</Label>
         <Input autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={254} />
       </TextField>
     </>}
+    <FamilyRelationshipField value={term} onChange={setTerm} invitedAs={confirm?.invitedAs}/>
+    {!confirm && term && <p className="text-sm">{terms.visible}</p>}
     {canShare && <Switch label={t.share} description={t.shareHint} isSelected={share} onChange={setShare}/>}
-    <Button type="submit" className="justify-self-end" isDisabled={!confirm && !email.trim()}>{confirm ? t.confirmLink : t.send}</Button>
+    <Button type="submit" className="justify-self-end" isDisabled={(!confirm && !email.trim()) || (!!relationship && !isFamilyRelationship(relationship))}>{confirm ? t.confirmLink : t.send}</Button>
   </Form>
 }
 
@@ -223,17 +236,21 @@ function Unlink({ linkId, change }: LinkAction & {linkId: string}) {
     onConfirm={() => change({ action: 'remove', linkId })}/>
 }
 
-function ManageContact({ contacts, linkId, label, change }: LinkAction & {
-  contacts: FamilyContacts
+function ManageContact({ contacts, linkId, label, change, relationship }: LinkAction & {
+  relationship?: FamilyRelationship
+  contacts?: FamilyContacts
   linkId: string
   label: string
 }) {
   const { locale, messages } = useLocale()
   const t = familyLinkMessages[locale]
+  const [term,setTerm] = useState<string>(relationship ?? '')
+  const changed = (relationship ?? '') !== term.trim()
   const [original, setOriginal] = useState<boolean | 'failed'>()
   const [sharing, setSharing] = useState(false)
   useEffect(() => {
     const request = new AbortController()
+    if (!contacts) return
     void memberDeadline(request.signal, signal => contacts.list(signal)).then(items => {
       if (request.signal.aborted) return
       const row = items.find(item => item.linkId === linkId)
@@ -247,9 +264,14 @@ function ManageContact({ contacts, linkId, label, change }: LinkAction & {
   }, [contacts, linkId])
   return <div data-sentry-mask data-sentry-block className="grid gap-4 wrap-anywhere">
     <strong><bdi>{label}</bdi></strong>
-    {original === undefined ? <Skeleton label={messages.profile.loading}/>
+    <FamilyRelationshipField value={term} onChange={setTerm} disabled={typeof original === 'boolean' && sharing !== original} />
+    {changed && <Button variant="secondary" isDisabled={!!term && !isFamilyRelationship(term.trim())} onPress={() => {
+      const next = term.trim()
+      if (next === '' || isFamilyRelationship(next)) change({action:'relationship',linkId,relationship:next === '' ? 'unset' : next})
+    }}>{relationshipMessages[locale].save}</Button>}
+    {contacts && (original === undefined ? <Skeleton label={messages.profile.loading}/>
       : original === 'failed' ? <p role="alert">{t.shareError}</p>
-      : <Switch label={t.share} description={t.shareHint} isSelected={sharing} onChange={setSharing}/>}
+      : <Switch label={t.share} description={t.shareHint} isSelected={sharing} isDisabled={changed} onChange={setSharing}/>)}
     <div className="flex flex-wrap justify-between gap-2">
       <Unlink linkId={linkId} change={change}/>
       {typeof original === 'boolean' && <Button isDisabled={original === sharing}

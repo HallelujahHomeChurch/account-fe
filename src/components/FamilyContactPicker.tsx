@@ -1,18 +1,19 @@
 import { Avatar, Button, Dialog, Skeleton } from '@hallelujahhomechurch/ui'
 import { UsersRound } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { relationshipLabel } from '../i18n/family-relationship'
 import { familyLabel, familyLinkMessages } from '../i18n/family-links'
 import { useLocale } from '../i18n/locale-context'
 import type { AccountApi } from '../lib/api'
 import { memberDeadline } from '../lib/member-deadline'
 import type { FamilyContacts } from '../lib/member-details'
 
-type Choice = { linkId: string; label: string }
+type Choice = { linkId: string; label: string; relationship: string }
 type Props = {
   client: AccountApi['family']
   contacts: FamilyContacts
   hasValues: boolean
-  onPick: (linkId: string, value: {name: string; mobile: string}) => void
+  onPick: (linkId: string, value: {name: string; mobile: string; relationship?: string}) => void
   disabled: boolean
 }
 
@@ -58,7 +59,7 @@ export function FamilyContactPicker({ client, contacts, hasValues, onPick, disab
         // Request the two private fields only after an explicit selection.
         const value = await memberDeadline(attempt.signal, signal => contacts.get(choice.linkId, signal))
         if (attempt.signal.aborted || document.hidden) return
-        onPick(choice.linkId, value)
+        onPick(choice.linkId, choice.relationship ? {...value,relationship:choice.relationship} : value)
         close()
       } else {
         const [{ items }, permissions] = await memberDeadline(attempt.signal, signal =>
@@ -66,7 +67,7 @@ export function FamilyContactPicker({ client, contacts, hasValues, onPick, disab
         if (attempt.signal.aborted) return
         const allowed = new Set(permissions.filter(row => row.available).map(row => row.linkId))
         setChoices(items.filter(row => row.state === 'linked' && allowed.has(row.linkId))
-          .map(row => ({linkId: row.linkId, label: familyLabel(row, items, t.member)})))
+          .map(row => ({linkId: row.linkId, label: familyLabel(row, items, t.member), relationship: relationshipLabel(locale,row.relationship)})))
       }
     } catch {
       if (!attempt.signal.aborted) setFailed(true)
@@ -91,6 +92,7 @@ export function FamilyContactPicker({ client, contacts, hasValues, onPick, disab
         {choices.map(choice => <div key={choice.linkId} className="flex flex-wrap items-center gap-2 border-t border-[var(--color-line)] pt-3">
           <Avatar name={choice.label} size="sm" />
           <bdi className="min-w-0 flex-1 font-semibold">{choice.label}</bdi>
+          {choice.relationship && <bdi className="text-sm">{choice.relationship}</bdi>}
           <Button onPress={() => hasValues ? setReplace(choice) : void load(choice)}>{t.use}</Button>
         </div>)}
       </>}

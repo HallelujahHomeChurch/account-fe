@@ -142,3 +142,48 @@ it('does not carry sharing consent to a corrected email address', async () => {
   expect(client.changeFamilyLink).toHaveBeenCalledExactlyOnceWith(
     {action:'invite_email',email:'other@example.invalid'},expect.any(AbortSignal))
 })
+
+it('shows how the sender described me and saves the relationship from my perspective', async () => {
+  const {client,contacts} = setup()
+  client.listFamilyLinks.mockResolvedValue({items:[{...invitation,invitedAs:'mother'}]})
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  await click('Accept')
+  expect(await screen.findByText('Mother',{selector:'bdi'})).toBeVisible()
+  await userEvent.click(screen.getByRole('button',{name:/They are my/}))
+  await userEvent.click(await screen.findByRole('option',{name:'Son'}))
+  await click('Confirm link')
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'confirm',linkId:pending,relationship:'son'},expect.any(AbortSignal))
+})
+
+it('suggests spouse without enabling contact sharing', async () => {
+  const {client,contacts} = setup()
+  client.listFamilyLinks.mockResolvedValue({items:[{...invitation,invitedAs:'spouse'}]})
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  await click('Accept')
+  await click('Confirm link')
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'confirm',linkId:pending,relationship:'spouse'},expect.any(AbortSignal))
+})
+
+it('lets an existing link add a custom label without changing contact consent', async () => {
+  const {client,contacts} = setup()
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  const row = await screen.findByRole('region',{name:'First'})
+  await userEvent.click(within(row).getByRole('button',{name:/Manage/}))
+  await userEvent.click(await screen.findByRole('button',{name:/They are my/}))
+  await userEvent.click(await screen.findByRole('option',{name:'Other'}))
+  fireEvent.change(await screen.findByLabelText('Custom relationship'),{target:{value:'Aunt'}})
+  await click('Save relationship')
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'relationship',linkId,relationship:'other:Aunt'},expect.any(AbortSignal))
+  expect(contacts.set).not.toHaveBeenCalled()
+})
+
+it('sends the selected relationship without opting in to contact sharing', async () => {
+  const {client,contacts} = setup()
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  await click('Invite family')
+  fireEvent.change(screen.getByLabelText(/verified email/),{target:{value:'family@example.invalid'}})
+  await userEvent.click(screen.getByRole('button',{name:/They are my/}))
+  await userEvent.click(await screen.findByRole('option',{name:'Mother'}))
+  await click('Send invitation')
+  expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'invite_email',email:'family@example.invalid',relationship:'mother'},expect.any(AbortSignal))
+})

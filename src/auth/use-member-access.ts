@@ -41,22 +41,27 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
           if (!controller.signal.aborted) setAccess({ owner, eligible: false, scopedAdmin: false, failed: true })
         })
     }
-    const refresh = () => {
+    const suspend = () => {
       stop()
       setAccess(null)
+    }
+    const refresh = () => {
+      suspend()
       if (document.visibilityState === 'hidden') return
       if (onMemberRoute()) timer = setTimeout(check, 60)
       else check()
     }
     const hide = () => {
-      if (document.visibilityState === 'hidden') refresh()
+      if (document.visibilityState === 'hidden') suspend()
     }
     check()
     const unsubscribe = subscribeToProductAccessRefresh(refresh)
+    window.addEventListener('pagehide', suspend)
     document.addEventListener('visibilitychange', hide)
     return () => {
       stop()
       unsubscribe()
+      window.removeEventListener('pagehide', suspend)
       document.removeEventListener('visibilitychange', hide)
     }
   }, [operationsApi, owner, enabled, attempt])

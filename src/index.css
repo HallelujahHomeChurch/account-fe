@@ -155,7 +155,7 @@ textarea::selection {
   font-size: 14px;
 }
 
-.nav-links a {
+.nav-links a, .nav-links .member-tab-pending {
   display: flex;
   align-items: center;
   gap: 7px;
