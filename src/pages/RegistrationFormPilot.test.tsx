@@ -435,8 +435,10 @@ it.each(['trial', 'live'] as const)('keeps the reviewed %s mode and sends no mem
     submit: vi.fn().mockResolvedValue({ mode, state: 'pending' }),
   }
   const refresh = vi.fn()
-  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row, api, refresh}} />)
-  await click('Use my member details')
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row, api, refresh, direct: true}} />)
+  expect(screen.queryByText('Use my member details')).toBeNull()
+  expect(reviewRegistration).not.toHaveBeenCalled()
+  expect(api.submit).not.toHaveBeenCalled()
   fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
   fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
   await click(verifyText)
