@@ -14,10 +14,10 @@ const etag = '"b021b2c8-40b5-4f6a-8051-c30f6d0e9d22"'
 const initial = { familyName: 'SyntheticPrivate', givenName: null, gender: null, identityDocument: null, mobile: null }
 function MemberRoutes() { return <Routes><Route path="/profile/member-details" element={<MemberDetailsPage />} /><Route path="/profile" element={<h1>General profile</h1>} /></Routes> }
 function LocaleControl() { const { setLocale } = useLocale(); return <button onClick={() => setLocale('zh-Hant')}>Change locale</button> }
-function page() {
+function page(registrationEvent?: string) {
  const access = vi.fn().mockResolvedValue({ memberDetailsEligible: true })
  const api: AuthApi = { login: async () => ({ access_token: 'token' }), refreshAccessToken: async () => 'token', me: async () => ({ id: 'owner', email: 'owner@example.test' }), logout: async () => ({}), memberTransportFetch: vi.fn() }
- const router = createMemoryRouter([{ path: '*', element: <LocaleProvider><LocaleControl /><AuthProvider api={api} operationsApi={{ getMyAccess: access } as never}><MemberRoutes /></AuthProvider></LocaleProvider> }], { initialEntries: ['/profile/member-details'] })
+ const router = createMemoryRouter([{ path: '*', element: <LocaleProvider><LocaleControl /><AuthProvider api={api} operationsApi={{ getMyAccess: access } as never}><MemberRoutes /></AuthProvider></LocaleProvider> }], { initialEntries: [{pathname:'/profile/member-details', state:{registrationEvent}}] })
  const view = render(<RouterProvider router={router} />)
  return { ...view, access }
 }
@@ -253,4 +253,15 @@ describe('shared gender selector', () => {
   await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
   await waitFor(() => expect(transport.save).toHaveBeenCalledWith({...initial,gender,givenName:'X'},etag,expect.any(AbortSignal)))
  })
+})
+
+it('offers a return only to a validated registration event', async () => {
+ const id = crypto.randomUUID()
+ const first = page(id)
+ await screen.findByLabelText('Family name')
+ expect(document.querySelector('a[href="/registrations#event-' + id + '"]')).toBeInTheDocument()
+ first.unmount()
+ page(id + '?next=https://example.org')
+ await screen.findByLabelText('Family name')
+ expect(document.querySelector('a[href^="/registrations"]')).toBeNull()
 })

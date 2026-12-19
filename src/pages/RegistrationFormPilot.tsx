@@ -115,8 +115,10 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const projected = event && project(event.form, subjects.length, draft)
   const fields = event ? requestedFields(event.form) : []
   const selfOnly = selected.length === 1 && selected[0].kind === 'self'
-  const needsProfile = !!fields?.length
   const dirty = !!Object.keys(draft).length
+  const missing = scheduled && grant && !dirty ? projected?.pages.flatMap(page => page.fields)
+    .filter(field => validateWithProfile(field, grant.available) === 'profile') : undefined
+  const needsProfile = !!fields?.length
   const submit = import.meta.env.MODE === 'test' && !selfService && !needsProfile && intake && enabled(event?.submissionEnabled)
     && enabled(review?.submissionEnabled) && !review?.full ? testSubmit : undefined
   const label = (person: ProfileSubject) => person.kind === 'self' ? s.self
@@ -402,6 +404,10 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         <Button variant="secondary" isDisabled={busy} onPress={() => {
           if (!dirty || window.confirm(leave)) { if (scheduled) return close(); resetConsent(); setEvent(undefined); setDraft({}); setProblem('') }
         }}>{r.back}</Button>
+      </> : scheduled && missing?.length ? <>
+        <p role="alert">{m.missing} · {missing.map(field => field.question.Label).join('、')}</p>
+        <Link className="underline" to="/profile/member-details" state={{ registrationEvent: scheduled.row.eventId }}>{m.complete}</Link>
+        <Button variant="secondary" onPress={() => close()}>{r.back}</Button>
       </> : projected && <>
         <p>{selected.map(label).join(' / ')}</p>
         {review && <div role="status" className="grid gap-2">

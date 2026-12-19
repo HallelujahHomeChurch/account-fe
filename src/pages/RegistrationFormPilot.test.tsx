@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
@@ -446,4 +447,27 @@ it.each(['trial', 'live'] as const)('keeps the reviewed %s mode and sends no mem
   expect(api.submit.mock.calls[0][0]).toEqual(api.review.mock.calls[0][0])
   expect(api.submit.mock.calls[0][0]).toEqual({eventId,eventVersion,mode,operationId:expect.any(String),subjects:[self],application:{programRevision,surfaceRevision,common:[],people:[[]]}})
   expect(client.submitMyRegistration).not.toHaveBeenCalled()
+})
+
+it('asks for missing required member details before collecting event answers', async () => {
+  const mode = 'trial' as const
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['nationality'], values:{nationality:'Sample nationality'}, remainingMs:() => 90000})
+  const row = { ...memberForm, title: 'Annual', opensAt: endsAt, closesAt: endsAt, phase: 'scheduled' as const, layout: [], mode }
+  const api = {
+    query: vi.fn(), desk: vi.fn(), decide: vi.fn(), reset: vi.fn(),
+    review: vi.fn().mockImplementation(async body => ({ operationId: body.operationId, mode, state: 'pending' })),
+    submit: vi.fn().mockResolvedValue({ mode, state: 'pending' }),
+  }
+  const refresh = vi.fn()
+  render(<MemoryRouter><RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row, api, refresh}} /></MemoryRouter>)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  await click(verifyText)
+
+  expect(await screen.findByRole('link')).toHaveAttribute('href', '/profile/member-details')
+  expect(screen.queryByLabelText('Yes')).toBeNull()
+  expect(screen.queryByText('Sample nationality')).toBeNull()
+  expect(api.review).not.toHaveBeenCalled()
 })
