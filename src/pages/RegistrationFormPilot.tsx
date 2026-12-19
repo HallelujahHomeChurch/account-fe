@@ -1,4 +1,4 @@
-import { officeTicket, passportPending } from '../lib/annual-ticket'
+import { annualChoice, officeTicket, passportPending } from '../lib/annual-ticket'
 import { RegistrationPassport } from '../components/RegistrationPassport'
 import { windowMessages } from '../i18n/registration-window'
 import type { WindowClient } from '../lib/operations-api'
@@ -95,6 +95,13 @@ export function RegistrationFormPilot(props: Props) {
   </div>
 }
 
+const authorization = {
+ 'zh-Hant':'我同意本場使用我的姓名、電話、Email、生日及性別。若選辦公室代訂，我委託同工依本次確認的護照資料購票。資料保留至活動結束後 30 天。請輸入新一期驗證碼。',
+ 'zh-Hans':'我同意本场使用我的姓名、电话、Email、生日及性别。若选办公室代订，我委托同工依本次确认的护照资料购票。资料保留至活动结束后 30 天。请输入新一期验证码。',
+ en:'I agree to share my name, phone, email, birthday and gender for this event. If I requested office booking, I authorize staff to use my confirmed passport details to buy tickets. Records are kept for 30 days after the event. Enter a new authenticator code.',
+ ja:'この行事のために氏名、電話、メール、生年月日、性別の利用に同意します。航空券手配を選択した場合は旅券情報を使う購入を事務局に委託します。行事終了後30日まで保存されます。新しい認証コードを入力してください。',
+ ko:'이 행사에 이름, 전화번호, 이메일, 생년월일과 성별을 제공하는 데 동의합니다. 항공권 대행을 선택한 경우 확인한 여권 정보로 예약을 위임합니다. 행사 종료 30일 후까지 보관합니다. 새 인증 코드를 입력하세요.',
+}
 function Editor({ scheduled, owner, send, client, intake, testSubmit, selfService, paused, close }: Props & { close: (message?: string) => void }) {
   const { locale } = useLocale()
   const t = formMessages[locale]
@@ -132,6 +139,8 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const dirty = !!Object.keys(draft).length
   const missing = scheduled && grant && !dirty ? projected?.pages.flatMap(page => page.fields)
     .filter(field => validateWithProfile(field, grant.available) === 'profile') : undefined
+  const protectedAnnual = scheduled?.row.mode==='live' && 'annualConsent' in scheduled.row && scheduled.row.annualConsent===true
+  const [travelVersion,setTravelVersion]=useState<string>()
   const assisted = !!scheduled && !!event && officeTicket(event.form.ID, draft) && !passportPending(event.form.ID, draft)
   const passportStep = assisted && projected && page === projected.pages.length - 1
   const needsProfile = !!fields?.length
@@ -143,7 +152,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const [masked, setMasked] = useState(false)
   const hiddenAt = useRef<number | undefined>(undefined)
   const waitingForCode = useEffectEvent(() => {
-    const waiting = selfService && !busy && !request.current && !grant && !review &&
+    const waiting = selfService && !busy && !request.current && ((!grant && !review) || (protectedAnnual && !!review)) &&
       selfOnly && needsProfile && consent
     setCode('')
     return waiting
@@ -291,7 +300,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
             if (!consent || grant || !/^\d{6}$/.test(code)) return
             const check = await directory.reviewRegistration({
               subjectId: subjects[0], eventId, eventVersion, programRevision, surfaceRevision,
-            }, fields, code, signal)
+            }, fields, code, signal, ...(protectedAnnual ? [true] as const : [] as const))
             signal.throwIfAborted()
             if (check.remainingMs() <= 0 || cutoff(event) <= Date.now()) return close(r.stale)
             setGrant(check)
@@ -316,6 +325,13 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
             if (grant.remainingMs() <= 0) return resetConsent(true)
             setReview({ state: result.state, late: false, full: false, submissionEnabled: false })
           } else if (action === 'submit' && review) {
+            if(protectedAnnual){
+              const choice=annualChoice(event.form.ID,draft)
+              if (!choice || !consent || !/^\d{6}$/.test(code) || !grant.basicVersion || !grant.additionalVersion || mode!=='live') return close(r.denied)
+              await directory.authorizeAnnual({...body,mode},choice,grant.basicVersion,grant.additionalVersion,choice==='office'?travelVersion:undefined,code,signal)
+              signal.throwIfAborted()
+              if (cutoff(event)<=Date.now()) return close(r.stale)
+            }
             writing = true
             const result = await scheduled.api.submit(body, signal)
             signal.throwIfAborted()
@@ -406,7 +422,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         </Button>)}
         <Button variant="secondary" onPress={() => setEvents(undefined)}>{r.back}</Button>
       </> : editingPassport && scheduled && directory.binding && selfOnly && assisted ? <>
-        <RegistrationPassport onSaving={setSavingPassport} owner={owner} subject={subjects[0]} session={directory.binding} send={send}
+        <RegistrationPassport onVersion={protectedAnnual?setTravelVersion:undefined} onSaving={setSavingPassport} owner={owner} subject={subjects[0]} session={directory.binding} send={send}
           trial={scheduled.row.mode === 'trial'} onReady={ready => {
             setPassportReady(ready)
             setEditingPassport(false)
@@ -429,8 +445,8 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         <Button variant="secondary" isDisabled={busy} onPress={() => {
           if (!dirty || window.confirm(leave)) { if (scheduled) return close(); resetConsent(); setEvent(undefined); setDraft({}); setProblem('') }
         }}>{r.back}</Button>
-      </> : scheduled && missing?.length ? <>
-        <p role="alert">{m.missing} · {missing.map(field => field.question.Label).join('、')}</p>
+      </> : scheduled && (missing?.length || (protectedAnnual && (!grant?.basicVersion || !grant.additionalVersion))) ? <>
+        <p role="alert">{m.missing} · {missing?.map(field => field.question.Label).join('、')}</p>
         <Link className="underline" to="/profile/member-details" state={{ registrationEvent: scheduled.row.eventId }}>{m.complete}</Link>
         <Button variant="secondary" onPress={() => close()}>{r.back}</Button>
       </> : projected && <>
@@ -453,8 +469,14 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         </section>)}
         {assisted && passportReady && <p role="status">{selfProfileMessages[locale].travel} ✓</p>}
         {review ? <>
-          <Button isDisabled={busy} onPress={() => { setReview(undefined); setPage(0) }}>{t.edit}</Button>
-          {(scheduled || submit) && <Button isDisabled={busy} onPress={() => void run('submit')}>{scheduled ? w.send : r.send}</Button>}
+          <Button isDisabled={busy} onPress={() => { agree(false); setCode(''); setReview(undefined); setPage(0) }}>{t.edit}</Button>
+          {protectedAnnual && <>
+            <label><input type="checkbox" disabled={busy} checked={consent} onChange={e=>{agree(e.target.checked);setCode('')}}/> {authorization[locale]}</label>
+            {consent && <TextField value={code} onChange={setCode} isDisabled={busy}>
+              <Label>{s.code}</Label><Input type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6}/>
+            </TextField>}
+          </>}
+          {(scheduled || submit) && <Button isDisabled={busy || (protectedAnnual && (!consent || !/^\d{6}$/.test(code)))} onPress={() => void run('submit')}>{scheduled ? w.send : r.send}</Button>}
         </> : <div className="flex flex-wrap gap-3">
           <Button variant="secondary" isDisabled={busy} onPress={() => {
             if (page > 0) setPage(page - 1)

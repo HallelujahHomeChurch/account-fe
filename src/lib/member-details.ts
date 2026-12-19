@@ -304,7 +304,7 @@ export class MemberSubjectClient extends MemberTransport {
     return { entryId, revision: data.revision, state: data.state, until: data.until, ...(dependent ? {participant: String(data.participant)} : {}) }
   }
 
-  async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal) {
+  async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal, annual=false) {
     const { subjectId, eventId, eventVersion, programRevision, surfaceRevision } = scope
     const requested = [...fields]
     if (!this.binding || !this.self || subjectId !== this.self ||
@@ -313,13 +313,14 @@ export class MemberSubjectClient extends MemberTransport {
       throw new MemberDetailsError('invalid_scope')
     }
     const result = await this.request('POST', {
-      purpose: 'member_edit', action: 'review_registration', display: true, ...factor('member_edit', code),
+      purpose: 'member_edit', action: annual ? 'annual_review' : 'review_registration', display: true, ...factor('member_edit', code),
       subjectId, eventId, eventVersion, programRevision, surfaceRevision, fields: requested,
     }, null, signal, sectionsPath)
     signal.throwIfAborted()
     const data = result.payload
     if (result.status !== 200 || result.sessionId !== this.binding || this.self !== subjectId || result.etag !== null ||
-      !exact(data, ['available', 'expiresAt', 'values']) || !Number.isSafeInteger(data.expiresAt) ||
+      !exact(data, ['available', 'expiresAt', 'values', ...(annual && object(data) ? ['basicVersion','additionalVersion'].filter(k=>Object.hasOwn(data,k)):[])]) ||
+      (annual && (('basicVersion' in data && !isRegistrationUuid(data.basicVersion)) || ('additionalVersion' in data && !isRegistrationUuid(data.additionalVersion)))) || !Number.isSafeInteger(data.expiresAt) ||
       Number(data.expiresAt) > result.serverTime + 180 || !Array.isArray(data.available) ||
       !data.available.every((field, index, list) => registrationField(field) && requested.includes(field) &&
         (!index || list[index - 1] < field))) throw new MemberDetailsError('invalid_response')
@@ -328,7 +329,33 @@ export class MemberSubjectClient extends MemberTransport {
       typeof value !== 'string' || !value.trim() || value.length > 512)) throw new MemberDetailsError('invalid_response')
     const remainingMs = result.remainingMs.bind(undefined, Number(data.expiresAt))
     if (remainingMs() <= 0) throw new MemberDetailsError('expired')
-    return { available: data.available as RegistrationField[], values: values as Partial<Record<RegistrationField, string>>, remainingMs }
+    return { ...(annual ? {basicVersion:data.basicVersion as string|undefined,additionalVersion:data.additionalVersion as string|undefined}:{}), available: data.available as RegistrationField[], values: values as Partial<Record<RegistrationField, string>>, remainingMs }
+  }
+
+  async authorizeAnnual(submission:{mode:'live';operationId:string;subjects:string[];eventId:string;eventVersion:string;application:unknown},
+    choice:'office'|'pending'|'independent'|'contact', basicVersion:string, additionalVersion:string, travelVersion:string|undefined, code:string, signal:AbortSignal) {
+    const subjectId=this.self
+    if (!this.binding || !subjectId || submission.mode!=='live' || submission.subjects.length!==1 || submission.subjects[0]!==subjectId ||
+      ![basicVersion,additionalVersion,submission.operationId,submission.eventId,submission.eventVersion].every(isRegistrationUuid) ||
+      (choice==='office' ? !isRegistrationUuid(travelVersion) : travelVersion!==undefined)) throw new MemberDetailsError('invalid_scope')
+    const person={subjectId,kind:'self',choice}
+    const submit={...person,basicVersion,additionalVersion,useContact:true,delegateToOffice:choice==='office'||choice==='pending',...(travelVersion?{travelVersion}:{})}
+    let dispatched=false
+    const request = async (resume:boolean) => {
+      const payload={purpose:'member_edit',submission,
+        ...(resume ? {action:'annual_resume',participants:[person]} : {action:'annual_authorize',participants:[submit],...factor('member_edit',code)})}
+      if(encoder.encode(JSON.stringify(payload)).byteLength>7168) throw new MemberDetailsError('annual_too_large',413)
+      const result=await this.request('POST',payload, null,signal,sectionsPath,crypto.randomUUID(),()=>{dispatched=true})
+      signal.throwIfAborted()
+      const data=result.payload
+      if(result.status!==200||result.sessionId!==this.binding||subjectId!==this.self||result.etag!==null||
+        !exact(data,['operationId','expiresAt'])||data.operationId!==submission.operationId||!Number.isSafeInteger(data.expiresAt)||
+        Number(data.expiresAt)>result.serverTime+180||result.remainingMs(Number(data.expiresAt))<=0)throw new MemberDetailsError('invalid_response')
+    }
+    try { await request(false) } catch(error) {
+      if(signal.aborted || !dispatched || !(error instanceof MemberDetailsError) || (error.status!==0 && error.status<500)) throw error
+      await request(true)
+    }
   }
 
   async subjects(code: string | null, signal: AbortSignal, expectedSession?: string): Promise<ProfileSubject[]> {

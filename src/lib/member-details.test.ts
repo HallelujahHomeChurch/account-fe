@@ -91,6 +91,8 @@ function fixture(scenario = '', serverOffset?: number) {
           {name:'Example', mobile:'+886900000000', ...(scenario === 'contact-extra' && {address:'unexpected'})}
       Object.assign(response, { etag: '', payload })
     }
+    if(request.payload?.action==='annual_authorize' && scenario==='annual-lost') throw new TypeError('offline')
+    if(request.payload?.action==='annual_resume')Object.assign(response,{etag:'',payload:{operationId:request.payload.submission.operationId,expiresAt:request.issuedAt+90}})
     if (request.payload?.action?.startsWith('annual_ticket_')) {
       Object.assign(response, {etag:'',payload:{
         entryId:scenario === 'wrong-entry' ? crypto.randomUUID() : request.payload.entryId,
@@ -127,7 +129,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' || request.payload?.action?.startsWith('annual_ticket_') ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' || request.payload?.action==='annual_resume' || request.payload?.action?.startsWith('annual_ticket_') ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -558,6 +560,16 @@ describe('self profile review for one registration preview', () => {
     setSession('b'.repeat(64))
     await expect(client.reviewRegistration(scope, ['name'], '123452', signal)).rejects.toMatchObject({code:'session_changed'})
     expect(calls).toHaveLength(2)
+  })
+  it('only resumes the original operation when the encrypted authorization response is lost',async()=>{
+    const {send,requests}=fixture('annual-lost')
+    const client=new MemberSubjectClient(send,subject)
+    await client.registrationSubjects(signal)
+    const submission={mode:'live' as const,subjects:[subject],eventId:scope.eventId,eventVersion:scope.eventVersion,operationId:crypto.randomUUID(),application:{}}
+    await expect(client.authorizeAnnual({...submission,application:{note:'測'.repeat(2500)}},'pending',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal)).rejects.toMatchObject({status:413})
+    await client.authorizeAnnual(submission,'pending',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal)
+    expect(requests.map(r=>(r.payload as {action:string}).action)).toEqual(['subjects','annual_authorize','annual_resume'])
+    expect(requests[2].payload).toEqual({purpose:'member_edit',action:'annual_resume',submission,participants:[{subjectId:subject,kind:'self',choice:'pending'}]})
   })
   it('binds the passport supplement to the original entry and current profile session', async () => {
     const {send,requests,calls,setSession} = fixture('ok')
