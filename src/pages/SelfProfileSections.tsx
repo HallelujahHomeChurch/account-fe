@@ -474,7 +474,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
       }} />
     if (key === 'birthDate' || key === 'passportExpiry') {
       const label = key === 'birthDate' ? c.birth : c.expiry
-      return <DatePicker label={label} value={values[key] || null} isDisabled={busy}
+      return <DatePicker quickNavigation label={label} value={values[key] || null} isDisabled={busy}
         labels={{calendar:label, previous:c.previous, next:c.next}} onChange={value => edit(key,value ?? '')} />
     }
     if (key === 'nationality' || key === 'issuingCountry') {

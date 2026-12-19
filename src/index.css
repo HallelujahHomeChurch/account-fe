@@ -165,7 +165,7 @@ textarea::selection {
   font-weight: 650;
 }
 
-.nav-links a[aria-current="page"],
+.nav-links [aria-current="page"],
 .nav-links a:hover {
   background: var(--color-primary-soft);
   color: var(--color-primary);
