@@ -30,6 +30,12 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   const [failed, setFailed] = useState(false)
   const [generation, bump] = useState(0)
   const refresh = () => bump(n => n + 1)
+  const [checkingReceipt, setCheckingReceipt] = useState<string>()
+  useEffect(() => {
+    const restore = (e: PageTransitionEvent) => { if (e.persisted) refresh() }
+    window.addEventListener('pageshow',restore)
+    return () => window.removeEventListener('pageshow',restore)
+  }, [])
   const format = (value: string) => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei', hour12: false })
   useEffect(() => {
     const controller = new AbortController()
@@ -39,6 +45,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
       const deadlines = result.rows.flatMap(row => row.phase === 'scheduled' ? [row.opensAt] : row.phase === 'open' ? [row.closesAt] : [])
       const wait = Math.min(...deadlines.map(value => Date.parse(value) - Date.now()))
       if (Number.isFinite(wait)) timer = window.setTimeout(refresh, Math.min(2147483647, Math.max(wait + 250, 5000)))
+      setCheckingReceipt(undefined)
       setData(result)
       setFailed(false)
     }).catch(() => {
@@ -104,7 +111,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
           <p>{format(row.receipt.submittedAt)} · {t.entry} {row.receipt.entryId.slice(0, 8).toUpperCase()}</p>
           <Button variant="secondary" onPress={refresh}>{w.retry}</Button>
         </div> : row.form && row.mode !== 'none' && <RegistrationFormPilot {...member} editingEvent={editingEvent} setEditingEvent={setEditingEvent} selfService client={client} intake={false}
-          paused={member.checking} scheduled={{ row, api, refresh: () => { refresh(); reload() } }} />}
+          paused={member.checking || checkingReceipt === row.eventId} scheduled={{ row, api, refresh: () => { setCheckingReceipt(row.eventId); refresh(); reload() } }} />}
       </Card.Content>
     </Card>)}
     {!data.rows.length && <p>{t.closed}</p>}

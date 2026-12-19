@@ -62,6 +62,7 @@ export function RegistrationFormPilot(props: Props) {
     editing(eventId)
     return () => editing(undefined)
   }, [editing, eventId, open])
+  const submitting = useRef(false)
   const [hidden, setHidden] = useState(document.hidden)
   const paused = props.paused || hidden
   const [notice, setNotice] = useState('')
@@ -70,8 +71,14 @@ export function RegistrationFormPilot(props: Props) {
     setNotice(message)
     setOpen(false)
   }
+  const interrupted = useEffectEvent(() => {
+    if (submitting.current) {
+      submitting.current = false
+      close(registrationMessages[locale].uncertain)
+    } else setOpen(false)
+  })
   useLayoutEffect(() => {
-    const hide = () => { setOpen(false); setNotice('') }
+    const hide = () => interrupted()
     const visibility = () => setHidden(document.hidden)
     window.addEventListener('pagehide', hide)
     document.addEventListener('visibilitychange', visibility)
@@ -88,7 +95,7 @@ export function RegistrationFormPilot(props: Props) {
       ? <Link className="underline" to="/security#mfa" state={{ registrationEvent: props.scheduled.row.eventId }}>{messages.security.enableMfa}</Link>
       : <a className="underline" href="/security#mfa">{messages.security.enableMfa}</a>}
   </p>
-  if (open) return <Editor key={props.owner} {...props} paused={paused} close={close} />
+  if (open) return <Editor key={props.owner} {...props} paused={paused} close={close} submitting={submitting} />
   return <div className="grid gap-3">
     {notice && <p role="alert">{notice}</p>}
     <Button isDisabled={!!props.editingEvent && props.editingEvent !== eventId} onPress={() => setOpen(true)}>{props.scheduled ? w.start : t.start}</Button>
@@ -116,7 +123,7 @@ const authorization = {
  ja:'この行事のために氏名、電話、メール、生年月日、性別の利用に同意します。航空券手配を選択した場合は旅券情報を使う購入を事務局に委託します。行事終了後30日まで保存されます。新しい認証コードを入力してください。',
  ko:'이 행사에 이름, 전화번호, 이메일, 생년월일과 성별을 제공하는 데 동의합니다. 항공권 대행을 선택한 경우 확인한 여권 정보로 예약을 위임합니다. 행사 종료 30일 후까지 보관합니다. 새 인증 코드를 입력하세요.',
 }
-function Editor({ scheduled, owner, send, client, intake, testSubmit, selfService, paused, close }: Props & { close: (message?: string) => void }) {
+function Editor({ scheduled, owner, send, client, intake, testSubmit, selfService, paused, close, submitting }: Props & { submitting: {current:boolean}; close: (message?: string) => void }) {
   const { locale } = useLocale()
   const t = formMessages[locale]
   const r = registrationMessages[locale]
@@ -145,7 +152,6 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
-  const submitting=useRef(false)
   const [household,setHousehold]=useState(false)
   const [guestIds,setGuestIds]=useState<string[]>([])
   const copy=householdText[locale]
@@ -197,7 +203,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
     setCode('')
     return waiting
   })
-  const discard = useEffectEvent(() => close())
+  const discard = useEffectEvent(() => close(submitting.current ? r.uncertain : undefined))
 
   // Both the membership gate and registration list refresh on focus. Keep only
   // the pending code step masked through both checks. Never resume a request.
@@ -245,7 +251,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
     }
     check()
     return () => window.clearTimeout(timer)
-  }, [close, event, events, r.stale, r.uncertain])
+  }, [close, event, events, r.stale, r.uncertain, submitting])
 
   function resetConsent(timedOut = false) {
     agree(false)

@@ -581,3 +581,33 @@ it('keeps selected dependent answers and consent separate from the owner',async(
   expect(JSON.stringify(api.submit.mock.calls)).not.toMatch(/120003|Synthetic|DEMO/)
   expect(authorizeAnnual.mock.invocationCallOrder[0]).toBeLessThan(api.submit.mock.invocationCallOrder[0])
 })
+
+it.each(['pagehide','visibilitychange'])('rechecks the original receipt after %s during submit', async reason => {
+  const mode = 'live' as const
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['name','nationality'], values:{name:'Sample name',nationality:'Sample nationality'}, remainingMs:() => 90000})
+  const row = { ...memberForm, title: 'Annual', opensAt: endsAt, closesAt: endsAt, phase: 'scheduled' as const, layout: [], mode }
+  const api = {
+    query: vi.fn(), desk: vi.fn(), decide: vi.fn(), reset: vi.fn(),
+    review: vi.fn().mockImplementation(async body => ({ operationId: body.operationId, mode, state: 'pending' })),
+    submit: vi.fn().mockImplementation(() => new Promise(() => {})),
+  }
+  const refresh = vi.fn()
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row, api, refresh}} />)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  await click(verifyText)
+  await click('Review answers')
+  expect(api.submit).not.toHaveBeenCalled()
+  await click('Confirm and submit')
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce())
+  const visibility = switchScreen()
+  try {
+    if (reason === 'pagehide') fireEvent(window, new Event('pagehide'))
+    else { visibility.change(true); visibility.change(false) }
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(api.submit).toHaveBeenCalledOnce()
+  } finally { visibility.restore() }
+})
