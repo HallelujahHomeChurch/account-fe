@@ -409,6 +409,9 @@ export function MemberDetailsPage({ draft, familyEnabled = false, selfEnabled = 
       {selfEnabled && owner && editor?.session && send ? (
         <SelfProfileSections key={editor.session} owner={owner} session={editor.session}
           paused={suspended || state === 'loading' || state === 'failed'} photoEnabled={photoEnabled}
+          fillGender={gender => {
+            if (state === 'ready' && editor.fields.gender === null) edit({...editor, fields:{...editor.fields, gender}})
+          }}
           send={send} onDirty={setSectionDirty} familyEnabled={familyEnabled} renderBasic={basic} />
       ) : suspended ? <Skeleton className="account-page-skeleton" label={t.loading} /> :
         <Card className="panel-card settings-card"><Card.Header><Card.Title>{t.title}</Card.Title></Card.Header>

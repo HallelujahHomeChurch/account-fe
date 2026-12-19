@@ -1,3 +1,4 @@
+import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
 import { AlertDialog, Button, Card, DatePicker, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -38,10 +39,11 @@ export type PersonalSlots = {
   validate: () => boolean
   save: () => void
 }
-type Props = Context & { renderBasic: (slots?: PersonalSlots) => ReactNode; photoEnabled: boolean; familyEnabled: boolean }
+type GenderFill = { fillGender?: (gender: NonNullable<PassportReading["gender"]>) => void }
+type Props = Context & GenderFill & { renderBasic: (slots?: PersonalSlots) => ReactNode; photoEnabled: boolean; familyEnabled: boolean }
 
 
-export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty }: Props) {
+export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty, fillGender }: Props) {
   const { locale } = useLocale()
   const t = selfProfileMessages[locale]
   const m = memberDetailsMessages[locale]
@@ -135,7 +137,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
         {/* Remount on loss of authority so no protected values survive in the fallback. */}
         {person || failed ? <MemberCards key={person?.subjectId ?? 'unavailable'}
           owner={owner} send={send} session={session} person={person} paused={paused}
-          lock={lock} report={report} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
+          lock={lock} report={report} fillGender={fillGender} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
           contacts={contacts} photoEnabled={photoEnabled} retry={retry} /> : <Skeleton label={m.loading} />}
       </div>
     </div>
@@ -149,7 +151,7 @@ type EditorProps = Omit<Context, 'onDirty'> & {
   report: (section: Section, dirty: boolean) => void
 }
 
-function SelfPhoto({ send, owner, person, session, paused, lock, report }: EditorProps) {
+function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, scanDisabled }: EditorProps & {apply: (reading:PassportReading)=>void;scanDisabled:boolean}) {
   const { locale } = useLocale()
   const [client, setClient] = useState<PassportPhotoClient>()
   const onDirty = useCallback((value: boolean) => report('photo', value), [report])
@@ -167,7 +169,7 @@ function SelfPhoto({ send, owner, person, session, paused, lock, report }: Edito
     return () => request.abort()
   }, [client, send, owner, person, session, paused, lock])
   return client ? <PassportPhotoPanel client={client} person={sectionMessages[locale].self} onLocked={lock}
-    selfService paused={paused} onDirty={onDirty} /> : <Skeleton label={memberDetailsMessages[locale].loading} />
+    selfService apply={apply} scanDisabled={scanDisabled} paused={paused} onDirty={onDirty} /> : <Skeleton label={memberDetailsMessages[locale].loading} />
 }
 
 const fieldLimits: Record<string, number> = {
@@ -186,7 +188,7 @@ function invalidValue(key: string, value: string) {
   return [...value].length > fieldLimits[key] || /\p{Cc}/u.test(value)
 }
 
-function MemberCards({renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & {
+function MemberCards({fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
   renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; retry: () => void; contacts?: FamilyContacts
 }) {
   const {locale} = useLocale()
@@ -198,6 +200,11 @@ function MemberCards({renderBasic, familyCard, familyRevision, photoEnabled, con
   const emergency = useSectionEditor(context, 'emergency', contacts, familyRevision)
   const travel = useSectionEditor(context, 'travel')
   const busy = extra.busy || emergency.busy
+  function apply(reading:PassportReading) {
+    travel.fill(reading)
+    if (reading.birth && extra.ready && !extra.busy) extra.fill(reading)
+    if (reading.gender) fillGender?.(reading.gender)
+  }
   return <>
     <Card id="personal" tabIndex={-1} className="panel-card settings-card">
       <Card.Header><Card.Title className="member-card-title"><UserRound/>{cards.title}</Card.Title></Card.Header>
@@ -228,6 +235,9 @@ function MemberCards({renderBasic, familyCard, familyRevision, photoEnabled, con
     <Card id="passport" tabIndex={-1} className="panel-card settings-card">
       <Card.Header><Card.Title className="member-card-title"><BookUser/>{cards.documents}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-4">
+        {photoEnabled && context.person && <section className="member-subsection">
+          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} scanDisabled={!travel.ready || travel.busy || busy} />
+        </section>}
         <section className="grid gap-4" aria-label={self.travel}>
           <p>{cards.help}</p>
           <div className="member-text-fields grid min-w-0 gap-4">
@@ -241,9 +251,6 @@ function MemberCards({renderBasic, familyCard, familyRevision, photoEnabled, con
             {travel.ready && <Button isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
           </div>
         </section>
-        {photoEnabled && context.person && <section className="member-subsection">
-          <h3>{self.photo}</h3><SelfPhoto {...context} />
-        </section>}
       </Card.Content>
     </Card>
   </>
@@ -502,7 +509,21 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
       <Button variant="ghost" isDisabled={busy} onPress={refreshLink}>{sync.refreshContact}</Button>
     </div>
   </div> : null
-  return {field, feedback, busy, ready, changed, pick:chooseContact, validate, syncCard,
+  function fill(reading:PassportReading) {
+    if (!ready || paused || busy) return
+    if (section === 'additional' && !values.birthDate && reading.birth) edit('birthDate',reading.birth)
+    if (section !== 'travel') return
+    if (!passportName && !values.passportFamilyName && !values.passportGivenName) {
+      edit('passportName',reading.family+', '+reading.given)
+      edit('passportFamilyName',reading.family)
+      edit('passportGivenName',reading.given)
+    }
+    if (!values.passportNumber) edit('passportNumber',reading.number)
+    if (!values.passportExpiry) edit('passportExpiry',reading.expiry)
+    if (!values.issuingCountry) edit('issuingCountry',reading.issuer ?? '')
+    if (!values.nationality) edit('nationality',reading.nationality ?? '')
+  }
+  return {fill, field, feedback, busy, ready, changed, pick:chooseContact, validate, syncCard,
     hasContact: !!(link || values.emergencyName || values.emergencyMobile || values.emergencyRelationship),
     save: () => { if (changed) void submit() },
     clear: ready && editor && Object.keys(editor.original).length > 0 &&
