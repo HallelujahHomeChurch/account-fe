@@ -36,7 +36,7 @@ describe('private member form', () => {
   expect(screen.getByRole('button', { name: /Country code/ })).toBeInTheDocument()
   await userEvent.type(screen.getByLabelText('Mobile number'), '0934058627')
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-  await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, gender:'male', mobile: '+886934058627' }, etag, expect.any(AbortSignal)))
+  await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, mobile: '+886934058627' }, etag, expect.any(AbortSignal)))
  })
  it('splits an existing international number and preserves it when editing another field', async () => {
   transport.load.mockResolvedValue({ details: { ...initial, mobile: '+819012345678' }, etag })
@@ -44,7 +44,7 @@ describe('private member form', () => {
   expect(screen.getByLabelText('Mobile number')).toHaveValue('9012345678')
   await userEvent.type(field, 'Changed')
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-  await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, gender:'male', familyName: 'SyntheticPrivateChanged', mobile: '+819012345678' }, etag, expect.any(AbortSignal)))
+  await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, familyName: 'SyntheticPrivateChanged', mobile: '+819012345678' }, etag, expect.any(AbortSignal)))
  })
  it('shows optional ordinary fields without lock controls and submits a replacement', async () => {
   page()
@@ -54,7 +54,7 @@ describe('private member form', () => {
   expect(screen.queryByRole('button', { name: /unlock|lock/i })).not.toBeInTheDocument()
   await userEvent.clear(field); await userEvent.type(field, 'UpdatedPrivate')
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-  await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, gender:'male', familyName: 'UpdatedPrivate' }, etag, expect.any(AbortSignal)))
+  await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, familyName: 'UpdatedPrivate' }, etag, expect.any(AbortSignal)))
  })
  it('preserves an unsaved draft when key bootstrap fails before submission', async () => {
   transport.save.mockRejectedValue(new MemberDetailsError('unavailable', 503, false))
@@ -116,7 +116,7 @@ it('recognizes a pasted international number and updates its country', async () 
  expect(screen.getByRole('button', { name: /Country code/ })).toHaveTextContent('+81 Japan')
  expect(screen.getByLabelText('Mobile number')).toHaveValue('9012345678')
  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
- await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, gender:'male', mobile: '+819012345678' }, etag, expect.any(AbortSignal)))
+ await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, mobile: '+819012345678' }, etag, expect.any(AbortSignal)))
 })
 it('rejects unsupported phone extensions and clears all details on confirmation', async () => {
  page(); await screen.findByLabelText('Family name')
@@ -144,7 +144,7 @@ it('searches country names and calling codes before selecting a phone country', 
  await userEvent.click(screen.getByRole('option', { name: 'Japan +81' }))
  await userEvent.type(screen.getByLabelText('Mobile number'), '09012345678')
  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
- await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, gender:'male', mobile: '+819012345678' }, etag, expect.any(AbortSignal)))
+ await waitFor(() => expect(transport.save).toHaveBeenCalledWith({ ...initial, mobile: '+819012345678' }, etag, expect.any(AbortSignal)))
 })
 it('does not mark member data dirty when only searching and dismissing countries', async () => {
  page(); await screen.findByLabelText('Family name')
@@ -161,7 +161,7 @@ it('normalizes full-width Taiwan ID and clears stale success on edit', async () 
  const field = await screen.findByLabelText('Taiwan ID number')
  await userEvent.type(field, 'ａ１２３４５６７８９')
  await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
- expect(transport.save).toHaveBeenCalledWith({...initial,gender:'male', identityDocument:'A123456789'}, etag, expect.any(AbortSignal))
+ expect(transport.save).toHaveBeenCalledWith({...initial,identityDocument:'A123456789'}, etag, expect.any(AbortSignal))
  await screen.findByText('Member details saved.')
  await userEvent.type(field, '1')
  expect(screen.queryByText('Member details saved.')).toBeNull()
@@ -207,7 +207,7 @@ it('compares edited mobile after 412 and preserves latest changes to unedited fi
  expect(screen.getByLabelText('Given name')).toHaveValue('Latest')
  expect(transport.save).toHaveBeenCalledTimes(1)
  await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
- expect(transport.save).toHaveBeenLastCalledWith({...initial,gender:'male',givenName:'Latest',mobile:'+886934058627'},'next',expect.any(AbortSignal))
+ expect(transport.save).toHaveBeenLastCalledWith({...initial,givenName:'Latest',mobile:'+886934058627'},'next',expect.any(AbortSignal))
 })
 
 it('keeps a pending save locked while readback still shows the original ETag',async()=>{
@@ -222,16 +222,16 @@ it('keeps a pending save locked while readback still shows the original ETag',as
 })
 
 describe('shared gender selector', () => {
- it('offers exactly the two Traditional Chinese choices in order and sends the selected key', async () => {
+ it('offers exactly the three Traditional Chinese choices in order and sends the selected key', async () => {
   page()
   await screen.findByLabelText('Family name')
   await userEvent.click(screen.getByText('Change locale'))
   const trigger = await screen.findByRole('button', {name:/性別/})
-  expect(trigger).toHaveTextContent('男')
+  expect(trigger).toHaveTextContent('未提供')
   await userEvent.click(trigger)
   const options = await screen.findAllByRole('option')
-  expect(options.map(row => row.getAttribute('aria-label') ?? row.textContent?.replace('✓',''))).toEqual(['男','女'])
-  await userEvent.click(options[1])
+  expect(options.map(row => row.getAttribute('aria-label') ?? row.textContent?.replace('✓',''))).toEqual(['未提供','男','女'])
+  await userEvent.click(options[2])
   await userEvent.click(screen.getByRole('button', {name:'儲存變更'}))
   await waitFor(() => expect(transport.save).toHaveBeenCalledWith({...initial,gender:'female'},etag,expect.any(AbortSignal)))
  })
@@ -254,4 +254,29 @@ it('offers a return only to a validated registration event', async () => {
  page(id + '?next=https://example.org')
  await screen.findByLabelText('Family name')
  expect(document.querySelector('a[href^="/registrations"]')).toBeNull()
+})
+
+it('does not submit a short phone, retains the draft, and allows clearing the gender', async () => {
+ transport.load.mockResolvedValue({ details: { ...initial, gender: 'female' }, etag })
+ page()
+ await userEvent.type(await screen.findByLabelText('Given name'), 'Draft')
+ await userEvent.click(screen.getByRole('button', { name: /Gender/ }))
+ await userEvent.click(await screen.findByRole('option', {name:'Not provided'}))
+ const phone = screen.getByLabelText('Mobile number')
+ await userEvent.type(phone, '0912')
+ await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+ expect(transport.save).not.toHaveBeenCalled()
+ expect(screen.getByRole('alert')).toHaveTextContent('Mobile number')
+ expect(phone).toHaveFocus()
+ await userEvent.clear(phone)
+ await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+ expect(transport.save).toHaveBeenCalledWith({...initial, givenName:'Draft'}, etag, expect.any(AbortSignal))
+})
+
+it('does not block a name correction on a legacy unrecognized country prefix', async () => {
+ transport.load.mockResolvedValue({ details: { ...initial, mobile: '+999123456789' }, etag })
+ page()
+ await userEvent.type(await screen.findByLabelText('Given name'), 'Draft')
+ await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+ expect(transport.save).toHaveBeenCalledWith({...initial, mobile:'+999123456789', givenName:'Draft'},etag,expect.any(AbortSignal))
 })

@@ -1,7 +1,7 @@
 import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
 import { AlertDialog, Button, Card, DatePicker, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { BookUser, UsersRound, UserRound } from 'lucide-react'
 import { familyLinkMessages } from '../i18n/family-links'
@@ -22,13 +22,15 @@ import {
   FamilyContactClient, type FamilyContacts, MemberDetailsError, MemberSectionClient, MemberSubjectClient, PassportPhotoClient,
   sectionFields, selfEmergencyFields, selfTravelFields, type MemberTransportFetch, type ProfileSubject,
 } from '../lib/member-details'
-import { normalizeMobile, splitMobile } from '../lib/mobile-number'
+import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { PassportPhotoPanel } from './PassportPhotoPanel'
 
 const passportCountries = ['nationality', 'issuingCountry'] as const
 type TextSection = 'additional' | 'travel' | 'emergency'
 type Section = 'basic' | TextSection | 'photo'
-type Context = { owner: string; send: MemberTransportFetch; session: string; paused: boolean; onDirty: (dirty: boolean) => void }
+export type SectionResult = 'unchanged' | 'saving' | 'saved' | 'uncertain' | 'failed' | 'conflict'
+type SectionFeedback = { onResult?: (section: 'additional' | 'emergency', result: SectionResult) => void }
+type Context = SectionFeedback & { owner: string; send: MemberTransportFetch; session: string; paused: boolean; onDirty: (dirty: boolean) => void }
 export type PersonalSlots = {
   birth: ReactNode
   address: ReactNode
@@ -39,11 +41,21 @@ export type PersonalSlots = {
   validate: () => boolean
   save: () => void
 }
-type GenderFill = { fillGender?: (gender: NonNullable<PassportReading["gender"]>) => void }
+type GenderFill = { basicBusy?: boolean; fillGender?: (gender: NonNullable<PassportReading["gender"]>) => void }
 type Props = Context & GenderFill & { renderBasic: (slots?: PersonalSlots) => ReactNode; photoEnabled: boolean; familyEnabled: boolean }
 
 
-export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty, fillGender }: Props) {
+// Keep the original registration return state and leave the draft guard alone.
+function jumpToCard(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.button !== 0) return
+  const target = document.getElementById(event.currentTarget.hash.slice(1))
+  if (!target) return
+  event.preventDefault()
+  target.focus({preventScroll:true})
+  target.scrollIntoView?.({block:'start'})
+}
+
+export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty, fillGender, basicBusy, onResult }: Props) {
   const { locale } = useLocale()
   const t = selfProfileMessages[locale]
   const m = memberDetailsMessages[locale]
@@ -125,11 +137,11 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
         <div>
           <p className="text-sm text-[var(--color-muted)]">{cards.intro}</p>
           <div className="member-jumps">
-            {(person || failed) && <a href="#personal"><UserRound size={16} />{cards.title}</a>}
-            {client && (person || failed) && <a href="#family"><UsersRound size={16} />
+            {(person || failed) && <a onClick={jumpToCard} href="#personal"><UserRound size={16} />{cards.title}</a>}
+            {client && (person || failed) && <a onClick={jumpToCard} href="#family"><UsersRound size={16} />
               {familyMessages[locale].members}{pending > 0 && <span className="status-pill">{pending}</span>}
             </a>}
-            {(person || failed) && <a href="#passport"><BookUser size={16} />{cards.documents}</a>}
+            {(person || failed) && <a onClick={jumpToCard} href="#passport"><BookUser size={16} />{cards.documents}</a>}
           </div>
         </div>
         {failed && <div role="alert" className="grid justify-items-start gap-2">
@@ -139,7 +151,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
         {/* Remount on loss of authority so no protected values survive in the fallback. */}
         {person || failed ? <MemberCards key={person?.subjectId ?? 'unavailable'}
           owner={owner} send={send} session={session} person={person} paused={paused}
-          lock={lock} report={report} fillGender={fillGender} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
+          lock={lock} report={report} basicBusy={basicBusy} onResult={onResult} fillGender={fillGender} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
           contacts={contacts} photoEnabled={photoEnabled} retry={retry} /> : <Skeleton label={m.loading} />}
       </div>
     </div>
@@ -153,7 +165,7 @@ type EditorProps = Omit<Context, 'onDirty'> & {
   report: (section: Section, dirty: boolean) => void
 }
 
-function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, scanDisabled }: EditorProps & {apply: (reading:PassportReading)=>void;scanDisabled:boolean}) {
+function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, scanDisabled, scanRevision }: EditorProps & {apply: (reading:PassportReading)=>void;scanDisabled:boolean;scanRevision:number}) {
   const { locale } = useLocale()
   const [client, setClient] = useState<PassportPhotoClient>()
   const onDirty = useCallback((value: boolean) => report('photo', value), [report])
@@ -171,7 +183,7 @@ function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, 
     return () => request.abort()
   }, [client, send, owner, person, session, paused, lock])
   return client ? <PassportPhotoPanel client={client} person={sectionMessages[locale].self} onLocked={lock}
-    selfService apply={apply} scanDisabled={scanDisabled} paused={paused} onDirty={onDirty} /> : <Skeleton label={memberDetailsMessages[locale].loading} />
+    selfService apply={apply} scanRevision={scanRevision} scanDisabled={scanDisabled} paused={paused} onDirty={onDirty} /> : <Skeleton label={memberDetailsMessages[locale].loading} />
 }
 
 const fieldLimits: Record<string, number> = {
@@ -181,7 +193,7 @@ const fieldLimits: Record<string, number> = {
 }
 function invalidValue(key: string, value: string) {
   if (!value) return false
-  if (key === 'emergencyMobile') return !/^\+[1-9][0-9]{1,14}$/.test(value)
+  if (key === 'emergencyMobile') return !isPossibleMobile(value)
   if (key === 'birthDate' || key === 'passportExpiry') {
     const date = new Date(value)
     return !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) ||
@@ -190,7 +202,7 @@ function invalidValue(key: string, value: string) {
   return [...value].length > fieldLimits[key] || /\p{Cc}/u.test(value)
 }
 
-function MemberCards({fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
+function MemberCards({basicBusy, fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
   renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; retry: () => void; contacts?: FamilyContacts
 }) {
   const {locale} = useLocale()
@@ -238,7 +250,7 @@ function MemberCards({fillGender, renderBasic, familyCard, familyRevision, photo
       <Card.Header><Card.Title className="member-card-title"><BookUser/>{cards.documents}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-4">
         {photoEnabled && context.person && <section className="member-subsection">
-          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} scanDisabled={!travel.ready || travel.busy || extra.loading || busy} />
+          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} scanRevision={travel.scanRevision} scanDisabled={!travel.ready || travel.busy || extra.loading || busy || !!basicBusy} />
         </section>}
         <section className="grid gap-4" aria-label={self.travel}>
           <p>{cards.help}</p>
@@ -250,7 +262,7 @@ function MemberCards({fillGender, renderBasic, familyCard, familyRevision, photo
           <div className="member-details-actions">
             {!context.person && <Button variant="secondary" onPress={retry}>{memberDetailsMessages[locale].retry}</Button>}
             {travel.clear}
-            {travel.ready && <Button isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
+            {travel.ready && <Button isDisabled={travel.busy || !travel.canSave} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
           </div>
         </section>
       </Card.Content>
@@ -258,7 +270,7 @@ function MemberCards({fillGender, renderBasic, familyCard, familyRevision, photo
   </>
 }
 
-function useSectionEditor({person, lock, owner, send, session, paused, report}: EditorProps,
+function useSectionEditor({person, lock, owner, send, session, paused, report, onResult}: EditorProps,
   section: TextSection, contacts?: FamilyContacts, familyRevision = 0) {
   const family = useAuth().api.family
   type Preview = {name:string; mobile:string; relationship?:string}
@@ -269,12 +281,19 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   const c = memberCardMessages[locale]
   const s = sectionMessages[locale]
   const t = selfProfileMessages[locale]
+  const result = useCallback((value: SectionResult) => {
+    if (section !== 'travel') onResult?.(section, value)
+  }, [section, onResult])
   const [editor, setEditor] = useState<Editor>()
+  const [expectedVersion, setExpectedVersion] = useState<string>()
+  const touched = useRef(new Set<string>())
+  const [scanRevision, setScanRevision] = useState(0)
+  const clearing = useRef(false)
   const [draft, setDraft] = useState<{ edits: Record<string,string>; omitted: string[] }>()
   const [values, setValues] = useState<Record<string, string>>({})
   const [phone, setPhone] = useState(splitMobile(null))
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<'failed' | 'uncertain' | 'reread' | 'changed' | 'interrupted'>()
+  const [problem, setProblem] = useState<'failed' | 'uncertain' | 'reread' | 'changed' | 'interrupted' | 'contactFailed' | 'verify'>()
   const [saved, setSaved] = useState(false)
   const [invalid, setInvalid] = useState<string>()
   const request = useRef<AbortController | null>(null)
@@ -286,38 +305,64 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
   const dirty = !!draft || invalidName || !!Object.keys(changes).length
+  const newPassport = section === 'travel' && editor?.etag === null
+  const confirmNationality = newPassport && !dirty && passportCountries.every(key => values[key] === undefined)
   const pending = editor?.client.hasPendingWrite
   const canSubmit = !paused && !busy
   const notices = { ...s, ...t }
   const m = memberDetailsMessages[locale]
   useLayoutEffect(() => {
-    report(section, dirty || !!pending)
-  }, [dirty, pending, report, section])
+    report(section, dirty || !!pending || !!expectedVersion || busy)
+  }, [dirty, pending, expectedVersion, busy, report, section])
   useLayoutEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
     if (!person || paused || editor || problem) return
     const attempt = new AbortController()
     const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', subjectId: person.subjectId, section }, session)
-    void client.read(fields, attempt.signal, null).then(result => {
+    void client.read(fields, attempt.signal, null).then(current => {
       attempt.signal.throwIfAborted()
       if (client.binding !== session) return lock()
-      setEditor({ client, original: result.values, etag: result.etag })
-      setValues(result.values)
-      setPhone(splitMobile(result.values.emergencyMobile ?? null))
+      setEditor({ client, original: current.values, etag: current.etag })
+      setValues(current.values)
+      setPhone(splitMobile(current.values.emergencyMobile ?? null))
+      if (expectedVersion) {
+        setExpectedVersion(undefined)
+        if (current.etag === expectedVersion) {
+          if (clearing.current) touched.current.clear()
+          setDraft(undefined)
+          setSaved(true)
+          result('saved')
+        } else {
+          setProblem('changed')
+          result('conflict')
+        }
+      }
     }).catch(error => {
       if (attempt.signal.aborted) return
       if (error instanceof MemberDetailsError && [401, 403].includes(error.status)) lock()
-      else setProblem('failed')
+      else {
+        if (expectedVersion) result('uncertain')
+        setProblem(expectedVersion ? 'verify' : 'failed')
+      }
     })
     return () => attempt.abort()
-  }, [paused, person, session, owner, section, send, editor, problem, lock, fields])
+  }, [paused, person, session, owner, section, send, editor, problem, lock, fields, expectedVersion, result])
   function edit(key: string, next: string) {
+    touched.current.add(key)
+    update(key, next)
+  }
+  function update(key: string, next: string) {
+    result('unchanged')
+    setProblem(undefined)
     setSaved(false)
     setInvalid(undefined)
     setValues(previous => ({ ...previous, [key]: next }))
   }
   function restore(keep: boolean) {
     if (!editor || !draft) return
+    if (!keep) touched.current.clear()
+    setProblem(undefined)
+    result('unchanged')
     setPreview(undefined)
     const next = keep ? { ...editor.original, ...draft.edits } : editor.original
     if (keep && section === 'emergency') {
@@ -361,6 +406,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   // change even when the peer's permission is still valid.
   const refreshLink = useCallback(() => {
     setSaved(false)
+    setProblem(undefined)
     if (!dirty && !request.current) {
       setValues({})
       setEditor(undefined)
@@ -423,8 +469,12 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   }, [link, person, paused, busy, dirty, editor?.etag, send, owner, session, lock, loadContact, refresh, familyRevision])
   function validate() {
     if (!changed) return true
-    if (link && !preview) return false
-    const invalidKey = invalidName ? 'passportName' : fields.find(key => invalidValue(key, values[key]?.trim() ?? ''))
+    if (link && !preview) {
+      setProblem('contactFailed')
+      result('failed')
+      return false
+    }
+    const invalidKey = invalidName ? 'passportName' : fields.find(key => key in changes && invalidValue(key, values[key]?.trim() ?? ''))
     if (!invalidKey) return true
     const target = invalidKey === 'passportFamilyName' || invalidKey === 'passportGivenName' ? 'passportName' : invalidKey
     setInvalid(target)
@@ -432,6 +482,8 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
     return false
   }
   function chooseContact(id: string, value?: Preview) {
+    setProblem(undefined)
+    result('unchanged')
     selectedPreview.current = value
     setPreview(undefined)
     setValues({emergencyLinkId:id, emergencyName:'', emergencyMobile:'', emergencyRelationship:''})
@@ -440,12 +492,25 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
     setSaved(false)
     setRefresh(n => n+1)
   }
+  function preserveDraft() {
+    if (!editor || !dirty) return
+    const edits = Object.fromEntries(Object.keys(changes).map(key => [key, values[key]]))
+    if (invalidName) edits.passportName = passportName
+    const omitted = section === 'travel' && !editor.etag
+      ? passportCountries.filter(key => values[key] === '') : []
+    setDraft({edits, omitted})
+  }
   async function submit(clear = false) {
     if (!editor || paused || document.hidden || request.current || !canSubmit) return
     const attempt = new AbortController()
     request.current = attempt
     const { signal } = attempt
+    if (!pending) {
+      clearing.current = clear
+      if (section === 'travel') setScanRevision(value => value + 1)
+    }
     setBusy(true)
+    result('saving')
     setProblem(undefined)
     setSaved(false)
     setInvalid(undefined)
@@ -454,39 +519,47 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
         const latest = await loadContact(link,signal).catch(() => null)
         if (signal.aborted) return
         setPreview(latest)
-        if (!latest || document.hidden) return
+        if (!latest || document.hidden) {
+          setProblem('contactFailed')
+          result('failed')
+          return
+        }
       }
       // Defaults belong only to the first write. Never replay them over a concurrent edit.
       const patch = {...changes}
-      if (section === 'travel' && !editor.etag) {
+      if (confirmNationality) patch.nationality = 'TW'
+      else if (newPassport && Object.keys(changes).some(key => key !== 'nationality' && key !== 'issuingCountry')) {
         for (const key of passportCountries) {
           if (values[key] === undefined) patch[key] = 'TW'
         }
       }
-      if (pending) await editor.client.reconcile(signal, null)
-      else await editor.client.patch(clear ? Object.fromEntries(fields.map(k => [k, null])) : patch, editor.etag, signal, null)
+      const receipt = pending
+        ? await editor.client.reconcile(signal, null)
+        : await editor.client.patch(clear ? Object.fromEntries(fields.map(k => [k, null])) : patch, editor.etag, signal, null)
       signal.throwIfAborted()
+      // A receipt acknowledges a particular revision. A concurrent edit may
+      // already have superseded it by the time we refresh the editor.
+      preserveDraft()
+      setExpectedVersion('"' + receipt.version + '"')
       setPreview(undefined)
-      setSaved(true)
       setValues({})
       setPhone(splitMobile(null))
       setEditor(undefined)
     } catch (error) {
       if (signal.aborted) return
-      if (editor?.client.hasPendingWrite) return setProblem('uncertain')
+      if (editor.client.hasPendingWrite) {
+        result('uncertain')
+        return setProblem('uncertain')
+      }
       if (error instanceof MemberDetailsError && [401, 403].includes(error.status)) return lock()
       // A failed write may have raced a newer edit. Preserve only local
       // changes and require a fresh read plus an explicit merge decision.
-      if (editor && dirty && !clear) {
-        const edits = Object.fromEntries(Object.keys(changes).map(key => [key, values[key]]))
-        const omitted = section === 'travel' && !editor.etag
-          ? passportCountries.filter(key => values[key] === '') : []
-        setDraft({edits, omitted})
-      }
+      preserveDraft()
+      result(error instanceof MemberDetailsError && [409, 412].includes(error.status) ? 'conflict' : 'failed')
       setEditor(undefined)
       setValues({})
       setPhone(splitMobile(null))
-      setProblem(pending ? 'reread' : editor ? 'changed' : 'failed')
+      setProblem(pending ? 'reread' : 'changed')
     } finally {
       request.current = null
       if (!signal.aborted) setBusy(false)
@@ -495,14 +568,20 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
 
   const title = section === 'emergency' ? s.emergency : section === 'travel' ? t.travel : c.birth + ' / ' + c.address
   const fieldLabel = (key:string) => key === 'emergencyLinkId' ? s.emergency : key === 'passportAlias' ? c.passportAlias : key === 'passportName' ? c.passportName : s[key as keyof typeof s]
+  // A manual draft may now replace a family source added on another device.
+  // Name that change before offering the choice and again before the write.
+  const savedFamilyContact = section === 'emergency' && !!editor?.original.emergencyLinkId
+  const manualConflict = savedFamilyContact && !!draft && !draft.edits.emergencyLinkId
   const feedback = !person ? <p className="text-sm">{title} · {t.failed}</p> : !editor ? problem ? <div role="alert"><p>{title} · {notices[problem]}</p>
     <Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div> : <Skeleton label={m.loading} />
     : draft ? <>
-      <p role="alert">{m.conflict}</p>
+      <p role="alert">{manualConflict ? t.familySourceConflict : m.conflict}</p>
       <ul>{Object.keys(draft.edits).map(key => <li key={key}>{fieldLabel(key)}</li>)}</ul>
-      <Button onPress={() => restore(true)}>{m.keep}</Button>
+      <Button onPress={() => restore(true)}>{manualConflict ? t.keepManual : m.keep}</Button>
       <Button variant="secondary" onPress={() => restore(false)}>{m.latest}</Button>
     </> : <>
+      {savedFamilyContact && changes.emergencyLinkId === null && <p role="status">{t.stopContactSync}</p>}
+      {confirmNationality && <p className="text-sm text-[var(--color-muted)]">{t.nationalityOnly}</p>}
       {problem && <p className="form-error" role="alert">{notices[problem]}</p>}
       {invalid && <p role="alert" className="form-error">{invalid === 'passportName' ? c.help : fieldLabel(invalid) + ' · ' + t.invalid}</p>}
       {saved && <p role="status">{title} · {s.saved}</p>}
@@ -558,21 +637,24 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   </div> : null
   function fill(reading:PassportReading) {
     if (!ready || paused || busy) return
-    if (section === 'additional' && !values.birthDate && reading.birth) edit('birthDate',reading.birth)
+    const untouched = (key:string) => !values[key] && !touched.current.has(key)
+    if (section === 'additional' && untouched('birthDate') && reading.birth) update('birthDate',reading.birth)
     if (section !== 'travel') return
-    if (!passportName && !values.passportFamilyName && !values.passportGivenName) {
-      edit('passportName',reading.family+', '+reading.given)
-      edit('passportFamilyName',reading.family)
-      edit('passportGivenName',reading.given)
+    if (untouched('passportName') && !passportName && !values.passportFamilyName && !values.passportGivenName) {
+      update('passportName',reading.family+', '+reading.given)
+      update('passportFamilyName',reading.family)
+      update('passportGivenName',reading.given)
     }
-    if (!values.passportNumber) edit('passportNumber',reading.number)
-    if (!values.passportExpiry) edit('passportExpiry',reading.expiry)
-    if (!values.issuingCountry && reading.issuer) edit('issuingCountry',reading.issuer)
-    if (!values.nationality && reading.nationality) edit('nationality',reading.nationality)
+    if (untouched('passportNumber')) update('passportNumber',reading.number)
+    if (untouched('passportExpiry')) update('passportExpiry',reading.expiry)
+    if (untouched('issuingCountry') && reading.issuer) update('issuingCountry',reading.issuer)
+    if (untouched('nationality') && reading.nationality) update('nationality',reading.nationality)
   }
-  return {fill, field, feedback, busy, ready, loading: !editor && !problem, changed, pick:chooseContact, validate, syncCard,
+  // Suggested countries can be explicitly confirmed without making a pristine form dirty.
+  const canSave = changed || (ready && confirmNationality)
+  return {fill, field, feedback, scanRevision, busy: busy || (!!expectedVersion && !problem), ready, loading: !editor && !problem, changed, canSave, pick:chooseContact, validate, syncCard,
     hasContact: !!(link || values.emergencyName || values.emergencyMobile || values.emergencyRelationship),
-    save: () => { if (changed) void submit() },
+    save: () => { if (canSave) void submit() },
     clear: ready && editor && Object.keys(editor.original).length > 0 &&
       <AlertDialog title={title} description={t.confirmSection}
         trigger={<Button variant="ghost" aria-label={m.remove + " " + title} isDisabled={!canSubmit}>{m.remove}</Button>}

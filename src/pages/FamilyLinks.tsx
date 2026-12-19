@@ -1,4 +1,4 @@
-import { FamilyCount } from '../lib/family-inbox'
+import { FamilyInbox, familyReadBlocked, watchFamilyReads } from '../lib/family-inbox'
 import { FamilyRelationshipField } from '../components/FamilyRelationshipField'
 import { relationshipLabel, relationshipMessages } from '../i18n/family-relationship'
 import { isFamilyRelationship, type FamilyRelationship, type FamilyLink, type FamilyLinkInput, type FamilyMatch } from '@hallelujahhomechurch/account-client'
@@ -12,8 +12,8 @@ import type { AccountApi } from '../lib/api'
 import { memberDeadline } from '../lib/member-deadline'
 import type { FamilyContacts } from '../lib/member-details'
 
-type View = { discoverable?: boolean; items: FamilyLink[]; notice?: 'sent' | 'withdrawn' | 'shareSaved'; expired?: boolean }
-type Issue = 'needNickname' | 'unavailable' | 'uncertain' | 'invalid'
+type View = { discoverable?: boolean; items: FamilyLink[]; notice?: 'sent' | 'withdrawn' | 'shareSaved' | 'invalid' | 'choiceExpired'; expired?: boolean }
+type Issue = 'unavailable' | 'uncertain' | 'invalid' | 'choiceExpired'
 type Change = FamilyLinkInput | { action: 'share'; linkId: string; sharing: boolean }
 type Props = {
   client: AccountApi['family']
@@ -26,7 +26,7 @@ function currentLinks({ items, discoverable, notice, expired }: View): View {
   const now = Date.now()
   const active = items.filter(item => !item.expiresAt || Date.parse(item.expiresAt) > now)
   return {
-    items: active, discoverable,
+    items: [...new Map(active.map(item => [item.linkId, item])).values()], discoverable,
     notice,
     expired: expired || active.length !== items.length,
   }
@@ -39,90 +39,102 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
   const [view, setView] = useState<View>()
   const [issue, setIssue] = useState<Issue>()
   const active = useRef<AbortController | null>(null)
-  const report = useContext(FamilyCount)
+  const inbox = useContext(FamilyInbox)
+  const { report, reader, interval = 15_000 } = inbox ?? {}
   const background = useRef<AbortController | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const accepting = useRef<string | null>(null)
   const restoreFocus = useRef(false)
 
-  const refresh = useCallback(async (input?: Change) => {
+  const denied = useCallback(() => {
+    setView(undefined)
+    setIssue('unavailable')
+    report?.()
+    onPendingChange?.(0)
+  }, [report, onPendingChange])
+
+  const read = useCallback(async (change?: Pick<View, 'notice'>) => {
+    if (active.current || background.current || document.hidden) return
+    const request = new AbortController()
+    background.current = request
+    try {
+      const result = await memberDeadline(request.signal, signal => client.listFamilyLinks(signal))
+      if (request.signal.aborted || (!change && familyReadBlocked())) return
+      if (result.items.some(row => row.state !== 'linked' && !row.expiresAt)) throw new Error()
+      setView(currentLinks({...result, ...change}))
+      setIssue(undefined)
+    } catch (error) {
+      if (request.signal.aborted) return
+      const status = (error as {status?:number} | null)?.status
+      if (status === 401 || status === 403) denied()
+      else setIssue(previous => previous ?? (change ? 'uncertain' : 'unavailable'))
+    } finally {
+      if (background.current === request) background.current = null
+    }
+  }, [client, denied])
+
+  useEffect(() => {
+    const sync = () => void read()
+    if (reader) reader.current = sync
+    const stop = watchFamilyReads(sync, () => {
+      background.current?.abort()
+      background.current = null
+    }, interval)
+    return () => {
+      stop()
+      if (reader?.current === sync) reader.current = null
+      active.current?.abort()
+      active.current = null
+    }
+  }, [read, reader, interval])
+
+  useEffect(() => {
+    if (!view) return
+    report?.(view.items)
+    if (!report) onPendingChange?.(view.items.filter(row => row.state === 'confirm').length)
+  }, [view, onPendingChange, report])
+
+  const count = inbox?.count
+  useEffect(() => {
+    if (count !== undefined) onPendingChange?.(count)
+  }, [count, onPendingChange])
+
+  // Only a user action can enter the write path. Recovery always reads the list.
+  async function refresh(input?: Change) {
     if (active.current) return
+    if (!input) return read()
     background.current?.abort()
+    background.current = null
     const request = new AbortController()
     active.current = request
     setIssue(undefined)
     setView(undefined)
+    let notice: View['notice']
     try {
-      if (input?.action === 'share') {
+      if (input.action === 'share') {
         if (!contacts) throw new Error()
         await memberDeadline(request.signal, signal => contacts.set(input.linkId, input.sharing, signal))
         // Revocation may rotate the link ID. Never reuse the previous permissions.
         await memberDeadline(request.signal, signal => contacts.list(signal))
-      } else if (input) {
+        notice = 'shareSaved'
+      } else {
         await memberDeadline(request.signal, signal => client.changeFamilyLink(input, signal))
+        if (input.action === 'invite_email' || input.action === 'invite_choice') notice = 'sent'
+        if (input.action === 'withdraw_sent') notice = 'withdrawn'
       }
-      const { items, discoverable } = await memberDeadline(request.signal, signal => client.listFamilyLinks(signal))
-      if (request.signal.aborted) return
-      if (items.some(item => item.state !== 'linked' && !item.expiresAt)) throw new Error()
-      const notice = input?.action === 'invite_email' || input?.action === 'invite_choice' ? 'sent' : input?.action === 'withdraw_sent' ? 'withdrawn'
-        : input?.action === 'share' ? 'shareSaved' : undefined
-      setView(currentLinks({ items, discoverable, notice }))
     } catch (error) {
       if (request.signal.aborted) return
-      const status = (error as { status?: number } | null)?.status
-      setIssue(status === 403 && input?.action === 'discoverability' ? 'needNickname' : status === 409 ? 'invalid' : input ? 'uncertain' : 'unavailable')
+      const status = (error as {status?:number} | null)?.status
+      if (status === 401 || status === 403) { denied(); return }
+      if (status !== 409) { setIssue('uncertain'); return }
+      notice = input.action === 'invite_choice' ? 'choiceExpired' : 'invalid'
+      setIssue(notice)
     } finally {
-      if (input && !request.signal.aborted) onMutation?.()
+      if (!request.signal.aborted) onMutation?.()
       if (active.current === request) active.current = null
     }
-  }, [client, contacts, onMutation])
-
-  useEffect(() => {
-    void refresh()
-    return () => {
-      active.current?.abort()
-      active.current = null
-    }
-  }, [refresh])
-
-  useEffect(() => {
-    if (!view) return
-    const count = view.items.filter(row => row.state === 'confirm').length
-    onPendingChange?.(count)
-    report(count)
-  }, [view, onPendingChange, report])
-
-  useEffect(() => {
-    const blocked = () => document.hidden || active.current || document.querySelector('[role="dialog"],[role="alertdialog"]')
-    async function sync() {
-      if (background.current || blocked()) return
-      const request = new AbortController()
-      background.current = request
-      try {
-        const result = await memberDeadline(request.signal,signal=>client.listFamilyLinks(signal))
-        if (request.signal.aborted || blocked()) return
-        if (result.items.some(row=>row.state !== 'linked' && !row.expiresAt)) throw new Error()
-        setView(previous=>previous && currentLinks(result))
-      } catch (error) {
-        if (request.signal.aborted || blocked()) return
-        if ([401,403].includes((error as {status?:number})?.status ?? 0)) {
-          setView(undefined)
-          setIssue('unavailable')
-          report(0)
-        }
-      } finally { if (background.current===request) background.current=null }
-    }
-    const timer = window.setInterval(sync,60_000)
-    window.addEventListener('pageshow',sync)
-    document.addEventListener('visibilitychange',sync)
-    return ()=>{
-      background.current?.abort()
-      background.current=null
-      window.clearInterval(timer)
-      window.removeEventListener('pageshow',sync)
-      document.removeEventListener('visibilitychange',sync)
-    }
-  },[client,report])
+    if (!request.signal.aborted) await read({notice})
+  }
 
   useEffect(() => {
     // The trigger disappears on refresh or expiry. Wait until the shared
@@ -209,12 +221,13 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
           <LinkForm canShare={!!contacts} change={change} client={view.discoverable === undefined ? undefined : client} />
         </Dialog>}
       </div>
-      {issue ? <>
+      {issue && !view ? <>
         <p role="alert">{t[issue]}</p>
         <Button onPress={() => change()}>{common.retry}</Button>
       </> : !view ? <Skeleton className="account-page-skeleton" label={messages.profile.loading} /> : <>
         <p className="text-sm text-[var(--color-muted)]">{t.hint}</p>
         <div role="status" className="empty:hidden">
+          {issue && <p>{t[issue]} <Button variant="ghost" onPress={() => change()}>{common.retry}</Button></p>}
           {view.notice && <p>{t[view.notice]}</p>}
           {view.expired && <p>{t.expired}</p>}
         </div>

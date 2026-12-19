@@ -35,3 +35,23 @@ it.each(['new','replacement','interrupted'])('uploads a %s selection once despit
     expect(screen.getByRole('button',{name:'Preview'})).toBeEnabled()
   }
 })
+
+it('asks for a preview when status after an uncertain replacement only proves a photo exists', async () => {
+  const original = {version:'previous',expiresAt:253402300799}
+  let status: PassportPhotoClient['status'] = original
+  const perform = vi.fn(async (action:PhotoAction) => {
+    if (action==='upload') {
+      status=undefined
+      throw new Error()
+    }
+    status=original
+  })
+  const client = {perform,get status(){return status}} as unknown as PassportPhotoClient
+  render(<LocaleProvider><PassportPhotoPanel client={client} selfService person="Self" apply={vi.fn()} onLocked={vi.fn()} /></LocaleProvider>)
+  await userEvent.upload(screen.getByLabelText('Choose photo'),new File(['source'],'test.jpg',{type:'image/jpeg'}))
+  await userEvent.click(await screen.findByRole('button',{name:'Check photo status'}))
+  expect(await screen.findByRole('button',{name:'Preview'})).toBeEnabled()
+  expect(screen.queryByText(/retention policy/)).toBeNull()
+  expect(screen.getByRole('alert')).toHaveTextContent(/preview/i)
+  expect(perform).toHaveBeenCalledTimes(2)
+})

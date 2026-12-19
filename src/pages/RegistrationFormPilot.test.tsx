@@ -1,4 +1,4 @@
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
@@ -612,4 +612,24 @@ it.each(['pagehide','visibilitychange'])('rechecks the original receipt after %s
     expect(screen.getByRole('alert')).toBeTruthy()
     expect(api.submit).toHaveBeenCalledOnce()
   } finally { visibility.restore() }
+})
+
+
+it('returns to the selected event from an optional member question', async () => {
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['name','nationality'],values:{name:'Example', nationality:'TW'},remainingMs:()=>90000})
+  const row = {...memberForm, title:'Annual',opensAt:endsAt,closesAt:endsAt,phase:'scheduled' as const,layout:[],mode:'trial' as const}
+  const api = {query:vi.fn(),desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn(),submit:vi.fn()}
+  function Destination() {
+    const location = useLocation()
+    return location.pathname === '/profile/member-details' ? <p>{location.state?.registrationEvent}</p> : null
+  }
+  render(<MemoryRouter><Destination/><RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false}
+    selfService hasAuthenticator scheduled={{row,api,refresh:vi.fn()}} /></MemoryRouter>)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  await click(verifyText)
+  fireEvent.click((await screen.findAllByRole('link',{name:'Complete my member details'}))[0])
+  expect(await screen.findByText(eventId)).toBeVisible()
 })
