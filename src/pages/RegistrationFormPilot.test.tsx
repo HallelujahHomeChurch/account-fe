@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
 
 const { subjects, sameSession, reviewRegistration,authorizeAnnual } = vi.hoisted(() => ({ authorizeAnnual:vi.fn(), subjects: vi.fn(), sameSession: vi.fn(), reviewRegistration: vi.fn() }))
-vi.mock('../lib/member-details', () => ({ MemberSubjectClient: class { binding="session"; registrationSubjects = subjects; subjects = subjects; sameSession = sameSession; reviewRegistration = reviewRegistration;authorizeAnnual=authorizeAnnual } }))
+vi.mock('../lib/member-details', async importOriginal => ({ ...await importOriginal<typeof import('../lib/member-details')>(), MemberSubjectClient: class { binding="session"; registrationSubjects = subjects; subjects = subjects; sameSession = sameSession; reviewRegistration = reviewRegistration;authorizeAnnual=authorizeAnnual } }))
 
 const eventId = crypto.randomUUID()
 const eventVersion = crypto.randomUUID()
@@ -502,7 +502,7 @@ it('keeps the trial passport editor through expiry then requires fresh consent',
   } finally {vi.useRealTimers()}
 })
 
-it('requires a separate affirmative mandate for the same reviewed independent booking',async()=>{
+it.each([false,true])('checks the receipt when an authorized write outlasts the preview (delayed %s)',async delayed=>{
   subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
   const basicVersion=crypto.randomUUID(),additionalVersion=crypto.randomUUID()
   reviewRegistration.mockResolvedValue({available:['name','phone'],values:{name:'Synthetic',phone:'DEMO'},basicVersion,additionalVersion,remainingMs:()=>30000})
@@ -513,22 +513,33 @@ it('requires a separate affirmative mandate for the same reviewed independent bo
   ]}]}
   const row={...event,form,annualConsent:true,title:'Annual',opensAt:endsAt,closesAt:endsAt,phase:'open' as const,layout:[],mode:'live' as const}
   const api={query:vi.fn(),desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn().mockImplementation(async body=>({operationId:body.operationId,mode:'live',state:'pending'})),submit:vi.fn().mockResolvedValue({mode:'live',state:'pending'})}
-  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row,api,refresh:vi.fn()}}/>)
+  const refresh=vi.fn()
+  if(delayed)api.submit.mockImplementation(()=>new Promise(()=>{}))
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row,api,refresh}}/>)
   await click('Use my member details')
   fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
   fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120002'}})
-  await click(verifyText)
-  fireEvent.click(await screen.findByLabelText('Independent'))
-  await click('Review answers')
-  expect(await screen.findByRole('button',{name:'Confirm and submit'})).toBeDisabled()
+  vi.useFakeTimers()
+  try {
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:verifyText}))})
+  fireEvent.click(screen.getByLabelText('Independent'))
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Review answers'}))})
+  expect(screen.getByRole('button',{name:'Confirm and submit'})).toBeDisabled()
   expect(screen.queryByText('Passport details')).toBeNull()
   fireEvent.click(screen.getByLabelText(/I agree to share/))
   fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120003'}})
-  await click('Confirm and submit')
-  await waitFor(()=>expect(api.submit).toHaveBeenCalledOnce())
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Confirm and submit'}))})
+  expect(api.submit).toHaveBeenCalledOnce()
+  if(delayed){
+    await act(async()=>vi.advanceTimersByTimeAsync(31000))
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(screen.getByText(/Result unknown/)).toBeVisible()
+    expect(api.submit).toHaveBeenCalledOnce()
+  }
   expect(authorizeAnnual).toHaveBeenCalledWith(api.review.mock.calls[0][0],'independent',basicVersion,additionalVersion,undefined,'120003',expect.any(AbortSignal),[],undefined)
   expect(JSON.stringify(api.submit.mock.calls)).not.toMatch(/120003|Synthetic|DEMO/)
   expect(authorizeAnnual.mock.invocationCallOrder[0]).toBeLessThan(api.submit.mock.invocationCallOrder[0])
+  } finally {vi.useRealTimers()}
 })
 
 it('keeps selected dependent answers and consent separate from the owner',async()=>{
@@ -552,7 +563,11 @@ it('keeps selected dependent answers and consent separate from the owner',async(
   fireEvent.click(await screen.findByLabelText(/Family Guest/))
   expect(screen.getAllByLabelText('Independent')).toHaveLength(2)
   for(const item of screen.getAllByLabelText('Independent'))fireEvent.click(item)
-  expect(screen.getByLabelText(/Family Guest/)).toBeDisabled()
+  fireEvent.click(screen.getByLabelText(/Family Guest/))
+  expect(screen.getByLabelText('Independent')).toBeChecked()
+  fireEvent.click(screen.getByLabelText(/Family Guest/))
+  expect(screen.getAllByLabelText('Independent')[1]).not.toBeChecked()
+  fireEvent.click(screen.getAllByLabelText('Independent')[1])
   await click('Review answers')
   expect(await screen.findByRole('button',{name:'Confirm and submit'})).toBeDisabled()
   expect(screen.queryByText('Passport details')).toBeNull()

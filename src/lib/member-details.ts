@@ -230,6 +230,25 @@ function receipt(result: { payload: unknown; etag: string | null; serverTime: nu
   return { operationId: id, version: data.version, expiresAt: Number(data.expiresAt) }
 }
 
+export type AnnualGuestConsent=AnnualDependent & {choice:'independent'|'office'|'contact'|'pending';passport?:EventPassport}
+function annualPayload(submission:{subjects:string[]},choice:AnnualGuestConsent['choice'],basicVersion:string,additionalVersion:string,
+  travelVersion:string|undefined,guests:readonly AnnualGuestConsent[],passport:EventPassport|undefined,code:string,resume:boolean){
+    const subjectId=submission.subjects[0]
+    const person={subjectId,kind:'self',choice}
+    const submit={...person,basicVersion,additionalVersion,useContact:true,delegateToOffice:choice==='office'||choice==='pending',...(travelVersion?{travelVersion}:passport?{passport}:{})}
+    const party=guests.map(({subjectId,kind,choice})=>({subjectId,kind,choice}))
+    const approvals=guests.map(({basicVersion,additionalVersion,passport},index)=>({...party[index],basicVersion,additionalVersion,...(passport?{passport}:{}),
+      useContact:true,useApplicantContact:true,delegateToOffice:party[index].choice==='pending'||party[index].choice==='office'}))
+      return {purpose:'member_edit',submission,
+        ...(resume ? {action:'annual_resume',participants:[person,...party]} : {action:'annual_authorize',participants:[submit,...approvals],...factor('member_edit',code)})}
+
+}
+export function annualExcess(submission:{subjects:string[]},choice:AnnualGuestConsent['choice'],basicVersion:string,additionalVersion:string,
+  travelVersion:string|undefined,guests:readonly AnnualGuestConsent[],passport:EventPassport|undefined){
+  const payload=annualPayload(submission,choice,basicVersion,additionalVersion,travelVersion,guests,passport,'000000',false)
+  return encoder.encode(JSON.stringify(payload)).byteLength-7168
+}
+
 export type EventPassport=Record<string,string>
 function validEventPassport(v:unknown): v is EventPassport {
   return exact(v,['passportFamilyName','passportGivenName','passportNumber','passportExpiry','nationality','issuingCountry']) &&
@@ -364,15 +383,9 @@ export class MemberSubjectClient extends MemberTransport {
       ![basicVersion,additionalVersion,submission.operationId,submission.eventId,submission.eventVersion].every(isRegistrationUuid) ||
       (choice==='office' ? (passport===undefined ? !isRegistrationUuid(travelVersion) : travelVersion!==undefined || !validEventPassport(passport))
         : travelVersion!==undefined || passport!==undefined)) throw new MemberDetailsError('invalid_scope')
-    const person={subjectId,kind:'self',choice}
-    const submit={...person,basicVersion,additionalVersion,useContact:true,delegateToOffice:choice==='office'||choice==='pending',...(travelVersion?{travelVersion}:passport?{passport}:{})}
-    const party=guests.map(({subjectId,kind,choice})=>({subjectId,kind,choice}))
-    const approvals=guests.map(({basicVersion,additionalVersion,passport},index)=>({...party[index],basicVersion,additionalVersion,...(passport?{passport}:{}),
-      useContact:true,useApplicantContact:true,delegateToOffice:party[index].choice==='pending'||party[index].choice==='office'}))
     let dispatched=false
     const request = async (resume:boolean) => {
-      const payload={purpose:'member_edit',submission,
-        ...(resume ? {action:'annual_resume',participants:[person,...party]} : {action:'annual_authorize',participants:[submit,...approvals],...factor('member_edit',code)})}
+      const payload=annualPayload(submission,choice,basicVersion,additionalVersion,travelVersion,guests,passport,code,resume)
       if(encoder.encode(JSON.stringify(payload)).byteLength>7168) throw new MemberDetailsError('annual_too_large',413)
       const result=await this.request('POST',payload, null,signal,sectionsPath,crypto.randomUUID(),()=>{dispatched=true})
       signal.throwIfAborted()
