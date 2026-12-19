@@ -1,5 +1,3 @@
-import { isRegistrationUuid } from '../lib/registration-companions'
-import { registrationMessages } from '../i18n/registrations'
 import { SelfProfileSections, type PersonalSlots } from './SelfProfileSections'
 import { selfProfileMessages } from '../i18n/self-profile'
 import { memberCardMessages } from '../i18n/member-cards'
@@ -8,7 +6,7 @@ import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { AlertDialog, Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useContext, useEffect, useLayoutEffect, type RefObject, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, UNSAFE_DataRouterContext } from 'react-router-dom'
+import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { useProfileUpdate } from '../lib/profile-update'
@@ -59,7 +57,6 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
   const store = draft ?? local
   const auth = useAuth()
   const { locale, messages: {security: authLabels} } = useLocale()
-  const event = useLocation().state?.registrationEvent
   const t = memberDetailsMessages[locale]
   const cards = memberCardMessages[locale]
   const labels = selfProfileMessages[locale]
@@ -440,9 +437,7 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
       {dataRouter ? <DirtyNavigationGuard dirty={unsaved} message={t.leave} /> : null}
       <div className="page-heading member-heading">
         <h1>{t.title}</h1>
-        {isRegistrationUuid(event)
-          ? <Link to={'/registrations#event-' + event}>{registrationMessages[locale].back} · {registrationMessages[locale].title}</Link>
-          : !selfEnabled && <Link to="/profile">{t.back}</Link>}
+        {!selfEnabled && <Link to="/profile">{t.back}</Link>}
       </div>
       {selfEnabled && editor?.session && state === 'failed' && !suspended && <div role="alert">
         <p>{t.failed}</p>

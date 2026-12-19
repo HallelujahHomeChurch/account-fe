@@ -1,15 +1,13 @@
-import { registrationMessages } from './i18n/registrations'
 import { FamilyCount, useFamilyInbox } from './lib/family-inbox'
 import { ProfileSectionsPage } from './pages/ProfileSectionsPage'
 import { sectionMessages } from './i18n/sections'
 import { FamilyPage } from './pages/FamilyPage'
 import { familyMessages } from './i18n/family'
-import { RegistrationsPage } from './pages/RegistrationsPage'
 import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
 import { Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from './auth/auth-context'
@@ -67,10 +65,6 @@ function LayoutContent() {
   const memberAllowed=memberStatus==='allowed'
   const embeddedFamily = selfEnabled && familyLinks && !!familyClient && memberAllowed
   const familyPath = embeddedFamily ? '/profile/member-details#family' : '/family'
-  const memberSend = useMemo(() => auth.api.memberTransportFetch?.bind(auth.api), [auth.api])
-  const selfReview = selfEnabled && (memberAllowed || memberStatus === 'checking') && memberSend
-  const mfa = auth.profile?.mfa
-  const hasAuthenticator = mfa?.enabled === true && (!mfa.methods || mfa.methods.some(method => method.type === 'totp'))
   const [draft]=useState(()=>new MemberDraft())
   const memberText=memberDetailsMessages[locale]
   const memberRetry=<div role="alert"><p>{memberText.failed}</p><Button onPress={retry}>{memberText.retry}</Button></div>
@@ -256,11 +250,6 @@ function LayoutContent() {
                 : memberStatus === 'unavailable' || currentMemberAccess?.failed ? memberRetry
                 : !capabilities || ((familyLinks || familyReview) && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
                 : <Navigate replace to="/profile" />} />
-              <Route element={owner && !location.hash
-                ? <RegistrationDirectoryLink href={publicSiteUrl + '/' + locale + '/registrations#mine'} />
-                : owner ? <RegistrationsPage key={owner} pilot={selfReview
-                ? { owner, send: selfReview, selfService: true, hasAuthenticator, checking: !memberAllowed }
-                : sections ? { owner, send: sections.bind(auth.api) } : undefined} /> : <Navigate replace to="/profile" />} path="/registrations" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />
               <Route element={<Navigate replace to="/profile#email-notifications" />} path="/notifications" />
@@ -309,12 +298,4 @@ export default function Layout() {
       <AnalyticsBoundary><LayoutContent /></AnalyticsBoundary>
     </ToastProvider>
   )
-}
-
-// Keep event, desk and existing receipt deep links on their authenticated
-// handlers. Only a bare bookmark moves to the public directory.
-function RegistrationDirectoryLink({ href }: { href: string }) {
-  const { locale } = useLocale()
-  useEffect(() => { window.location.replace(href) }, [href])
-  return <a href={href} rel="noreferrer">{registrationMessages[locale].title}</a>
 }
