@@ -3,7 +3,7 @@ import type { WindowClient } from '../lib/operations-api'
 import type { RegistrationWindowMember } from '@hallelujahhomechurch/operations-client'
 import { Button, Card, Input, Label, TextField } from '@hallelujahhomechurch/ui'
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { UNSAFE_DataRouterContext } from 'react-router-dom'
+import { Link, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { RegistrationAnswer } from '../components/RegistrationAnswer'
 import { useLocale } from '../i18n/locale-context'
@@ -72,7 +72,10 @@ export function RegistrationFormPilot(props: Props) {
   if (props.selfService && props.intake) return null
   if (paused && (!open || (props.selfService && !props.hasAuthenticator))) return null
   if (props.selfService && !props.hasAuthenticator) return <p>
-    {props.scheduled ? w.mfa : selfProfileMessages[locale].mfa} <a className="underline" href="/security#mfa">{messages.security.enableMfa}</a>
+    {props.scheduled ? w.mfa : selfProfileMessages[locale].mfa}{' '}
+    {props.scheduled
+      ? <Link className="underline" to="/security#mfa" state={{ registrationEvent: props.scheduled.row.eventId }}>{messages.security.enableMfa}</Link>
+      : <a className="underline" href="/security#mfa">{messages.security.enableMfa}</a>}
   </p>
   if (open) return <Editor key={props.owner} {...props} paused={paused} close={close} />
   return <div className="grid gap-3">
