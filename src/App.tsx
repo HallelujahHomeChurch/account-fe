@@ -89,10 +89,14 @@ function LayoutContent() {
   const inbox = useFamilyInbox(owner, familyLinks ? familyClient : undefined, viewingFamily, memberPage)
   const familyText = familyLinkMessages[locale]
   const dismissInvitation = inbox.dismiss
+  const reviewedEntry = useRef<string | null>(null)
   // A dirty form may cancel the navigation. Mark read only after arrival.
   useEffect(() => {
-    if (viewingFamily && location.state?.reviewInvitation) dismissInvitation()
-  }, [viewingFamily, location.key, location.state, dismissInvitation])
+    if (viewingFamily && inbox.ready && location.state?.reviewInvitation && reviewedEntry.current !== location.key) {
+      reviewedEntry.current = location.key
+      dismissInvitation()
+    }
+  }, [viewingFamily, inbox.ready, location.key, location.state, dismissInvitation])
   function viewInvitation() {
     if (viewingFamily) return inbox.openCard()
     const event = location.pathname === '/registrations' && location.hash.startsWith('#event-')
@@ -291,7 +295,7 @@ function LayoutContent() {
           <div className="account-footer-copy"><span>© 2026 哈利路亞家教會. All rights reserved.</span>{mobile ? legalLinks : null}</div>
         </footer>
       </div>
-      {inbox.notify && (!memberPage || embeddedFamily) && <div className="family-inbox-notice" data-sentry-block data-sentry-mask>
+      {inbox.notify && (!viewingFamily || inbox.ready) && <div className="family-inbox-notice" data-sentry-block data-sentry-mask>
         <span role="status">{familyText.newInvitation}</span>
         <Button variant="secondary" onPress={viewInvitation}>{familyText.viewFamily}</Button>
         <Button variant="ghost" aria-label={t.site.dismissNotification} onPress={inbox.dismiss}><X size={18} aria-hidden /></Button>

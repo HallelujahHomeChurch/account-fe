@@ -160,7 +160,7 @@ it('recovers a stalled response with reads only, never replaying the write',asyn
   expect(screen.getByText('Invite family')).toBeVisible()
 })
 
-it('reviews an invitation without navigating away from a draft or losing the registration return link',async()=>{
+function memberApp(pathname = '/profile/member-details') {
   vi.stubGlobal('crypto', webcrypto)
   const family=client()
   const api: AuthApi = {
@@ -180,9 +180,37 @@ it('reviews an invitation without navigating away from a draft or losing the reg
   const registrationEvent = crypto.randomUUID()
   const router = createMemoryRouter([{path:'*',element:
     <LocaleProvider><AuthProvider api={api} operationsApi={operations as never}><App/></AuthProvider></LocaleProvider>
-  }],{initialEntries:[{pathname:'/profile/member-details',state:{registrationEvent}}]})
+  }],{initialEntries:[{pathname,state:{registrationEvent}}]})
   const confirm = vi.spyOn(window,'confirm').mockReturnValue(false)
   render(<RouterProvider router={router}/>)
+  return {router, family, registrationEvent, confirm}
+}
+
+it('keeps the reminder until a delayed member card can handle the review', async () => {
+  const {router, family} = memberApp('/profile')
+  await tick()
+  family.listFamilyLinks.mockResolvedValue({items:[invite('a')]})
+  await tick(60_000)
+  expect(screen.getByText('View family')).toBeVisible()
+  let finish!: () => void
+  vi.mocked(MemberDetailsClient.prototype.load).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({details:null,etag:null})
+  }))
+  await act(async () => { await router.navigate('/profile/member-details') })
+  expect(document.getElementById('family')).toBeNull()
+  expect(screen.queryByText('View family')).toBeNull()
+  finish()
+  await tick()
+  const card = document.getElementById('family')!
+  const scroll = card.scrollIntoView = vi.fn()
+  fireEvent.click(screen.getByText('View family'))
+  await tick()
+  expect(scroll).toHaveBeenCalledOnce()
+  expect(screen.queryByText('View family')).toBeNull()
+})
+
+it('reviews an invitation without navigating away from a draft or losing the registration return link',async()=>{
+  const {router, family, registrationEvent, confirm} = memberApp()
   await tick()
   fireEvent.change(screen.getByLabelText('Family name'),{target:{value:'Draft'}})
   const card = document.getElementById('family')!

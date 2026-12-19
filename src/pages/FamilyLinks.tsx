@@ -40,7 +40,7 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
   const [issue, setIssue] = useState<Issue>()
   const active = useRef<AbortController | null>(null)
   const inbox = useContext(FamilyInbox)
-  const { report, reader, interval = 15_000 } = inbox ?? {}
+  const { report, setReader, interval = 15_000 } = inbox ?? {}
   const background = useRef<AbortController | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const accepting = useRef<string | null>(null)
@@ -75,18 +75,18 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
 
   useEffect(() => {
     const sync = () => void read()
-    if (reader) reader.current = sync
+    setReader?.(() => sync)
     const stop = watchFamilyReads(sync, () => {
       background.current?.abort()
       background.current = null
     }, interval)
     return () => {
       stop()
-      if (reader?.current === sync) reader.current = null
+      setReader?.(undefined)
       active.current?.abort()
       active.current = null
     }
-  }, [read, reader, interval])
+  }, [read, setReader, interval])
 
   useEffect(() => {
     if (!view) return

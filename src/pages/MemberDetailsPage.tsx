@@ -209,7 +209,8 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
         // A read started before expiry can finish after it on a throttled tab.
         if (pausedAt.current !== undefined && Date.now() - pausedAt.current >= 90_000) expireDraft()
         pausedAt.current = undefined
-        if (loadedSession.current !== client.binding) setResults({})
+        const sameSession = loadedSession.current !== null && loadedSession.current === client.binding
+        if (!sameSession) setResults({})
         loadedSession.current = client.binding ?? null
         setNotice('')
         const previous = store.restore(owner, client.binding)
@@ -254,6 +255,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
             return
           }
         }
+        if (!previous && sameSession) reconcileInterruptedWrite()
         store.clear()
         setEditor(current)
         setState('ready')

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useState } from 'react'
 import type { FamilyLink } from '@hallelujahhomechurch/account-client'
 import type { AccountApi } from './api'
 import { memberDeadline } from './member-deadline'
@@ -61,7 +61,7 @@ export function watchFamilyReads(read: () => void, stop: () => void, interval: n
 export function useFamilyInbox(owner: string | undefined, client: AccountApi['family'] | undefined, viewing: boolean, memberPage = viewing) {
   const interval = memberPage ? 15_000 : 60_000
   const [snapshot, setSnapshot] = useState<Snapshot>()
-  const reader = useRef<(() => void) | null>(null)
+  const [reader, setReader] = useState<() => void>()
   // Eligibility briefly disappears during foreground checks. Keep only IDs
   // and expiries in memory, scoped to this signed-in account.
   useEffect(() => { setSnapshot(old => old?.owner === owner ? old : undefined) }, [owner])
@@ -118,11 +118,11 @@ export function useFamilyInbox(owner: string | undefined, client: AccountApi['fa
   const dismiss = useCallback(() => setSnapshot(old => old?.unread.size ? {...old, unread:new Set()} : old), [])
   const openCard = () => {
     dismiss()
-    reader.current?.()
+    reader?.()
     document.getElementById('family')?.scrollIntoView?.({block:'start'})
   }
   return {
     count: current?.active.size ?? 0, notify: !!current?.unread.size,
-    report, reader, dismiss, openCard, interval,
+    report, setReader, ready: !!reader, dismiss, openCard, interval,
   }
 }

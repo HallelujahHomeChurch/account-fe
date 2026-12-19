@@ -892,3 +892,24 @@ it.each(['save','clear'])('discards a delayed passport scan after the user choos
   expect(screen.getByLabelText('Passport number')).toHaveValue(action==='clear'?'':'NEW')
   expect(patch).toHaveBeenCalledOnce()
 })
+
+
+it('finishes a basic clear interrupted before dispatch when there was no basic draft', async () => {
+  const {patch} = await page()
+  await set('Address','Street')
+  await save()
+  await waitFor(() => expect(screen.getByRole('button',{name:'Clear basic details only'})).toBeEnabled())
+  const remove = vi.spyOn(MemberDetailsClient.prototype,'remove').mockImplementationOnce((_etag,signal) =>
+    new Promise((_,reject) => signal.addEventListener('abort', () => reject(signal.reason))))
+  await click('Clear basic details only')
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button',{name:'Clear'}))
+  expect(remove).toHaveBeenCalledOnce()
+  const visibility = vi.spyOn(document,'visibilityState','get').mockReturnValue('hidden')
+  fireEvent(document,new Event('visibilitychange'))
+  visibility.mockReturnValue('visible')
+  fireEvent(document,new Event('visibilitychange'))
+  expect(await screen.findByLabelText('Family name')).toHaveValue('Synthetic')
+  expect(screen.getByRole('list', {name:'Save results'})).toHaveTextContent(/Not saved.*Address.*Saved/i)
+  expect(remove).toHaveBeenCalledOnce()
+  expect(patch).toHaveBeenCalledOnce()
+})
