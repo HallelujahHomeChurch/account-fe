@@ -127,7 +127,7 @@ status readback after an uncertain response before another write.
 The independently built Vite app at `https://booking.alive.org.tw/` serves visitors and church members. Run
 `corepack pnpm dev:booking` for local development and `corepack pnpm build:booking` for
 the production artifact in `dist-booking/`. Set `VITE_BOOKING_GATEWAY_PROXY_TARGET` to
-an isolated gateway for API integration. Account's existing `/resources`,
+an isolated gateway for API integration. Account no longer queries resource availability for navigation or search. Existing `/resources`,
 `/resources/reservations` and `/resources/<key>` links lead to the new application.
 
 The booking release publishes only the `booking/` prefix of Account's existing site
@@ -321,12 +321,15 @@ need one normal navigation or refresh to pick up the first release.
 ### Passport recognition
 
 The self-service photo selector starts a local TD3 read on the normalized
-image. Only worker code and trained data are fetched, from the Account site.
+image. It locates paired text bands, corrects small rotations and retries at a smaller scale before using the original bottom crops. Only worker code and trained data are fetched, from the Account site.
 The model is the static ISC asset from web-mrz-reader 2.0.6, used with
 Tesseract.js. Keep the versioned path in sync with the model on upgrades.
 Do not log images, MRZ lines or extracted fields. Only syntactically valid
 lines with valid checks are offered for review. Names can lose hyphens and
 check digits do not prove identity. Confirming fills empty fields only.
-Users save personal and passport sections separately and upload photos
-explicitly. Manual entry stays available on timeout, invalid image or
+Choosing a valid self-service photo starts an encrypted upload (including
+replacement) independently of local recognition. The picker discloses this
+before selection. Only the server response confirms storage. There is no
+automatic retry after an interrupted write. The separate pilot still requires
+explicit confirmation and verification. Users save text sections separately. Manual entry stays available on timeout, invalid image or
 unsupported browsers. Test with generated examples only.

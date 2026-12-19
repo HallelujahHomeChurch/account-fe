@@ -2,7 +2,7 @@ export const selfProfileMessages = {
   'zh-Hant': {
     mfa: '報名試填要核對本人資料，請先在「安全性」設定驗證器。', unlock: '驗證本人身分',
     form: '填寫資料', upload: '上傳證件', failed: '資料暫時無法載入，請重試。',
-    retained: '照片已儲存。',
+    uploading: '正在上傳照片…', retained: '照片已儲存。',
     basic: '基本資料', additional: '生日與地址', travel: '護照資料', photo: '護照照片',
     intro: '各區分開儲存。填寫或上傳不會送出報名，也不會授權活動使用。',
     clearBasic: '僅清除基本資料', confirmBasic: '確定清除姓名、性別、身分證字號和手機？其他分區不受影響。',
@@ -16,7 +16,7 @@ export const selfProfileMessages = {
   'zh-Hans': {
     mfa: '报名试填要核对本人资料，请先在安全设置中设置验证器。', unlock: '验证本人身份',
     form: '填写资料', upload: '上传证件', failed: '暂时无法加载，请重试。',
-    retained: '已保存，按会员资料保存规则处理。',
+    uploading: '正在上传照片…', retained: '已保存，按会员资料保存规则处理。',
     basic: '基本资料', additional: '生日和地址', travel: '护照资料', photo: '护照照片',
     intro: '各区分别保存。填写或上传不会提交报名，也不会授权活动使用。',
     clearBasic: '仅清除基本资料', confirmBasic: '确定清除姓名、性别、身份证号码和手机？其他分区不受影响。',
@@ -30,7 +30,7 @@ export const selfProfileMessages = {
   en: {
     mfa: 'Set up an authenticator in Security to review your details in the registration preview.', unlock: 'Verify my identity',
     form: 'Your details', upload: 'Upload document', failed: 'Could not load your details. Please try again.',
-    retained: 'Photo saved under the member data retention policy.',
+    uploading: 'Uploading photo…', retained: 'Photo saved under the member data retention policy.',
     basic: 'Basic details', additional: 'Birth date and address', travel: 'Passport details', photo: 'Passport photo',
     intro: 'Save each section separately. Saving or uploading does not register you or give an event access.',
     clearBasic: 'Clear basic details only', confirmBasic: 'Clear your name, gender, Taiwan ID and phone? Other sections will stay unchanged.',
@@ -44,7 +44,7 @@ export const selfProfileMessages = {
   ja: {
     mfa: '申込フォームのプレビューで本人情報を照合するには、セキュリティで認証アプリを設定してください。', unlock: '本人確認',
     form: '情報の入力', upload: '書類のアップロード', failed: '読み込めません。もう一度お試しください。',
-    retained: '会員情報の保存規則に従って写真を保存しました。',
+    uploading: '写真をアップロード中…', retained: '会員情報の保存規則に従って写真を保存しました。',
     basic: '基本情報', additional: '生年月日と住所', travel: '旅券情報', photo: '旅券の写真',
     intro: '各項目を個別に保存します。保存やアップロードだけで参加申込やイベントへの情報提供は行われません。',
     clearBasic: '基本情報のみ削除', confirmBasic: '氏名、性別、台湾の身分証番号と電話番号を削除しますか？他の項目には影響しません。',
@@ -58,7 +58,7 @@ export const selfProfileMessages = {
   ko: {
     mfa: '신청서 미리보기에서 본인 정보를 확인하려면 보안에서 인증 앱을 설정하세요.', unlock: '본인 확인',
     form: '정보 입력', upload: '서류 업로드', failed: '정보를 불러오지 못했습니다. 다시 시도하세요.',
-    retained: '회원 정보 보관 정책에 따라 사진을 저장했습니다.',
+    uploading: '사진 업로드 중…', retained: '회원 정보 보관 정책에 따라 사진을 저장했습니다.',
     basic: '기본 정보', additional: '생년월일 및 주소', travel: '여권 정보', photo: '여권 사진',
     intro: '각 항목은 별도로 저장합니다. 저장하거나 업로드해도 행사에 신청되거나 사용 권한이 부여되지 않습니다.',
     clearBasic: '기본 정보만 삭제', confirmBasic: '이름, 성별, 대만 신분증 번호 및 전화번호를 삭제할까요? 다른 항목은 유지됩니다.',

@@ -113,19 +113,12 @@ describe('App layout', () => {
     expect(screen.queryByRole('link', { name: 'Data requests' })).not.toBeInTheDocument()
   })
 
-  it('shows the resource destination only when Operations returns an eligible resource', async () => {
-    const operationsApi = {
-      listMyResources: vi.fn<() => Promise<Array<{ id: string; key: string; name: string; timezone: string }>>>(async () => []), getAvailability: vi.fn(), createReservation: vi.fn(), listMyReservations: vi.fn(), cancelReservation: vi.fn(),
-    }
-    const first = render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
-    await screen.findByRole('navigation', { name: 'Account navigation' })
-    await waitFor(() => expect(operationsApi.listMyResources).toHaveBeenCalledOnce())
-    expect(screen.queryByRole('link', { name: 'Room and vehicle booking' })).not.toBeInTheDocument()
-    first.unmount()
-
-    operationsApi.listMyResources.mockResolvedValue([{ id: 'resource-1', key: 'main-hall', name: 'Main hall', timezone: 'Asia/Taipei' }])
+  it('keeps booking out of profile navigation without a resource lookup', async () => {
+    const operationsApi = {listMyResources: vi.fn().mockResolvedValue([{id:'hall'}])}
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: 'Room and vehicle booking' })).toHaveAttribute('href', '/resources')
+    await screen.findByRole('navigation', { name: 'Account navigation' })
+    expect(operationsApi.listMyResources).not.toHaveBeenCalled()
+    expect(screen.queryByRole('link', { name: 'Room and vehicle booking' })).not.toBeInTheDocument()
   })
 
   it('shows unit management in desktop and mobile navigation only for active responsibilities', async () => {
@@ -149,13 +142,8 @@ describe('App layout', () => {
     expect(within(navigation).getAllByRole('link').map(link => link.textContent)).toEqual(['Personal info', 'Security'])
   })
 
-  it('surfaces resource lookup failures instead of treating them as no eligible resources', async () => {
-    const operationsApi = { listMyResources: vi.fn().mockRejectedValue(new Error('HTTP 500')) }
-    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
-    const alert = await screen.findByRole('alert')
-    expect(within(alert).getByRole('link', { name: 'Room and vehicle booking' })).toHaveAttribute('href', '/resources')
-    expect(alert).not.toHaveTextContent('HTTP 500')
-    await userEvent.click(within(alert).getByRole('link'))
+  it('preserves the direct legacy booking handoff', async () => {
+    render(<MemoryRouter initialEntries={['/resources']}><LocaleProvider><AuthProvider api={signedInApi}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     expect(await screen.findByRole('link', { name: 'Room and vehicle booking' })).toHaveAttribute('href', 'https://booking-test.alive.org.tw/')
   })
 
