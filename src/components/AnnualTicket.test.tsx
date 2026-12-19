@@ -2,10 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { AnnualTicket } from './AnnualTicket'
 
-const { ticket, read } = vi.hoisted(() => ({ticket:vi.fn(), read:vi.fn()}))
+const { ticket, read, patch } = vi.hoisted(() => ({ticket:vi.fn(), read:vi.fn(),patch:vi.fn()}))
 vi.mock('../lib/member-details', () => ({
   MemberSubjectClient:class { binding='session'; annualTicket=ticket; registrationSubjects=async()=>[{subjectId:'self'}] },
-  MemberSectionClient:class { binding='session'; read=read },
+  MemberSectionClient:class { binding='session'; read=read; patch=patch },
 }))
 
 const props = {owner:'owner',send:vi.fn(),eventId:crypto.randomUUID(),entryId:crypto.randomUUID()}
@@ -87,4 +87,25 @@ it('supports blank entry without profile access and clears a confirmed draft on 
   expect(screen.getByLabelText('Passport number')).toHaveValue('')
   expect(ticket).toHaveBeenCalledTimes(1)
   expect(read).not.toHaveBeenCalled()
+})
+
+it('prevents switching people during a profile write and releases after acknowledgement',async()=>{
+  let resolve!: (value:{version:string})=>void
+  const pending = new Promise<{version:string}>(done=>{resolve=done})
+  patch.mockReturnValueOnce(pending)
+  ticket.mockResolvedValueOnce({...status,participant:'Example Guest'})
+  render(<><AnnualTicket {...props}/><AnnualTicket {...props} dependent={crypto.randomUUID()}/></>)
+  const buttons=await screen.findAllByText('Add passport details')
+  fireEvent.click(buttons[0])
+  fireEvent.click(screen.getByText('Load or enter my passport details'))
+  fireEvent.change(await screen.findByLabelText('Passport number'),{target:{value:'DEMO002'}})
+  fireEvent.click(screen.getByText('Save to my profile and confirm'))
+  await waitFor(()=>expect(patch).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByText('Add passport details'))
+  expect(screen.getByDisplayValue('DEMO002')).toBeDisabled()
+  resolve({version:crypto.randomUUID()})
+  expect(await screen.findByText('Authorize and submit')).toBeVisible()
+  fireEvent.click(screen.getByText('Add passport details'))
+  expect(screen.getByLabelText('Passport number')).toHaveValue('')
+  expect(screen.queryByText('Authorize and submit')).toBeNull()
 })

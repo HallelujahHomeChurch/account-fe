@@ -35,8 +35,11 @@ export function AnnualTicket({ dependent, owner, send, eventId, entryId, hasAuth
   const [attempt, retry] = useState(0)
   const [expired, expire] = useState(false)
   const allowed = !!data && !expired && hasAuthenticator !== false && Date.parse(data.status.until) > Date.now()
+  const writing = useRef(false)
   const posting = useRef<AbortController | null>(null)
   function clear() {
+    writing.current = false
+    setBusy(false)
     edit(false)
     agree(false)
     setCode('')
@@ -76,7 +79,10 @@ export function AnnualTicket({ dependent, owner, send, eventId, entryId, hasAuth
   useEffect(() => { if (hasAuthenticator === false) clear() }, [hasAuthenticator])
   useEffect(() => {
     if (!editing) return
-    function leave(){ if(!posting.current) clear() }
+    function leave(event:Event){
+      if (writing.current || posting.current) { event.preventDefault(); return }
+      clear()
+    }
     window.addEventListener('pagehide',leave)
     window.addEventListener('annual-ticket-edit',leave)
     return () => {
@@ -85,7 +91,7 @@ export function AnnualTicket({ dependent, owner, send, eventId, entryId, hasAuth
     }
   },[editing])
   function begin(manualOnly:boolean) {
-    window.dispatchEvent(new Event('annual-ticket-edit'))
+    if (!window.dispatchEvent(new Event('annual-ticket-edit',{cancelable:true}))) return
     setBlank(manualOnly)
     edit(true)
   }
@@ -119,7 +125,7 @@ export function AnnualTicket({ dependent, owner, send, eventId, entryId, hasAuth
         {!dependent && <Button variant="secondary" isDisabled={checking} onPress={() => begin(true)}>{manualLabel[locale]}</Button>}
       </> :
         <RegistrationPassport owner={owner} send={send} subject={data.subject} session={data.client.binding} trial={false}
-          onSaving={setBusy} onReady={ok => { if (!ok) clear() }} manualOnly={blank} onManual={setManual} onVersion={blank ? undefined : setTravel} />}
+          onSaving={value => { writing.current=value; setBusy(value) }} onReady={ok => { if (!ok) clear() }} manualOnly={blank} onManual={setManual} onVersion={blank ? undefined : setTravel} />}
     {allowed && editing && (travel || manual) && <>
       <label><input type="checkbox" checked={agreed} disabled={busy} onChange={e => { agree(e.target.checked); setCode('') }} /> {data.status.participant && <strong>{data.status.participant} </strong>}{consent}</label>
       {agreed && <label className="grid gap-1">{sectionMessages[locale].code}

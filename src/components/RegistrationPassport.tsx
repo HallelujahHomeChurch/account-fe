@@ -92,7 +92,7 @@ export function RegistrationPassport({ manualOnly, onManual, onVersion, onSaving
       }
     } finally {
       request.current = null
-      if (!controller.signal.aborted) { onSaving(false); setBusy(false) }
+      if (!controller.signal.aborted) { onSaving(!!onManual && !!editor?.client.hasPendingWrite); setBusy(false) }
     }
   }
   return <fieldset data-sentry-block data-sentry-mask className="grid min-w-0 gap-3">
