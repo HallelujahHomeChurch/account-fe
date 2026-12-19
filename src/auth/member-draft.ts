@@ -7,6 +7,7 @@ export type Draft = {
   etag: string | null
   original: MemberDetails
   fields: MemberDetails
+  genderEdited?: boolean
   phone: ReturnType<typeof splitMobile>
   pending?: { value: MemberDetails | null; uncertain: boolean }
 }
@@ -15,17 +16,21 @@ export type Draft = {
 // background timers were suspended by a mobile browser.
 export class MemberDraft {
   private value?: Draft
-  private until = 0
+  private until = Infinity
   private timer?: ReturnType<typeof setTimeout>
   save(value: Draft) {
     this.clear()
     this.value = value
-    this.until = Date.now() + 300_000
-    this.timer = setTimeout(() => this.clear(), 300_000)
+  }
+  suspend() {
+    if (!this.value || this.until !== Infinity) return
+    this.until = Date.now() + 90_000
+    this.timer = setTimeout(() => this.clear(), 90_000)
   }
   clear() {
     clearTimeout(this.timer)
     this.value = undefined
+    this.until = Infinity
   }
   retainOwner(owner: string) {
     if (this.value?.owner !== owner) this.clear()
@@ -33,6 +38,8 @@ export class MemberDraft {
   restore(owner: string, session: string | null) {
     if (!session || this.value?.session !== session || this.value.owner !== owner || Date.now() >= this.until)
       this.clear()
+    clearTimeout(this.timer)
+    this.until = Infinity
     return this.value
   }
 }

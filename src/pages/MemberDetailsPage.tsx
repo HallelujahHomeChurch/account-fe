@@ -1,14 +1,16 @@
-import { SelfProfileSections, type PersonalSlots } from './SelfProfileSections'
+import { MemberSaveResults, type SaveResults, type PersonalSection } from './MemberSaveResults'
+import { memberSaveMessages } from '../i18n/member-save'
+import { SelfProfileSections, type SectionResult, type PersonalSlots } from './SelfProfileSections'
 import { selfProfileMessages } from '../i18n/self-profile'
 import { memberCardMessages } from '../i18n/member-cards'
 import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { AlertDialog, Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
-import { useContext, useEffect, useLayoutEffect, type RefObject, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, type RefObject, type ReactNode, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
-import { normalizeMobile, splitMobile } from '../lib/mobile-number'
+import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { useProfileUpdate } from '../lib/profile-update'
 import { useAuth } from '../auth/auth-context'
 import { useLocale } from '../i18n/locale-context'
@@ -45,7 +47,8 @@ function normalized(editor: Draft) {
   }
 }
 
-export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false, selfEnabled = false, photoEnabled = false, suspended = false }: {
+export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEnabled = false, selfEnabled = false, photoEnabled = false, suspended = false }: {
+  accessRetry?: ReactNode
   visibleSession?: RefObject<((signal: AbortSignal) => Promise<boolean>) | null>
   draft?: MemberDraft
   familyEnabled?: boolean
@@ -76,6 +79,11 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
         : null,
     [owner, auth.api, supported],
   )
+  const [results, setResults] = useState<SaveResults>({})
+  const onResult = useCallback((section: PersonalSection, result: SectionResult) => {
+    setResults(old => old[section] === result ? old : { ...old, [section]: result })
+  }, [])
+  const [expired, setExpired] = useState(false)
   const [editor, setEditor] = useState<Draft>()
   const [dirty, setDirty] = useState(false)
   const [sectionDirty, setSectionDirty] = useState(false)
@@ -94,6 +102,44 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
     visibleSession.current = signal => client.binding === editor.session ? client.sameSession(signal) : Promise.resolve(false)
     return () => { visibleSession.current = null }
   }, [visibleSession, selfEnabled, suspended, client, editor?.session, state])
+
+  // A transient access failure must mask the editor without throwing away
+  // a same-session draft. Never extend its deadline on a failed retry.
+  const pausedAt = useRef<number | undefined>(undefined)
+  const expireDraft = useEffectEvent(() => {
+    if (unsaved) setExpired(true)
+    store.clear()
+    setEditor(undefined)
+    setLatest(undefined)
+    setDirty(false)
+    setResults({})
+    setNotice('')
+  })
+  const paused = suspended || state === 'failed' || state === 'loading'
+  const reconcileInterruptedWrite = useEffectEvent(() => {
+    // No dispatch marker means that the interrupted write never left the browser.
+    if (results.basic === 'saving') {
+      onResult('basic', 'failed')
+      setError('notSent')
+    }
+  })
+  const loadedSession = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (paused) {
+      pausedAt.current ??= Date.now()
+      store.suspend()
+    }
+    const remaining = 90_000 - (Date.now() - (pausedAt.current ?? Date.now()))
+    if (paused && remaining <= 0) expireDraft()
+    if (!paused) pausedAt.current = undefined
+    const timer = paused && remaining > 0 ? setTimeout(expireDraft, remaining) : undefined
+    const hide = () => expireDraft()
+    window.addEventListener('pagehide', hide)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('pagehide', hide)
+    }
+  }, [paused, store, suspended])
 
   // Keep the scroll range while private fields are masked on a true background transition.
   const scroll = useRef<{ documentTop: number; panelTop: number } | null>(null)
@@ -157,6 +203,13 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
       .load(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return
+        // A read started before expiry can finish after it on a throttled tab.
+        if (pausedAt.current !== undefined && Date.now() - pausedAt.current >= 90_000) expireDraft()
+        pausedAt.current = undefined
+        const sameSession = loadedSession.current !== null && loadedSession.current === client.binding
+        if (!sameSession) setResults({})
+        loadedSession.current = client.binding ?? null
+        setNotice('')
         const previous = store.restore(owner, client.binding)
         const current = {
           owner,
@@ -176,25 +229,30 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
               : result.details !== null &&
                 (Object.keys(empty) as Field[]).every((key) => pending.value?.[key] === result.details?.[key]))
           if (saved) {
+            onResult('basic','saved')
             setNotice(pending.value === null ? 'cleared' : 'same')
           } else {
             setEditor(previous)
             setDirty(true)
             if (pending?.uncertain && previous.etag === result.etag) {
               setState('recover')
+              onResult('basic','uncertain')
               setError('pending')
               return
             }
             if (pending || previous.etag !== result.etag) {
               setLatest(result)
               setState('compare')
+              onResult('basic','conflict')
               setError('conflict')
               return
             }
+            reconcileInterruptedWrite()
             setState('ready')
             return
           }
         }
+        if (!previous && sameSession) reconcileInterruptedWrite()
         store.clear()
         setEditor(current)
         setState('ready')
@@ -216,9 +274,11 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
       request.current?.abort()
       request.current = null
     }
-  }, [client, owner, store, revision, suspended, selfEnabled])
+  }, [client, owner, store, revision, suspended, selfEnabled, onResult])
 
   function edit(next: Draft) {
+    setExpired(false)
+    onResult('basic','unchanged')
     setInvalid(undefined)
     setError('')
     setNotice('')
@@ -249,6 +309,7 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
       setDirty(false)
       setError('')
     }
+    onResult('basic','unchanged')
     setLatest(undefined)
     setState('ready')
   }
@@ -256,6 +317,7 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
     if (!client || !editor || state !== 'ready' || (!input && !editor.etag)) return
     const controller = new AbortController()
     request.current = controller
+    onResult('basic','saving')
     setState('busy')
     setNotice('')
     setError('')
@@ -270,6 +332,7 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
       store.clear()
       setDirty(false)
       setState('ready')
+      onResult('basic','saved')
       setNotice(input ? 'saved' : 'deleted')
       setEditor({
         ...editor,
@@ -291,6 +354,7 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
         if (caught.uncertain || [409, 412].includes(caught.status)) {
           markPending(caught.uncertain || caught.status === 409)
           setState('recover')
+          onResult('basic',caught.uncertain ? 'uncertain' : 'conflict')
           setError(caught.uncertain ? 'uncertain' : 'conflict')
           return
         }
@@ -298,6 +362,7 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
       if (dirty) store.save(editor)
       else store.clear()
       setState('ready')
+      onResult('basic','failed')
       setError('notSent')
     } finally {
       client.onDispatch = undefined
@@ -307,7 +372,12 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
     event.preventDefault()
     if (!editor || state !== 'ready') return
     const input = normalized(editor)
-    input.gender ??= 'male'
+    if (input.mobile !== editor.original.mobile && !isPossibleMobile(input.mobile)) {
+      setInvalid('mobile')
+      setError('invalid')
+      event.currentTarget.querySelector<HTMLInputElement>('input[name="mobile"]')?.focus()
+      return
+    }
     if (slots && !slots.validate()) return
     if ((!slots || dirty) && !isMemberDetails(input)) {
       const first = (Object.keys(empty) as Field[]).find((key) => !isMemberDetails({ ...empty, [key]: input[key] }))
@@ -316,6 +386,8 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
       if (first) (event.currentTarget.elements.namedItem(first) as HTMLElement | null)?.focus()
       return
     }
+    setExpired(false)
+    setResults({})
     if (!slots || dirty) void write(input)
     slots?.save()
   }
@@ -370,7 +442,7 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
                 <MemberGenderSelect
                   value={editor.fields.gender}
                   isDisabled={disabled}
-                  onChange={gender => edit({ ...editor, fields: { ...editor.fields, gender } })}
+                  onChange={gender => edit({ ...editor, genderEdited: true, fields: { ...editor.fields, gender } })}
                 />
                 </div>
               ) : (
@@ -410,6 +482,8 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
               {t[invalid]} · {t.invalid}
             </p>
           )}
+          {slots && <MemberSaveResults results={results} />}
+          {unsaved && <p className="text-sm text-[var(--color-muted)]">{memberSaveMessages[locale].timeout}</p>}
           <div className="member-details-actions">
             {slots ? <>
               <Button type="submit" isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
@@ -439,15 +513,18 @@ export function MemberDetailsPage({ visibleSession, draft, familyEnabled = false
         <h1>{t.title}</h1>
         {!selfEnabled && <Link to="/profile">{t.back}</Link>}
       </div>
+      {accessRetry}
+      {expired && !suspended && <p role="status">{memberSaveMessages[locale].expired}</p>}
       {selfEnabled && editor?.session && state === 'failed' && !suspended && <div role="alert">
         <p>{t.failed}</p>
         <Button onPress={() => setRevision(n => n + 1)}>{t.retry}</Button>
       </div>}
       {selfEnabled && owner && editor?.session && send ? (
         <SelfProfileSections key={editor.session} owner={owner} session={editor.session}
+          onResult={onResult} basicBusy={state !== 'ready'}
           paused={suspended || state === 'loading' || state === 'failed'} photoEnabled={photoEnabled}
           fillGender={gender => {
-            if (state === 'ready' && editor.fields.gender === null) edit({...editor, fields:{...editor.fields, gender}})
+            if (state === 'ready' && editor.fields.gender === null && !editor.genderEdited) edit({...editor, fields:{...editor.fields, gender}})
           }}
           send={send} onDirty={setSectionDirty} familyEnabled={familyEnabled} renderBasic={basic} />
       ) : suspended ? <Skeleton className="account-page-skeleton" label={t.loading} /> :

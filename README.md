@@ -175,13 +175,17 @@ The former sections bookmark redirects here. Personal details group birth date
 with identity and show the full-width address below the phone. A single save
 validates edits, then writes only changed sections with independent versions,
 receipts and error recovery. Clear an individual value by erasing it and saving.
-Passport details and photo actions are independent. The owner edits a single
+Unspecified gender stays unset. Only a changed mobile is checked for a
+possible international number. A multi-section save reports each result,
+including conflicts and unconfirmed writes. Recheck before retrying an
+unconfirmed write. Passport details and photo actions are independent. The owner edits a single
 surname, given names input separated by a comma. Spaces and hyphens are preserved.
 The optional alias requires the updated Account API first. It is available
 only for self-service editing. For new passport records the
-issuer and nationality both default to TW on the first save. Each can be changed
-or cleared independently. Existing
-country values are preserved until explicitly changed.
+country selectors initially show TW. Saving just the offered default confirms
+nationality only. A country-only edit saves only the selected fields. When
+other passport data is first saved, the offered defaults apply unless changed.
+Existing country values are preserved until explicitly changed.
 
 Member writes, encrypted POST reads and family changes use same-origin fetch,
 reject redirects and send at most the origin as referrer. WebKit can otherwise
@@ -194,8 +198,9 @@ bound to the same session. No extra authenticator enrollment or code is
 required to manage one's own data. An integrated family card appears when enabled.
 The passport card checks photo status without fetching a preview. The app masks private
 fields on backgrounding and verifies eligibility and session on return.
-Additional drafts and camera selections stay in memory for up to 90 seconds
-while hidden. They are dropped on navigation, session change or expiry.
+Drafts and camera selections stay in memory for up to 90 seconds while hidden
+or waiting for access to recover. They are dropped on navigation, session
+change or expiry. Reviewing a family invitation inside the editor preserves an active draft.
 Saving or uploading grants no event access and submits no registration.
 
 `member_passport_photo_enabled` separately adds the passport data page.
@@ -238,14 +243,18 @@ does not reveal whether it matched. Only the recipient sees a pending invitation
 in their account, valid for 7 days. Senders see a separate masked receipt
 even for unmatched addresses. Only this receipt can withdraw that send.
 Decline cannot remove an accepted link. The family card groups received,
-linked and sent rows and refreshes on return and every visible minute
-without closing an active dialog. Only received requests count in navigation.
+linked and sent rows. Refresh in the foreground every 15 seconds on member
+details and every minute elsewhere, including on return and dialog close.
+Only received requests count in navigation. New request IDs after the first
+successful read trigger a dismissible reminder in this tab. Opening it on the
+member page keeps the editor mounted. These are best-effort checks, with no
+background polling, push connection or automatic write retries.
 The optional nickname or email fragment lookup shows
 eligible members who have not disabled search and a masked email. The
 family-only setting lives in Personalization above email notifications.
 Read the saved value from Account, including after a change. A selection submits an opaque
 token. Changing the recipient clears relationship and contact sharing.
-Full email invitations remain available without search permission. Resending does not extend a pending invitation. New invitations also trigger a notification email linking to the family list. The link does not grant consent. Confirming
+Full email invitations remain available without search permission. Resending does not extend a pending invitation. New invitations normally trigger an email linking to the family list. A late match after the original receipt's 15-minute notification window appears in the account only. The link does not grant consent. Confirming
 a direct family link groups both members automatically for shared events.
 A link grants no proxy access. Leaving a group stops automatic rejoining for
 that event. Members still register individually.
