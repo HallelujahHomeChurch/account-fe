@@ -45,18 +45,6 @@ export function bookingResourceKey(path: string) {
   return /^\/resources\/([A-Za-z0-9_-]{1,128})$/.exec(path)?.[1]
 }
 
-// Preserve only public navigation on handoff. No authority travels in the URL.
-export function bookingDestination(
-  path: string,
-  hostname = window.location.hostname,
-): string | null {
-  const origin = bookingOrigin(hostname)
-  if (!origin) return null
-  if (path === '/resources' || path === '/resources/') return origin + '/'
-  if (path === '/resources/reservations') return origin + '/reservations'
-  return bookingResourceKey(path) ? origin + path : null
-}
-
 export function validBookingPath(path: string) {
   return path === '/' || path === '/reservations' || !!bookingResourceKey(path)
 }

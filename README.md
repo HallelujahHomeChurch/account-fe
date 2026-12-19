@@ -127,8 +127,7 @@ status readback after an uncertain response before another write.
 The independently built Vite app at `https://booking.alive.org.tw/` serves visitors and church members. Run
 `corepack pnpm dev:booking` for local development and `corepack pnpm build:booking` for
 the production artifact in `dist-booking/`. Set `VITE_BOOKING_GATEWAY_PROXY_TARGET` to
-an isolated gateway for API integration. Account no longer queries resource availability for navigation or search. Existing `/resources`,
-`/resources/reservations` and `/resources/<key>` links lead to the new application.
+an isolated gateway for API integration. Account no longer queries resource availability for navigation or search. The avatar menu links directly to Booking. Retired Account resource URLs use the ordinary unknown-route fallback.
 
 The booking release publishes only the `booking/` prefix of Account's existing site
 container. Install the gateway's booking route, Operations contracts, and email delivery

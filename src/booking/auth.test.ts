@@ -5,7 +5,7 @@ import {
   passiveAttempt,
 } from './auth'
 import { bookingLiffId, lineRoute } from './line-route'
-import { bookingDestination } from '../lib/booking-destination'
+import { bookingOrigin } from '../lib/booking-destination'
 
 afterEach(() => sessionStorage.clear())
 
@@ -24,8 +24,8 @@ it.each([
       redirectUri: origin + '/oauth/callback',
     })
     expect(
-      bookingDestination('/resources/facility', account + '.alive.org.tw'),
-    ).toBe(origin + '/resources/facility')
+      bookingOrigin(account + '.alive.org.tw'),
+    ).toBe(origin)
   },
 )
 it.each([
@@ -129,10 +129,10 @@ it.each([
   expect(completeSignIn).not.toHaveBeenCalled()
 })
 it('uses the test tier for development handoff and disables unknown hosts', () => {
-  expect(bookingDestination('/resources', '127.0.0.1')).toBe(
-    'https://booking-test.alive.org.tw/',
+  expect(bookingOrigin('127.0.0.1')).toBe(
+    'https://booking-test.alive.org.tw',
   )
   expect(
-    bookingDestination('/resources', 'account.alive.org.tw.invalid'),
-  ).toBeNull()
+    bookingOrigin('account.alive.org.tw.invalid'),
+  ).toBeUndefined()
 })

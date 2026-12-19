@@ -41,7 +41,7 @@ import { SecurityPage } from './pages/SecurityPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { NativeAuthCompletePage } from './pages/NativeAuthCompletePage'
 import { PolicyAcceptancePage } from './pages/PolicyAcceptancePage'
-import { bookingDestination } from './lib/booking-destination'
+
 import { hasProductAdminAccess, productAccountDestinations } from './lib/product-account-menu'
 import { useMemberSlots } from './auth/use-member-slots'
 import { useMemberAccess } from './auth/use-member-access'
@@ -53,11 +53,6 @@ function LayoutContent() {
   const navigate = useNavigate()
   const { locale, messages: t } = useLocale()
   const location = useLocation()
-  useEffect(() => {
-    const required = () => { if (location.pathname === '/resources' || location.pathname.startsWith('/resources/')) navigate(`/legal?return_to=${encodeURIComponent(location.pathname)}`) }
-    window.addEventListener('hhc:legal-required', required)
-    return () => window.removeEventListener('hhc:legal-required', required)
-  }, [location.pathname, navigate])
   const isAuthRoute = isAuthRoutePath(location.pathname)
   const publicSiteUrl = readRuntimeConfig().publicSiteUrl
   const owner = verified ? auth.profile?.id : undefined
@@ -307,15 +302,8 @@ export function PostLoginContinuation() {
   return <Skeleton className="account-page-skeleton" label={t.profile.loading} />
 }
 
-function BookingHandoff({destination,label}: {destination:string;label:string}) {
-  useEffect(() => { window.location.replace(destination) }, [destination])
-  return <main><a href={destination}>{label}</a></main>
-}
 export default function Layout() {
   const { messages: t } = useLocale()
-  const location=useLocation()
-  const destination=bookingDestination(location.pathname)
-  if (destination) return <BookingHandoff destination={destination} label={t.nav.resourceReservations} />
   return (
     <ToastProvider dismissLabel={t.site.dismissNotification} regionLabel={t.site.notifications}>
       <AnalyticsBoundary><LayoutContent /></AnalyticsBoundary>

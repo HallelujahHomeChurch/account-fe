@@ -6,7 +6,6 @@ const validIssueNumber = (value: string) => /^[1-9]\d{0,9}$/.test(value) && Numb
 
 export function legalContinuation(value: string | null, hostname = window.location.hostname): string | null {
   if (!value || value.length > 2048 || /[\\\r\n]/.test(value)) return null
-  if (/^\/resources(?:\/[A-Za-z0-9_-]{1,128})?$/.test(value)) return value
   try {
     const url = new URL(value)
     if (url.origin === bookingOrigin(hostname) && value === url.origin + url.pathname && validBookingPath(url.pathname)) return url.href

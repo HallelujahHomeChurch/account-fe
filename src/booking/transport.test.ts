@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BookingClient, type Draft, type Reservation } from './transport'
-import { bookingDestination } from '../lib/booking-destination'
+import { validBookingPath } from '../lib/booking-destination'
 
 const draft: Draft = {
   purpose: 'Choir',
@@ -147,18 +147,12 @@ describe('booking browser transport', () => {
       resourceId: 'resource-1',
     })
   })
-  it('retains only known deep links in an independent app', () => {
-    expect(bookingDestination('/resources')).toBe(
-      'https://booking-test.alive.org.tw/',
-    )
-    expect(bookingDestination('/resources/reservations')).toBe(
-      'https://booking-test.alive.org.tw/reservations',
-    )
-    expect(bookingDestination('/resources/main-hall')).toBe(
-      'https://booking-test.alive.org.tw/resources/main-hall',
-    )
-    expect(bookingDestination('/resources/../security')).toBe(null)
-    expect(bookingDestination('/booking/liff/venue')).toBe(null)
+  it('allows only known paths for booking site legal returns', () => {
+    expect(validBookingPath('/')).toBe(true)
+    expect(validBookingPath('/reservations')).toBe(true)
+    expect(validBookingPath('/resources/main-hall')).toBe(true)
+    expect(validBookingPath('/resources/../security')).toBe(false)
+    expect(validBookingPath('/booking/liff/venue')).toBe(false)
   })
 })
 

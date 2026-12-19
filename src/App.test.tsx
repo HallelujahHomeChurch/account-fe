@@ -142,9 +142,10 @@ describe('App layout', () => {
     expect(within(navigation).getAllByRole('link').map(link => link.textContent)).toEqual(['Personal info', 'Security'])
   })
 
-  it('preserves the direct legacy booking handoff', async () => {
-    render(<MemoryRouter initialEntries={['/resources']}><LocaleProvider><AuthProvider api={signedInApi}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: 'Room and vehicle booking' })).toHaveAttribute('href', 'https://booking-test.alive.org.tw/')
+  it.each(['/resources','/resources/reservations','/resources/hall'])('treats %s as a retired route', async path => {
+    render(<MemoryRouter initialEntries={[path]}><LocaleProvider><AuthProvider api={signedInApi}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/profile'))
+    expect(screen.queryByRole('link', {name:'Room and vehicle booking'})).toBeNull()
   })
 
   it('consumes a social sign-in continuation after the authenticated profile return', async () => {
