@@ -1,5 +1,3 @@
-import { registrationField, type RegistrationField } from './registration-member'
-import { isRegistrationUuid } from './registration-companions'
 import { memberDeadline } from './member-deadline'
 import { CompactEncrypt, compactDecrypt, importJWK, base64url, type JWK } from 'jose'
 
@@ -215,9 +213,7 @@ export const sectionFields = {
 export const selfEmergencyFields = [...sectionFields.emergency, 'emergencyLinkId']
 export const selfTravelFields = [...sectionFields.travel, 'passportAlias']
 const sectionsPath = '/member-profile/sections'
-export type MemberSectionScope = { subjectId: string; section: keyof typeof sectionFields } & (
-  { purpose: 'registration'; eventId: string; eventVersion: string } | { purpose: 'member_edit' }
-)
+export type MemberSectionScope = { subjectId: string; section: keyof typeof sectionFields; purpose: 'member_edit' }
 type SectionReceipt = { operationId: string; version: string; expiresAt: number }
 
 function receipt(result: { payload: unknown; etag: string | null; serverTime: number }, id: string): SectionReceipt {
@@ -230,182 +226,20 @@ function receipt(result: { payload: unknown; etag: string | null; serverTime: nu
   return { operationId: id, version: data.version, expiresAt: Number(data.expiresAt) }
 }
 
-export type AnnualGuestConsent=AnnualDependent & {choice:'independent'|'office'|'contact'|'pending';passport?:EventPassport}
-function annualPayload(submission:{subjects:string[]},choice:AnnualGuestConsent['choice'],basicVersion:string,additionalVersion:string,
-  travelVersion:string|undefined,guests:readonly AnnualGuestConsent[],passport:EventPassport|undefined,code:string,resume:boolean){
-    const subjectId=submission.subjects[0]
-    const person={subjectId,kind:'self',choice}
-    const submit={...person,basicVersion,additionalVersion,useContact:true,delegateToOffice:choice==='office'||choice==='pending',...(travelVersion?{travelVersion}:passport?{passport}:{})}
-    const party=guests.map(({subjectId,kind,choice})=>({subjectId,kind,choice}))
-    const approvals=guests.map(({basicVersion,additionalVersion,passport},index)=>({...party[index],basicVersion,additionalVersion,...(passport?{passport}:{}),
-      useContact:true,useApplicantContact:true,delegateToOffice:party[index].choice==='pending'||party[index].choice==='office'}))
-      return {purpose:'member_edit',submission,
-        ...(resume ? {action:'annual_resume',participants:[person,...party]} : {action:'annual_authorize',participants:[submit,...approvals],...factor('member_edit',code)})}
-
-}
-export function annualExcess(submission:{subjects:string[]},choice:AnnualGuestConsent['choice'],basicVersion:string,additionalVersion:string,
-  travelVersion:string|undefined,guests:readonly AnnualGuestConsent[],passport:EventPassport|undefined){
-  const payload=annualPayload(submission,choice,basicVersion,additionalVersion,travelVersion,guests,passport,'000000',false)
-  return encoder.encode(JSON.stringify(payload)).byteLength-7168
-}
-
-export type EventPassport=Record<string,string>
-function validEventPassport(v:unknown): v is EventPassport {
-  return exact(v,['passportFamilyName','passportGivenName','passportNumber','passportExpiry','nationality','issuingCountry']) &&
-    Object.values(v).every(x=>typeof x==='string' && x.length>0 && x===x.trim())
-}
-
-export type AnnualDependent = {subjectId:string; kind:'child'|'elder';name:string;basicVersion:string;additionalVersion:string}
-function annualDependents(raw:unknown,self:string) {
-  if(!Array.isArray(raw)||raw.length>99) throw new MemberDetailsError('invalid_response')
-  const seen=new Set([self])
-  return raw.map((item):AnnualDependent=>{
-    if(!exact(item,['subjectId','kind','name','basicVersion','additionalVersion']) ||
-      !isRegistrationUuid(item.subjectId) || seen.has(item.subjectId as string) ||
-      (item.kind!=='child' && item.kind!=='elder') || typeof item.name!=='string' || !item.name.trim() ||
-      !isRegistrationUuid(item.basicVersion) || !isRegistrationUuid(item.additionalVersion)) throw new MemberDetailsError('invalid_response')
-    seen.add(item.subjectId as string)
-    return item as AnnualDependent
-  })
-}
-
 export type ProfileSubject = { subjectId: string; kind: 'self' | 'child' | 'elder' }
 
-function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string | null) {
-  if (purpose !== 'member_edit' || mfaCode === null) return {}
+function factor(mfaCode?: string | null) {
+  if (mfaCode === null) return {}
   if (!mfaCode || !/^[0-9]{6}$/.test(mfaCode)) throw new MemberDetailsError('factor_required')
   return { mfaCode }
 }
 
-export type RegistrationReviewScope = {
-  subjectId: string
-  eventId: string
-  eventVersion: string
-  programRevision: string
-  surfaceRevision: string
-}
-
-const ticketFields = ['passportFamilyName','passportGivenName','passportNumber','passportExpiry','issuingCountry','nationality']
-export type AnnualAmendment = {revision:string; code:string; delegateToOffice:true} & (
-  {travelVersion:string; passport?:never} | {passport:Record<string,string>; travelVersion?:never}
-)
-export type AnnualTicketStatus = {participant?:string;entryId:string;revision:string;state:'missing'|'review'|'ready';until:string}
-
 export class MemberSubjectClient extends MemberTransport {
-  private self?: string
-
-  // Discovery binds the current session to a single self reference, never
-  // to a dependent. Revealing requested fields still requires a fresh code.
-  async registrationSubjects(signal: AbortSignal): Promise<ProfileSubject[]> {
-    this.self = undefined
-    this.sessionId = null
-    const { payload, etag, sessionId } = await this.request('POST', {
-      purpose: 'member_edit', action: 'subjects',
-    }, null, signal, sectionsPath)
-    signal.throwIfAborted()
-    if (etag !== null || !exact(payload, ['subjects']) || !Array.isArray(payload.subjects) ||
-      payload.subjects.length !== 1) throw new MemberDetailsError('invalid_response')
-    const row: unknown = payload.subjects[0]
-    if (!exact(row, ['subjectId', 'kind']) || row.kind !== 'self' ||
-      typeof row.subjectId !== 'string' || !uuid.test(row.subjectId)) throw new MemberDetailsError('invalid_response')
-    this.sessionId = sessionId
-    this.self = row.subjectId
-    return [{subjectId: row.subjectId, kind: 'self'}]
-  }
-
-  async annualTicket(eventId: string, entryId: string, signal: AbortSignal,
-    amendment?: AnnualAmendment, dependent?: string): Promise<AnnualTicketStatus> {
-    const subjectId = dependent ?? this.self
-    const pinned = this.self
-    const manual = amendment?.passport
-    if (!this.binding || !pinned || !subjectId || !isRegistrationUuid(eventId) || !isRegistrationUuid(entryId) ||
-      (dependent !== undefined && (!isRegistrationUuid(dependent) || dependent === pinned || (amendment && !manual))) ||
-      (amendment && (!isRegistrationUuid(amendment.revision) || amendment.delegateToOffice !== true ||
-        (manual ? amendment.travelVersion !== undefined || !exact(manual, ticketFields) ||
-          ticketFields.some(k => typeof manual[k] !== 'string' || !manual[k].trim()) : !isRegistrationUuid(amendment.travelVersion))))) {
-      throw new MemberDetailsError('invalid_scope')
-    }
-    const action = amendment ? {
-      ...factor('member_edit', amendment.code), revision: amendment.revision, delegateToOffice: true,
-      ...(manual ? {action:'annual_ticket_manual',passport:manual} : {action:'annual_ticket_amend',travelVersion:amendment.travelVersion}),
-    } : { action: 'annual_ticket_status' }
-    const result = await this.request('POST', { purpose: 'member_edit', subjectId, eventId, entryId, ...action }, null, signal, sectionsPath)
-    signal.throwIfAborted()
-    const data = result.payload
-    if (result.status !== 200 || result.sessionId !== this.binding || this.self !== pinned || result.etag !== null ||
-      !exact(data, ['entryId', 'revision', 'state', 'until', ...(dependent ? ['participant'] : [])]) ||
-      (dependent && (typeof data.participant !== 'string' || !data.participant.trim() || data.participant.length>768)) || data.entryId !== entryId || !isRegistrationUuid(data.revision) ||
-      typeof data.until !== 'string' || !Number.isFinite(Date.parse(data.until)) ||
-      (data.state !== 'missing' && data.state !== 'review' && data.state !== 'ready') ||
-      (amendment && (data.state !== 'review' || data.revision === amendment.revision))) {
-      throw new MemberDetailsError('invalid_response')
-    }
-    return { entryId, revision: data.revision, state: data.state, until: data.until, ...(dependent ? {participant: String(data.participant)} : {}) }
-  }
-
-  async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal, annual=false, household=false) {
-    const { subjectId, eventId, eventVersion, programRevision, surfaceRevision } = scope
-    const requested = [...fields]
-    if ((household && !annual) || !this.binding || !this.self || subjectId !== this.self ||
-      ![eventId, eventVersion, programRevision, surfaceRevision].every(isRegistrationUuid) || !requested.length ||
-      !requested.every((field, index) => registrationField(field) && (!index || requested[index - 1] < field))) {
-      throw new MemberDetailsError('invalid_scope')
-    }
-    const result = await this.request('POST', {
-      purpose: 'member_edit', ...(household ? {includeDependents:true}:{}), action: annual ? 'annual_review' : 'review_registration', display: true, ...factor('member_edit', code),
-      subjectId, eventId, eventVersion, programRevision, surfaceRevision, fields: requested,
-    }, null, signal, sectionsPath)
-    signal.throwIfAborted()
-    const data = result.payload
-    if (result.status !== 200 || result.sessionId !== this.binding || this.self !== subjectId || result.etag !== null ||
-      !exact(data, ['available', 'expiresAt', 'values', ...(household ? ['dependents']:[]), ...(annual && object(data) ? ['basicVersion','additionalVersion'].filter(k=>Object.hasOwn(data,k)):[])]) ||
-      (annual && (('basicVersion' in data && !isRegistrationUuid(data.basicVersion)) || ('additionalVersion' in data && !isRegistrationUuid(data.additionalVersion)))) || !Number.isSafeInteger(data.expiresAt) ||
-      Number(data.expiresAt) > result.serverTime + 180 || !Array.isArray(data.available) ||
-      !data.available.every((field, index, list) => registrationField(field) && requested.includes(field) &&
-        (!index || list[index - 1] < field))) throw new MemberDetailsError('invalid_response')
-    const values = data.values
-    if (!exact(values, data.available) || Object.values(values).some(value =>
-      typeof value !== 'string' || !value.trim() || value.length > 512)) throw new MemberDetailsError('invalid_response')
-    const remainingMs = result.remainingMs.bind(undefined, Number(data.expiresAt))
-    if (remainingMs() <= 0) throw new MemberDetailsError('expired')
-    return { ...(household?{dependents:annualDependents(data.dependents,subjectId)}:{}), ...(annual ? {basicVersion:data.basicVersion as string|undefined,additionalVersion:data.additionalVersion as string|undefined}:{}), available: data.available as RegistrationField[], values: values as Partial<Record<RegistrationField, string>>, remainingMs }
-  }
-
-  async authorizeAnnual(submission:{mode:'live';operationId:string;subjects:string[];eventId:string;eventVersion:string;application:unknown},
-    choice:'office'|'pending'|'independent'|'contact', basicVersion:string, additionalVersion:string, travelVersion:string|undefined, code:string, signal:AbortSignal,
-    guests:readonly (AnnualDependent & {choice:'pending'|'independent'|'contact'|'office';passport?:EventPassport})[]=[],passport?:EventPassport) {
-    const subjectId=this.self
-    if (!this.binding || !subjectId || submission.mode!=='live' || submission.subjects.length!==guests.length+1 || submission.subjects[0]!==subjectId ||
-      new Set(submission.subjects).size!==submission.subjects.length ||
-      guests.some((g,n)=>g.subjectId!==submission.subjects[n+1] || ![g.subjectId,g.basicVersion,g.additionalVersion].every(isRegistrationUuid) ||
-        !['child','elder'].includes(g.kind) || !['pending','independent','contact','office'].includes(g.choice) ||
-        (g.choice==='office' ? !validEventPassport(g.passport) : g.passport!==undefined)) ||
-      ![basicVersion,additionalVersion,submission.operationId,submission.eventId,submission.eventVersion].every(isRegistrationUuid) ||
-      (choice==='office' ? (passport===undefined ? !isRegistrationUuid(travelVersion) : travelVersion!==undefined || !validEventPassport(passport))
-        : travelVersion!==undefined || passport!==undefined)) throw new MemberDetailsError('invalid_scope')
-    let dispatched=false
-    const request = async (resume:boolean) => {
-      const payload=annualPayload(submission,choice,basicVersion,additionalVersion,travelVersion,guests,passport,code,resume)
-      if(encoder.encode(JSON.stringify(payload)).byteLength>7168) throw new MemberDetailsError('annual_too_large',413)
-      const result=await this.request('POST',payload, null,signal,sectionsPath,crypto.randomUUID(),()=>{dispatched=true})
-      signal.throwIfAborted()
-      const data=result.payload
-      if(result.status!==200||result.sessionId!==this.binding||subjectId!==this.self||result.etag!==null||
-        !exact(data,['operationId','expiresAt'])||data.operationId!==submission.operationId||!Number.isSafeInteger(data.expiresAt)||
-        Number(data.expiresAt)>result.serverTime+180||result.remainingMs(Number(data.expiresAt))<=0)throw new MemberDetailsError('invalid_response')
-    }
-    try { await request(false) } catch(error) {
-      if(signal.aborted || !dispatched || !(error instanceof MemberDetailsError) || (error.status!==0 && error.status<500)) throw error
-      await request(true)
-    }
-  }
-
   async subjects(code: string | null, signal: AbortSignal, expectedSession?: string): Promise<ProfileSubject[]> {
-    this.self = undefined
     if (code === null && !expectedSession) throw new MemberDetailsError('session_required')
     this.sessionId = expectedSession ?? null
     const { payload, etag, sessionId } = await this.request('POST', {
-      purpose: 'member_edit', action: 'subjects', ...factor('member_edit', code),
+      purpose: 'member_edit', action: 'subjects', ...factor(code),
     }, null, signal, sectionsPath)
     signal.throwIfAborted()
     if (etag !== null || !exact(payload, ['subjects']) || !Array.isArray(payload.subjects) || !payload.subjects.length) {
@@ -421,7 +255,6 @@ export class MemberSubjectClient extends MemberTransport {
       seen.add(row.subjectId)
       return row as ProfileSubject
     })
-    this.self = rows[0].subjectId
     return rows
   }
 }
@@ -436,10 +269,9 @@ export class MemberSectionClient extends MemberTransport {
 
   constructor(send: MemberTransportFetch, subject: string, scope: MemberSectionScope, expectedSession?: string) {
     super(send, subject)
-    const registration = scope.purpose === 'registration'
     if (!Object.hasOwn(sectionFields, scope.section) || !uuid.test(scope.subjectId) ||
-      (registration ? !uuid.test(scope.eventId) || !uuid.test(scope.eventVersion) : scope.purpose !== 'member_edit') ||
-      !exact(scope, ['purpose', 'subjectId', 'section', ...(registration ? ['eventId', 'eventVersion'] : [])])) {
+      scope.purpose !== 'member_edit' ||
+      !exact(scope, ['purpose', 'subjectId', 'section'])) {
       throw new MemberDetailsError('invalid_scope')
     }
     this.scope = Object.freeze({ ...scope })
@@ -450,12 +282,12 @@ export class MemberSectionClient extends MemberTransport {
     const keys = [...fields]
     if (this.busy || this.pending || !keys.length || new Set(keys).size !== keys.length ||
       !keys.every(k => sectionFields[this.scope.section].includes(k) ||
-        (this.scope.section === 'emergency' && this.scope.purpose === 'member_edit' && k === 'emergencyLinkId') ||
-        (this.scope.section === 'travel' && this.scope.purpose === 'member_edit' && selfTravelFields.includes(k)))) throw new MemberDetailsError('invalid_read')
+        (this.scope.section === 'emergency' && k === 'emergencyLinkId') ||
+        (this.scope.section === 'travel' && selfTravelFields.includes(k)))) throw new MemberDetailsError('invalid_read')
     this.loaded = undefined
     this.busy = true
     try {
-      const result = await this.request('POST', { ...this.scope, ...factor(this.scope.purpose, code), fields: keys }, null, signal, sectionsPath)
+      const result = await this.request('POST', { ...this.scope, ...factor(code), fields: keys }, null, signal, sectionsPath)
       const values = result.payload
       if (object(values) && 'emergencyLinkId' in values &&
         (Object.keys(values).length !== 1 || typeof values.emergencyLinkId !== 'string' ||
@@ -482,7 +314,7 @@ export class MemberSectionClient extends MemberTransport {
     this.loaded = undefined
     let sent = false
     try {
-      const result = await this.request('PUT', { ...this.scope, ...factor(this.scope.purpose, code), patch }, etag, signal, sectionsPath, id, () => {
+      const result = await this.request('PUT', { ...this.scope, ...factor(code), patch }, etag, signal, sectionsPath, id, () => {
         sent = true
         this.pending = id
       })
@@ -503,7 +335,7 @@ export class MemberSectionClient extends MemberTransport {
     if (!id || this.busy) throw new MemberDetailsError('no_pending_write')
     this.busy = true
     try {
-      const result = await this.request('POST', { ...this.scope, ...factor(this.scope.purpose, code), receiptId: id }, null, signal, sectionsPath)
+      const result = await this.request('POST', { ...this.scope, ...factor(code), receiptId: id }, null, signal, sectionsPath)
       const saved = receipt(result, id)
       this.pending = undefined
       return saved
@@ -576,7 +408,7 @@ export class PassportPhotoClient extends MemberTransport {
     if (this.busy || (action !== 'status' && !prior) ||
         ((action === 'preview' || action === 'delete') && !prior?.expiresAt) ||
         (action === 'upload') !== !!file) throw new MemberDetailsError('invalid_action')
-    const verification = factor('member_edit', code)
+    const verification = factor(code)
     this.current = undefined
     this.busy = true
     try {

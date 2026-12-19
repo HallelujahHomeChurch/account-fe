@@ -91,25 +91,6 @@ function fixture(scenario = '', serverOffset?: number) {
           {name:'Example', mobile:'+886900000000', ...(scenario === 'contact-extra' && {address:'unexpected'})}
       Object.assign(response, { etag: '', payload })
     }
-    if(request.payload?.action==='annual_authorize' && scenario==='annual-lost') throw new TypeError('offline')
-    if(request.payload?.action==='annual_resume')Object.assign(response,{etag:'',payload:{operationId:request.payload.submission.operationId,expiresAt:request.issuedAt+90}})
-    if (request.payload?.action?.startsWith('annual_ticket_')) {
-      Object.assign(response, {etag:'',payload:{
-        entryId:scenario === 'wrong-entry' ? crypto.randomUUID() : request.payload.entryId,
-        state:request.payload.action==='annual_ticket_status'?'missing':'review',
-        revision:crypto.randomUUID(),until:'2097-01-01T00:00:00Z',
-        ...(scenario === 'leak' && {passportNumber:'private'}),
-      }})
-    }
-    if (request.payload?.action === 'review_registration') {
-      Object.assign(response, { etag: '', payload: {
-        values: scenario === 'excess' ? {name:'Example',phone:'123'} : scenario === 'empty-value' ? {name:' '} : {name:'Example'},
-        available: scenario === 'duplicate-name' ? ['name','name'] : scenario === 'unsorted' ? ['phone','name']
-          : scenario === 'unrequested' ? ['birthday'] : ['name'],
-        expiresAt: request.issuedAt + (scenario === 'late' ? 181 : scenario === 'elapsed' ? -1 : 120),
-        ...(scenario === 'raw' && { name: 'SyntheticPrivate' }),
-      } })
-    }
     if (request.payload?.action === 'subjects') {
       const self = { subjectId: subject, kind: 'self' }
       Object.assign(response, { etag: '', payload: { subjects: scenario === 'duplicate' ? [self, self] : [self] } })
@@ -129,7 +110,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' || request.payload?.action==='annual_resume' || request.payload?.action?.startsWith('annual_ticket_') ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -271,23 +252,19 @@ it.each([true,false])('bounds a stalled operation and distinguishes dispatch=%s 
 })
 
 describe('encrypted member profile sections', () => {
-  const scope = { purpose: 'registration', section: 'emergency', subjectId: subject, eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID() } as const
+  const scope = { purpose: 'member_edit', section: 'emergency', subjectId: subject } as const
   const signal = new AbortController().signal
   function setup(scenario = '') {
     const f = fixture(scenario)
     return { ...f, section: new MemberSectionClient(f.send, subject, scope) }
   }
-  it('keeps the family contact reference outside registration', async () => {
-    const { section, requests } = setup()
-    await expect(section.read(['emergencyLinkId'],signal)).rejects.toThrow()
-    expect(requests).toHaveLength(0)
+  it('rejects retired event scopes before reading any member data', () => {
+    const event = { ...scope, purpose: 'registration', eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID() }
+    expect(() => new MemberSectionClient(fixture().send, subject, event as never)).toThrow()
   })
   it('keeps passport alias in the owner editor only', async () => {
     const {send,requests} = fixture('travel-owner')
     const fields = ['passportAlias']
-    const event = new MemberSectionClient(send, subject, {...scope,section:'travel'})
-    for (const key of fields) await expect(event.read([key],signal)).rejects.toThrow()
-    expect(requests).toHaveLength(0)
     const owner = new MemberSectionClient(send, subject, {purpose:'member_edit',section:'travel',subjectId:subject})
     const result = await owner.read(fields,signal,null)
     expect(result.values).toEqual({passportAlias:'LIN, ANN'})
@@ -296,10 +273,10 @@ describe('encrypted member profile sections', () => {
   })
   it('only updates the displayed field, preserves explicit clears and binds the receipt', async () => {
     const { section, requests, calls } = setup()
-    const read = await section.read(['emergencyName'], signal)
+    const read = await section.read(['emergencyName'], signal, null)
     expect(read).toEqual({ values: { emergencyName: 'SyntheticPrivate' }, etag })
     expect(requests[0]).toMatchObject({ method: 'POST', precondition: null, payload: { ...scope, fields: ['emergencyName'] } })
-    const receipt = await section.patch({ emergencyName: null }, etag, signal)
+    const receipt = await section.patch({ emergencyName: null }, etag, signal, null)
     expect(requests[1].payload).toEqual({ ...scope, patch: { emergencyName: null } })
     expect(requests[1].precondition).toEqual({ ifMatch: etag.slice(1, -1) })
     expect(new Headers(calls[1].headers).get('If-Match')).toBe(etag)
@@ -307,60 +284,60 @@ describe('encrypted member profile sections', () => {
   })
   it.each(['recovery-expired', 'recovery-absent', 'recovery-plain'])('requires an authenticated terminal receipt result before reloading %s', async scenario => {
     const { section } = setup(scenario)
-    await section.read(['emergencyName'], signal)
-    await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toMatchObject({ uncertain: true })
-    await expect(section.reconcile(signal)).rejects.toThrow()
+    await section.read(['emergencyName'], signal, null)
+    await expect(section.patch({ emergencyName: null }, etag, signal, null)).rejects.toMatchObject({ uncertain: true })
+    await expect(section.reconcile(signal, null)).rejects.toThrow()
     expect(section.hasPendingWrite).toBe(scenario === 'recovery-plain')
-    await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toThrow()
-    const read = section.read(['emergencyName'], signal)
+    await expect(section.patch({ emergencyName: null }, etag, signal, null)).rejects.toThrow()
+    const read = section.read(['emergencyName'], signal, null)
     if (scenario === 'recovery-plain') await expect(read).rejects.toThrow()
     else await expect(read).resolves.toMatchObject({ etag })
   })
   it('keeps the operation when a post-write authorization check fails', async () => {
     const { section, requests } = setup('section-denied')
-    await section.read(['emergencyName'], signal)
-    await expect(section.patch({ emergencyName: null }, etag, signal)).rejects.toMatchObject({ status: 403, uncertain: true })
-    expect((await section.reconcile(signal)).operationId).toBe(String(requests[1].operationId).split('.')[1])
+    await section.read(['emergencyName'], signal, null)
+    await expect(section.patch({ emergencyName: null }, etag, signal, null)).rejects.toMatchObject({ status: 403, uncertain: true })
+    expect((await section.reconcile(signal, null)).operationId).toBe(String(requests[1].operationId).split('.')[1])
   })
   it('distinguishes cancellation before and after dispatch', async () => {
     const { section, requests } = setup()
-    await section.read(['emergencyName'], signal)
-    await expect(section.patch({ emergencyName: null }, etag, AbortSignal.abort())).rejects.toThrow()
+    await section.read(['emergencyName'], signal, null)
+    await expect(section.patch({ emergencyName: null }, etag, AbortSignal.abort(), null)).rejects.toThrow()
     expect(requests).toHaveLength(1)
-    await section.read(['emergencyName'], signal)
+    await section.read(['emergencyName'], signal, null)
     const controller = new AbortController()
     section.onDispatch = () => controller.abort()
-    await expect(section.patch({ emergencyName: null }, etag, controller.signal)).rejects.toMatchObject({ uncertain: true })
-    await expect(section.reconcile(signal)).resolves.toHaveProperty('operationId')
+    await expect(section.patch({ emergencyName: null }, etag, controller.signal, null)).rejects.toMatchObject({ uncertain: true })
+    await expect(section.reconcile(signal, null)).resolves.toHaveProperty('operationId')
   })
   it('retains the same operation across a lost result and only reconciles by POST', async () => {
     const { section, requests } = setup('section-lost')
-    await section.read(['emergencyName'], signal)
-    await expect(section.patch({ emergencyName: '合成' }, etag, signal)).rejects.toMatchObject({ uncertain: true })
-    await expect(section.patch({ emergencyName: '再送' }, etag, signal)).rejects.toThrow()
-    const receipt = await section.reconcile(signal)
+    await section.read(['emergencyName'], signal, null)
+    await expect(section.patch({ emergencyName: '合成' }, etag, signal, null)).rejects.toMatchObject({ uncertain: true })
+    await expect(section.patch({ emergencyName: '再送' }, etag, signal, null)).rejects.toThrow()
+    const receipt = await section.reconcile(signal, null)
     expect(receipt.operationId).toBe(String(requests[1].operationId).split('.')[1])
     expect(requests.map(r => r.method)).toEqual(['POST', 'PUT', 'POST'])
     expect(requests[2].payload).toEqual({ ...scope, receiptId: receipt.operationId })
   })
   it('blocks stale versions, unrequested fields, empty strings and replaced sessions', async () => {
     const { section, requests, setSession } = setup()
-    await section.read(['emergencyName'], signal)
+    await section.read(['emergencyName'], signal, null)
     const invalid: Record<string, string>[] = [{ emergencyName: ' ' }, { emergencyMobile: '+123456' }, { passportNumber: 'x' }]
     for (const patch of invalid) {
-      await expect(section.patch(patch, etag, signal)).rejects.toThrow()
+      await expect(section.patch(patch, etag, signal, null)).rejects.toThrow()
     }
-    await expect(section.patch({ emergencyName: '合成' }, null, signal)).rejects.toThrow()
+    await expect(section.patch({ emergencyName: '合成' }, null, signal, null)).rejects.toThrow()
     setSession('c'.repeat(64))
-    await expect(section.patch({ emergencyName: '合成' }, etag, signal)).rejects.toMatchObject({ status: 401 })
+    await expect(section.patch({ emergencyName: '合成' }, etag, signal, null)).rejects.toMatchObject({ status: 401 })
     expect(requests).toHaveLength(1)
   })
   it('rejects extra data, unrelated receipts and conflicting writes without retries', async () => {
-    await expect(setup('section-extra').section.read(['emergencyName'], signal)).rejects.toThrow()
+    await expect(setup('section-extra').section.read(['emergencyName'], signal, null)).rejects.toThrow()
     for (const scenario of ['section-other', 'section-conflict']) {
       const { section, requests } = setup(scenario)
-      await section.read(['emergencyName'], signal)
-      await expect(section.patch({ emergencyName: '合成' }, etag, signal)).rejects.toMatchObject(
+      await section.read(['emergencyName'], signal, null)
+      await expect(section.patch({ emergencyName: '合成' }, etag, signal, null)).rejects.toMatchObject(
         scenario === 'section-other' ? { uncertain: true } : { status: 409, uncertain: false })
       expect(requests).toHaveLength(2)
     }
@@ -534,112 +511,6 @@ describe('isolated passport photo transport', () => {
     await client.perform('status', '100001', signal)
     await expect(client.perform('upload', '100002', signal, file)).rejects.toMatchObject({ code: 'invalid_file' })
     expect(calls).toHaveLength(1)
-  })
-})
-
-describe('self profile review for one registration preview', () => {
-  const scope = { subjectId: subject, eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID(),
-    programRevision: crypto.randomUUID(), surfaceRevision: crypto.randomUUID() }
-  const signal = new AbortController().signal
-  it('pins self and sends only the agreed scope in a separate JWE', async () => {
-    const {send, requests, calls, setSession} = fixture()
-    const client = new MemberSubjectClient(send, subject)
-    await expect(client.reviewRegistration(scope, ['name'], '123451', signal)).rejects.toThrow()
-    await client.subjects('123450', signal)
-    await expect(client.reviewRegistration({...scope, subjectId: crypto.randomUUID()}, ['name'], '123451', signal)).rejects.toThrow()
-    await expect(client.reviewRegistration(scope, ['phone','name'], '123451', signal)).rejects.toThrow()
-    await expect(client.reviewRegistration(scope, [], '123451', signal)).rejects.toThrow()
-    await expect(client.reviewRegistration(scope, ['phone'], '', signal)).rejects.toThrow()
-    const grant = await client.reviewRegistration(scope, ['name','phone'], '123451', signal)
-    expect(grant.available).toEqual(['name'])
-    expect(grant.values).toEqual({name:'Example'})
-    expect(grant.remainingMs()).toBeGreaterThan(0)
-    expect(requests[1].payload).toEqual({...scope,purpose:'member_edit',action:'review_registration',display:true,fields:['name','phone'],mfaCode:'123451'})
-    expect(requests[1].precondition).toBeNull()
-    expect(JSON.stringify(calls)).not.toMatch(/"123451"|review_registration|"phone"/)
-    setSession('b'.repeat(64))
-    await expect(client.reviewRegistration(scope, ['name'], '123452', signal)).rejects.toMatchObject({code:'session_changed'})
-    expect(calls).toHaveLength(2)
-  })
-  it('binds a pending dependent to the applicant contact without sending their name or travel document',async()=>{
-    const {send,requests}=fixture('annual-lost')
-    const client=new MemberSubjectClient(send,subject)
-    await client.registrationSubjects(signal)
-    const guest={kind:'child' as const,name:'NOT_FOR_WIRE',subjectId:crypto.randomUUID(),choice:'pending' as const,basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID()}
-    const submission={mode:'live' as const,subjects:[subject,guest.subjectId],eventId:scope.eventId,eventVersion:scope.eventVersion,operationId:crypto.randomUUID(),application:{}}
-    await expect(client.authorizeAnnual(submission,'independent',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal,[{...guest,subjectId:subject}])).rejects.toMatchObject({code:'invalid_scope'})
-    await client.authorizeAnnual(submission,'independent',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal,[guest])
-    expect(requests[1].payload).toMatchObject({participants:[{kind:'self',delegateToOffice:false},{subjectId:guest.subjectId,useApplicantContact:true,delegateToOffice:true}]})
-    expect(JSON.stringify(requests)).not.toMatch(/NOT_FOR_WIRE|travelVersion/)
-    expect(requests[2].payload).toMatchObject({action:'annual_resume',participants:[{kind:'self'},{kind:'child',choice:'pending'}]})
-  })
-  it('keeps event-only passports off the profile, retry and independent applications',async()=>{
-    const {send,requests}=fixture('annual-lost')
-    const client=new MemberSubjectClient(send,subject)
-    await client.registrationSubjects(signal)
-    const passport={passportFamilyName:'TEST',passportGivenName:'GUEST',passportNumber:'DEMO0100',passportExpiry:'2035-01-01',nationality:'TWN',issuingCountry:'TWN'}
-    const guest={kind:'child' as const,name:'Guest',subjectId:crypto.randomUUID(),choice:'office' as const,basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID(),passport}
-    const submission={mode:'live' as const,subjects:[subject,guest.subjectId],eventId:scope.eventId,eventVersion:scope.eventVersion,operationId:crypto.randomUUID(),application:{}}
-    const apply=(choice:'office'|'independent',version?:string)=>client.authorizeAnnual(submission,choice,crypto.randomUUID(),crypto.randomUUID(),version,'123456',signal,[guest],passport)
-    await expect(apply('independent')).rejects.toMatchObject({code:'invalid_scope'})
-    await expect(apply('office',crypto.randomUUID())).rejects.toMatchObject({code:'invalid_scope'})
-    expect(requests).toHaveLength(1)
-    await apply('office')
-    expect(requests[1].payload).toMatchObject({participants:[{kind:'self',passport},{kind:'child',passport,delegateToOffice:true}]})
-    expect(JSON.stringify(requests[2])).not.toMatch(/DEMO0100|passportNumber/)
-    expect(requests.every(r=>r.method==='POST')).toBe(true)
-  })
-  it('only resumes the original operation when the encrypted authorization response is lost',async()=>{
-    const {send,requests}=fixture('annual-lost')
-    const client=new MemberSubjectClient(send,subject)
-    await client.registrationSubjects(signal)
-    const submission={mode:'live' as const,subjects:[subject],eventId:scope.eventId,eventVersion:scope.eventVersion,operationId:crypto.randomUUID(),application:{}}
-    await expect(client.authorizeAnnual({...submission,application:{note:'測'.repeat(2500)}},'pending',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal)).rejects.toMatchObject({status:413})
-    await client.authorizeAnnual(submission,'pending',crypto.randomUUID(),crypto.randomUUID(),undefined,'123456',signal)
-    expect(requests.map(r=>(r.payload as {action:string}).action)).toEqual(['subjects','annual_authorize','annual_resume'])
-    expect(requests[2].payload).toEqual({purpose:'member_edit',action:'annual_resume',submission,participants:[{subjectId:subject,kind:'self',choice:'pending'}]})
-  })
-  it('binds the passport supplement to the original entry and current profile session', async () => {
-    const {send,requests,calls,setSession} = fixture('ok')
-    const client = new MemberSubjectClient(send,subject)
-    const entry=crypto.randomUUID()
-    await client.registrationSubjects(signal)
-    const status=await client.annualTicket(scope.eventId,entry,signal)
-    const amendment={revision:status.revision,travelVersion:crypto.randomUUID(),code:'123457',delegateToOffice:true as const}
-    const saved=await client.annualTicket(scope.eventId,entry,signal,amendment)
-    expect(saved.state).toBe('review')
-    expect(requests[2].payload).toEqual({subjectId:subject,eventId:scope.eventId,entryId:entry,purpose:'member_edit',action:'annual_ticket_amend',revision:status.revision,travelVersion:amendment.travelVersion,delegateToOffice:true,mfaCode:'123457'})
-    expect(JSON.stringify(calls)).not.toContain('annual_ticket_amend')
-    const passport={passportFamilyName:'SAMPLE',passportGivenName:'TEST',passportNumber:'DEMO9102',passportExpiry:'2035-01-01',nationality:'TWN',issuingCountry:'TWN'}
-    const manual={passport,revision:saved.revision,code:'123458',delegateToOffice:true as const}
-    await expect(client.annualTicket(scope.eventId,entry,signal,amendment,crypto.randomUUID())).rejects.toThrow()
-    await expect(client.annualTicket(scope.eventId,entry,signal,{...manual,passport:{...passport,alias:'extra'}})).rejects.toThrow()
-    await client.annualTicket(scope.eventId,entry,signal,manual)
-    expect(requests[3].payload).toEqual({subjectId:subject,eventId:scope.eventId,entryId:entry,purpose:'member_edit',action:'annual_ticket_manual',revision:saved.revision,passport,delegateToOffice:true,mfaCode:'123458'})
-    expect(JSON.stringify(calls)).not.toMatch(/DEMO9102|annual_ticket_manual/)
-    setSession('b'.repeat(64))
-    await expect(client.annualTicket(scope.eventId,entry,signal,amendment)).rejects.toMatchObject({code:'session_changed'})
-    for(const mode of ['wrong-entry','leak']){
-      const wrong=new MemberSubjectClient(fixture(mode).send,subject)
-      await wrong.registrationSubjects(signal)
-      await expect(wrong.annualTicket(scope.eventId,entry,signal)).rejects.toThrow()
-    }
-  })
-  it('discovers only self without consuming the code for event review', async () => {
-    const { send, requests } = fixture('ok')
-    const client = new MemberSubjectClient(send, subject)
-    expect(await client.registrationSubjects(signal)).toEqual([{kind:'self',subjectId:subject}])
-    expect(requests[0].payload).toEqual({purpose:'member_edit',action:'subjects'})
-    await expect(client.reviewRegistration(scope,['name'],'',signal)).rejects.toThrow()
-    await expect(new MemberSubjectClient(fixture('duplicate').send,subject).registrationSubjects(signal)).rejects.toThrow()
-  })
-  it.each(['excess','empty-value','raw','duplicate-name','unsorted','unrequested','elapsed','late'])('refuses a malformed %s reply', async scenario => {
-    // The late fixture is 181 seconds from issue. Crossing a wall-clock
-    // second before validation would make it valid at the 180-second limit.
-    if (scenario === 'late') vi.useFakeTimers({ toFake: ['Date'] })
-    const client = new MemberSubjectClient(fixture(scenario).send, subject)
-    await client.subjects('123450',signal)
-    await expect(client.reviewRegistration(scope,['name','phone'],'123451',signal)).rejects.toThrow()
   })
 })
 

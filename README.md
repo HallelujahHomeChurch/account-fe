@@ -159,7 +159,7 @@ through its original group. The public browser app uses its own visitor/Account 
 
 The optional section editor transport uses the existing encrypted bootstrap,
 session, CSRF and response verification. Create a client for one subject,
-purpose, event version and section. Read only displayed fields and use the
+member-edit purpose and section. Read only displayed fields and use the
 returned ETag for a partial update. Send null only for an explicit clear.
 A lost result blocks writes in that editor. Use reconcile to request the
 original receipt before reloading. An expired or conflicting receipt requires
@@ -200,8 +200,7 @@ The passport card checks photo status without fetching a preview. The app masks 
 fields on backgrounding and verifies eligibility and session on return.
 Drafts and camera selections stay in memory for up to 90 seconds while hidden
 or waiting for access to recover. They are dropped on navigation, session
-change or expiry. Both required and optional profile answers preserve the
-validated registration event when opening the editor.
+change or expiry. Reviewing a family invitation inside the editor preserves an active draft.
 Saving or uploading grants no event access and submits no registration.
 
 `member_passport_photo_enabled` separately adds the passport data page.
@@ -213,16 +212,14 @@ for processing. Interruptions, timeouts or conflicts require a new status check
 before making another change. Previews close on backgrounding or after at most
 30 seconds. Members can delete the photo independently of their text details.
 
-### Family and event pilot
+### Family
 
 Family requests use a separate account route only for an authenticated
 eligible member when Account advertises the pilot. Review and identity
 verification happen in the staff console. A lost application result can be
 retried with its original ID for 30 minutes in the same page. On account
 change or reload, check the current list before making another request.
-No travel document or supporting identity data is accepted here. Event
-passes include the selected entry ID. Roll back this consumer before a
-service version that predates entry-bound passes.
+No travel document or supporting identity data is accepted here.
 
 With self editing enabled, `/family` redirects to `/profile/member-details#family`.
 The standalone fallback remains available for other eligible configurations.
@@ -262,29 +259,6 @@ a direct family link groups both members automatically for shared events.
 A link grants no proxy access. Leaving a group stops automatic rejoining for
 that event. Members still register individually.
 
-At `/registrations`, enable payment reminders for one participant to receive
-inbox reminders through the end of that event. Email requires an additional
-opt-in when the service advertises `emailAvailable`. Members can stop email
-separately even when new email opt-ins are unavailable.
-
-Only the loopback development server with `VITE_REGISTRATION_PILOT=1` offers
-an isolated form preview. Use synthetic fixtures. With `member_details_enabled`
-and `member_profile_self_enabled`, eligible members can use their signed-in session to discover their own subject and
-preview their own form while intake remains closed. For forms using member
-details, review the event and the requested fields, including optional and
-conditional questions, then agree and enter a fresh authenticator code.
-The encrypted reply includes the requested available values for owner review only.
-They stay in the short-lived React grant, outside answers and stored drafts.
-The form sends no member values, photos or member answers to Operations.
-Changing events or hiding the page clears the local check. Expiry requires
-new consent. Only a self-service user waiting for an authenticator code can
-switch apps for up to 90 seconds. The waiting step is masked in memory and
-the code is erased immediately. Returning rechecks access and any bound
-session before displaying the step. No verification or review is retried
-automatically. A page exit, account switch or timeout discards the step.
-Missing required details must be added independently at
-`/profile/member-details`. This check cannot authorize submission.
-
 The private sections page at /profile/sections requires a verified eligible
 member, member_profile_edit_enabled and the encrypted transport. Use only
 synthetic pilot accounts. Read a subject and section before changing values.
@@ -306,15 +280,11 @@ revokes the local preview. Switching screens clears selected files and codes.
 Check status again after an interruption or version conflict. This pilot provides
 no event disclosure and does not activate registration.
 
-### Scheduled registration
+### Event registration migration
 
-At `/registrations`, eligible members see the event schedule in Taiwan time.
-Use saved details, confirm the field scope, verify with the authenticator,
-answer the event questions and submit after review. The account service keeps
-the original member values. Before opening, only designated testers see a
-trial form. Trial receipts are separate and must be followed by a fresh live
-application. Event delegates review either list here and can clear trials
-after confirmation. The existing development pilot remains loopback-only.
+The public website owns event registration. Account has no event routes,
+return links or redirects. Old event bookmarks use the normal unknown-route
+fallback. Release the website and Gateway support before this removal.
 
 ## Profile release detection
 

@@ -245,13 +245,8 @@ describe('shared gender selector', () => {
  })
 })
 
-it('offers a return only to a validated registration event', async () => {
- const id = crypto.randomUUID()
- const first = page(id)
- await screen.findByLabelText('Family name')
- expect(document.querySelector('a[href="/registrations#event-' + id + '"]')).toBeInTheDocument()
- first.unmount()
- page(id + '?next=https://example.org')
+it('ignores retired event return state', async () => {
+ page(crypto.randomUUID())
  await screen.findByLabelText('Family name')
  expect(document.querySelector('a[href^="/registrations"]')).toBeNull()
 })

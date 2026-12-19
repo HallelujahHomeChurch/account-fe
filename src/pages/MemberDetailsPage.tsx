@@ -1,5 +1,3 @@
-import { isRegistrationUuid } from '../lib/registration-companions'
-import { registrationMessages } from '../i18n/registrations'
 import { MemberSaveResults, type SaveResults, type PersonalSection } from './MemberSaveResults'
 import { memberSaveMessages } from '../i18n/member-save'
 import { SelfProfileSections, type SectionResult, type PersonalSlots } from './SelfProfileSections'
@@ -10,7 +8,7 @@ import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { AlertDialog, Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, type RefObject, type ReactNode, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, UNSAFE_DataRouterContext } from 'react-router-dom'
+import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { useProfileUpdate } from '../lib/profile-update'
@@ -62,7 +60,6 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   const store = draft ?? local
   const auth = useAuth()
   const { locale, messages: {security: authLabels} } = useLocale()
-  const event = useLocation().state?.registrationEvent
   const t = memberDetailsMessages[locale]
   const cards = memberCardMessages[locale]
   const labels = selfProfileMessages[locale]
@@ -514,9 +511,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       {dataRouter ? <DirtyNavigationGuard dirty={unsaved} message={t.leave} /> : null}
       <div className="page-heading member-heading">
         <h1>{t.title}</h1>
-        {isRegistrationUuid(event)
-          ? <Link to={'/registrations#event-' + event}>{registrationMessages[locale].back} · {registrationMessages[locale].title}</Link>
-          : !selfEnabled && <Link to="/profile">{t.back}</Link>}
+        {!selfEnabled && <Link to="/profile">{t.back}</Link>}
       </div>
       {accessRetry}
       {expired && !suspended && <p role="status">{memberSaveMessages[locale].expired}</p>}
