@@ -1,3 +1,6 @@
+import { scanCopy } from '../i18n/passport-scan'
+import { PassportScan } from '../components/PassportScan'
+import type { PassportReading } from '../lib/passport-mrz'
 import { memberCardMessages } from '../i18n/member-cards'
 import { AlertDialog, Button, Dialog, FileUploadField, Input, Label, TextField } from '@hallelujahhomechurch/ui'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -13,12 +16,14 @@ type PhotoPanelProps = {
   person: string
   onLocked: () => void
   selfService?: boolean
+  apply?: (reading:PassportReading)=>void
+  scanDisabled?: boolean
   paused?: boolean
   onDirty?: (dirty: boolean) => void
 }
 type Problem = 'failed' | 'changed' | 'invalid' | 'unknown' | 'interrupted'
 
-export function PassportPhotoPanel({ client, person, onLocked, selfService, paused, onDirty }: PhotoPanelProps) {
+export function PassportPhotoPanel({ client, person, onLocked, selfService, paused, onDirty, apply, scanDisabled }: PhotoPanelProps) {
   const { locale, messages } = useLocale()
   const cards = memberCardMessages[locale]
   const base = passportPhotoMessages[locale]
@@ -159,12 +164,14 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
       : t.empty)}</p>
     {problem && <p role="alert">{t[problem]}</p>}
     {status && <>
+      {apply && <p className="text-sm text-[var(--color-muted)]">{scanCopy[locale][0]}</p>}
       <FileUploadField label={t.select} description={t.format} accept={selfService ? "image/*" : "image/jpeg,image/png"}
         items={file ? [{ id: 'photo', name: t.selected, size: file.size, type: file.type }] : []}
         maxFiles={1} isDisabled={busy || resizing} removeLabel={() => t.discard}
         labels={{ add: t.select, drop: t.drop, selectedFiles: t.selected, tooManyFiles: t.format,
           totalSizeExceeded: t.format, filesAdded: () => t.selected, fileRemoved: () => t.discarded }}
         onFilesAdded={files => void choose(files[0])} onRemove={() => void choose()} />
+      {apply && file && !paused && <PassportScan file={file} apply={apply} disabled={busy || !!scanDisabled}/>}
     </>}
     {!paused && (!selfService || !status || !!expiresAt || !!file) && <>
       {!selfService && <TextField value={code} onChange={setCode} isDisabled={busy}>

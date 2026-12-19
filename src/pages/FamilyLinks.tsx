@@ -170,8 +170,6 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
         <Button onPress={() => change()}>{common.retry}</Button>
       </> : !view ? <Skeleton className="account-page-skeleton" label={messages.profile.loading} /> : <>
         <p className="text-sm text-[var(--color-muted)]">{t.hint}</p>
-        {view.discoverable !== undefined && <Switch label={t.discover} description={t.privacy}
-          isSelected={view.discoverable} onChange={discoverable => change({action:'discoverability',discoverable})} />}
         <div role="status" className="empty:hidden">
           {view.notice && <p>{t[view.notice]}</p>}
           {view.expired && <p>{t.expired}</p>}

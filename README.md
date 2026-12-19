@@ -239,7 +239,9 @@ of `family_review_enabled` for dependent applications. Both require member
 eligibility. Enter the verified email of a family member. The generic acknowledgement
 does not reveal whether it matched. Only the recipient sees a pending invitation
 in their account, valid for 7 days. The optional nickname lookup shows
-only opted-in members and a masked email. A selection submits an opaque
+eligible members who have not disabled search and a masked email. The
+family-only setting lives in Personalization above email notifications.
+Read the saved value from Account, including after a change. A selection submits an opaque
 token. Changing the recipient clears relationship and contact sharing.
 Full email invitations remain available without search permission. Resending does not extend a pending invitation. New invitations also trigger a notification email linking to the family list. The link does not grant consent. Confirming
 a direct family link groups both members automatically for shared events.
@@ -310,3 +312,16 @@ dialogs and pending writes defer the update. Reload preserves the current URL.
 A ten-minute per-tab guard prevents loops during rollout or rollback.
 No new endpoint or service worker is required. Older tabs without this logic
 need one normal navigation or refresh to pick up the first release.
+
+### Passport recognition
+
+The self-service photo selector starts a local TD3 read on the normalized
+image. Only worker code and trained data are fetched, from the Account site.
+The model is the static ISC asset from web-mrz-reader 2.0.6, used with
+Tesseract.js. Keep the versioned path in sync with the model on upgrades.
+Do not log images, MRZ lines or extracted fields. Only syntactically valid
+lines with valid checks are offered for review. Names can lose hyphens and
+check digits do not prove identity. Confirming fills empty fields only.
+Users save personal and passport sections separately and upload photos
+explicitly. Manual entry stays available on timeout, invalid image or
+unsupported browsers. Test with generated examples only.

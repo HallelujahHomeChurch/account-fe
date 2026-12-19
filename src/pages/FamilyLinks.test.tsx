@@ -1,3 +1,4 @@
+import { FamilyDiscoveryRow } from '../components/FamilyDiscoveryRow'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
@@ -196,7 +197,8 @@ it('searches only after two characters, binds consent to the chosen person and s
   client.listFamilyLinks.mockResolvedValue({items:[],discoverable:false})
   client.searchFamily.mockResolvedValue([{nickname:'小安',maskedEmail:'a***@e***',token}])
   render(<FamilyLinks client={client} contacts={contacts}/>)
-  expect(await screen.findByRole('switch',{name:/Allow family/})).not.toBeChecked()
+  await screen.findByText('Invite family')
+  expect(screen.queryByRole('switch',{name:/Allow other/})).toBeNull()
   await click('Invite family')
   const field = screen.getByLabelText(/Family member’s email/)
   fireEvent.change(field,{target:{value:'小'}})
@@ -221,15 +223,15 @@ it('keeps full email entry independent of nickname discovery',async()=>{
   expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'invite_email',email:'name@example.invalid'},expect.any(AbortSignal))
 })
 
-it('requires an explicit opt-in and reflects the saved preference',async()=>{
+it('reads and verifies the independent discovery preference',async()=>{
   const {client} = setup()
   client.listFamilyLinks.mockResolvedValueOnce({items:[],discoverable:false}).mockResolvedValue({items:[],discoverable:true})
-  render(<FamilyLinks client={client}/>)
-  const toggle = await screen.findByRole('switch',{name:/Allow family/})
+  render(<FamilyDiscoveryRow client={client}/>)
+  const toggle = await screen.findByRole('switch',{name:/Allow other/})
   expect(toggle).not.toBeChecked()
   expect(client.changeFamilyLink).not.toHaveBeenCalled()
   await userEvent.click(toggle)
-  expect(await screen.findByRole('switch',{name:/Allow family/})).toBeChecked()
+  expect(await screen.findByRole('switch',{name:/Allow other/})).toBeChecked()
   expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'discoverability',discoverable:true},expect.any(AbortSignal))
 })
 
@@ -248,4 +250,17 @@ it('drops a late search result after the input becomes a full address',async()=>
   expect(screen.queryByRole('button',{name:/小安/})).toBeNull()
   await click('Send invitation')
   expect(client.changeFamilyLink).toHaveBeenCalledWith({action:'invite_email',email:'other@example.invalid'},expect.any(AbortSignal))
+})
+
+it('offers a read-only retry when a privacy change cannot be confirmed',async()=>{
+  const {client} = setup()
+  client.listFamilyLinks.mockResolvedValueOnce({items:[],discoverable:true}).mockResolvedValue({items:[],discoverable:false})
+  client.changeFamilyLink.mockRejectedValueOnce(new Error())
+  render(<FamilyDiscoveryRow client={client}/>)
+  await userEvent.click(await screen.findByRole('switch'))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(screen.queryByRole('switch')).toBeNull()
+  await userEvent.click(screen.getByRole('button',{name:'Reload'}))
+  expect(await screen.findByRole('switch')).not.toBeChecked()
+  expect(client.changeFamilyLink).toHaveBeenCalledTimes(1)
 })
