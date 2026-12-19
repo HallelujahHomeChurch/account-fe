@@ -177,7 +177,8 @@ with identity and show the full-width address below the phone. A single save
 validates edits, then writes only changed sections with independent versions,
 receipts and error recovery. Clear an individual value by erasing it and saving.
 Passport details and photo actions are independent. For new passport records the
-issuer defaults to TW when saving. Nationality is never inferred. Existing
+issuer and nationality both default to TW on the first save. Each can be changed
+or cleared independently. Existing
 country values are preserved until explicitly changed.
 
 The additional sections require a single self subject for `member_edit`

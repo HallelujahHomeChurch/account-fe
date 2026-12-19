@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import { FamilyLinkEntry } from '../components/FamilyLinkEntry'
 import { markProfileSaved } from '../lib/analytics-events'
 import { Button, Card, FieldError, Form, Input, Label, Modal, Skeleton, TextField } from '@hallelujahhomechurch/ui'
@@ -114,11 +115,8 @@ export function ProfilePage({ familyPath, familyEnabled = false, memberDetailsAv
           </div>
           {memberDetailsAvailable || sectionsAvailable ? (
             <div className="settings-row">
-              <div className="settings-row-copy">
-                <span className="settings-row-label">{memberLabel}</span>
-              </div>
-              <Button variant="secondary" onPress={() => navigate(sectionsAvailable ? '/profile/sections' : '/profile/member-details')}>
-                {memberLabel}
+              <Button variant="ghost" className="w-full justify-between! px-0!" onPress={() => navigate(sectionsAvailable ? '/profile/sections' : '/profile/member-details')}>
+                {memberLabel}<ChevronRight size={18} aria-hidden />
               </Button>
             </div>
           ) : null}

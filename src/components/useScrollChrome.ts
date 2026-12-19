@@ -13,8 +13,10 @@ export function useScrollChrome({ blocked, resetKey }: { blocked: boolean; reset
         if (isBlocked()) { direction = 0; distance = 0; frame = 0; return }
         if (next && next !== direction) { direction = next; distance = 0 }
         distance += Math.abs(delta)
-        if (current <= 16 || distance >= 16) {
-          setState({ key: resetKey, visible: current <= 16 || direction < 0 })
+        const bottom = document.documentElement.scrollHeight - window.innerHeight
+        const atEnd = bottom > 0 && current >= bottom - 1
+        if (current <= 16 || atEnd || distance >= 16) {
+          setState({ key: resetKey, visible: current <= 16 || atEnd || direction < 0 })
           distance = 0
         }
         frame = 0

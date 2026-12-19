@@ -1,3 +1,4 @@
+import { memberCardMessages } from '../i18n/member-cards'
 import { AlertDialog, Button, Dialog, FileUploadField, Input, Label, TextField } from '@hallelujahhomechurch/ui'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocale } from '../i18n/locale-context'
@@ -19,6 +20,7 @@ type Problem = 'failed' | 'changed' | 'invalid' | 'unknown' | 'interrupted'
 
 export function PassportPhotoPanel({ client, person, onLocked, selfService, paused, onDirty }: PhotoPanelProps) {
   const { locale, messages } = useLocale()
+  const cards = memberCardMessages[locale]
   const base = passportPhotoMessages[locale]
   const labels = selfProfileMessages[locale]
   const t = { ...base, interrupted: labels.interrupted, ...(selfService && {
@@ -170,7 +172,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
             void choose(event.currentTarget.files?.[0])
             event.currentTarget.value = ''
           }} />
-        <Button variant="secondary" isDisabled={busy || resizing} onPress={() => camera.current?.click()}>{labels.camera}</Button>
+        <Button variant="secondary" isDisabled={busy || resizing} onPress={() => camera.current?.click()}>{cards.camera}</Button>
       </>}
     </>}
     {!paused && (!selfService || !status || !!expiresAt || !!file) && <>
@@ -179,9 +181,9 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
         <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} />
       </TextField>}
       {!status && <Button isDisabled={!canSubmit} onPress={() => void submit('status')}>{t.check}</Button>}
-      {file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{t.upload}</Button>}
+      {file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{selfService ? cards.upload : t.upload}</Button>}
       {expiresAt && <>
-        {!file && <Button isDisabled={!canSubmit} onPress={() => void submit('preview')}>{t.preview}</Button>}
+        {!file && <Button isDisabled={!canSubmit} onPress={() => void submit('preview')}>{selfService ? cards.preview : t.preview}</Button>}
         <AlertDialog closeLabel={messages.security.cancel} title={file ? t.replace : t.remove} description={person + ' · ' + (file ? t.replaceHint : t.removeHint)}
           confirmLabel={file ? t.replace : t.remove} cancelLabel={messages.security.cancel}
           trigger={<Button variant={file ? 'primary' : 'secondary'} isDisabled={!canSubmit}>{file ? t.replace : t.remove}</Button>}
