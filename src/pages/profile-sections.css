@@ -40,18 +40,7 @@
   text-decoration: underline;
 }
 
-@media (min-width: 960px) {
-  .member-details-page .profile-section-fields .member-details-fields,
-  .member-details-page .member-text-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .member-details-page .member-mobile-row {
-    grid-column: 1 / -1;
-  }
-}
-
-.member-card-title, .member-family-jump {
+.member-card-title, .member-jumps a {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -59,9 +48,9 @@
   font-weight: 650;
 }
 .member-card-title { font-size: 1.25rem; }
-.member-card-title svg, .member-family-jump { color: var(--hhc-primary-solid); }
-.member-family-jump { min-height: 44px; }
-.member-details-page #family { scroll-margin-block-start: 6rem; }
+.member-card-title svg, .member-jumps a { color: var(--hhc-primary-solid); }
+.member-jumps a { min-height: 44px; }
+.member-details-page .settings-card { scroll-margin-block-start: 6rem; }
 .member-details-page h3 { font-size: 1.0625rem; font-weight: 600; }
 .member-person-row { display: contents; }
 .member-wide, .member-details-fields > h3 { grid-column: 1 / -1; }
@@ -82,18 +71,49 @@
 .member-details-page .hhc-searchable-select__trigger > span:first-child {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-@media (min-width: 960px) {
-  .member-details-page .profile-section-fields .member-details-fields:has(.member-person-row) {
-    grid-template-columns: repeat(6, minmax(0,1fr));
+.account-document.member-details-page {
+  container: member / inline-size;
+  width: min(100%, 820px);
+  gap: 6px;
+}
+.member-details-page .settings-card { box-shadow: none; border-radius: 18px; }
+.member-details-page .hhc-card__header { padding-bottom: 14px; }
+.member-details-page .member-card-title { width: 100%; border-bottom: 1px solid var(--color-line); padding-bottom: 14px; }
+.member-jumps { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 4px; font-size: .875rem; }
+.member-jumps a:hover { text-decoration: underline; }
+.member-details-page .member-mobile-row,
+.member-details-page .member-identity { grid-column: 1 / -1; }
+.member-details-page .member-details-fields:has(.member-person-row),
+.member-details-page .member-text-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.member-details-page .member-mobile-row { grid-template-columns: minmax(108px, 1fr) minmax(0, 2fr); }
+@container member (min-width: 620px) {
+  .member-details-page .member-details-fields:has(.member-person-row) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .member-details-fields:has(.member-person-row) > .hhc-field { grid-column: span 3; }
-  .member-details-fields:has(.member-person-row) > .hhc-field:last-of-type { grid-column: span 2; }
-  .member-details-fields .member-person-row > *, .member-details-fields .member-person-row + * { grid-column: span 2 !important; }
+  .member-person-row > *, .member-details-page .member-details-fields > .member-identity { grid-column: span 2; }
 }
-@media (max-width: 959px) {
-  .member-details-page .profile-section-fields .member-details-fields:has(.member-person-row) {
-    grid-template-columns: repeat(2, minmax(0,1fr));
-  }
-  .member-person-row > *, .member-person-row ~ * { grid-column: 1 / -1; }
+@container member (max-width: 619px) {
+  .member-details-page .hhc-card__header, .member-details-page .hhc-card__content { padding-inline: 16px; }
+  .member-jumps { justify-content: space-between; gap: 0 8px; }
   .member-details-page .member-details-actions > button { flex: 1 1 auto; }
+  .member-details-page .member-text-fields > * { grid-column: 1 / -1; }
+  .member-details-page .member-details-fields:has(.member-person-row),
+  .member-details-page .member-contact-grid,
+  .member-details-page .member-text-fields { column-gap: 10px; }
+}
+@container member (max-width: 480px) {
+  .member-details-page .hhc-date-picker__input { padding-inline: 6px 0; }
+  .member-details-page .hhc-date-picker__trigger { width: 44px; }
+  .member-details-page .member-mobile-country .hhc-searchable-select__trigger { padding-inline: 8px; gap: 4px; }
+  .member-details-page .hhc-field__label { font-size: .875rem; }
+}
+@container member (max-width: 345px) {
+  .member-person-row > * { grid-column: 1 / -1; }
+}
+@container member (max-width: 320px) {
+  .member-jumps svg { display: none; }
 }

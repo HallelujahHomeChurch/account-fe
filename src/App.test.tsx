@@ -515,7 +515,25 @@ describe('App layout', () => {
     expect(screen.queryByRole('button', { name: /open navigation/i })).not.toBeInTheDocument()
     expect(document.querySelector('.account-header .hhc-account-menu')).not.toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: 'My account' })).toBeInTheDocument()
-    expect(within(nav).getByText('My account')).toBeVisible()
+    expect(within(nav).getByText('Me')).toBeVisible()
+  })
+
+  it('reserves the mobile member position until authorization without revealing a link', async () => {
+    vi.stubGlobal('matchMedia', (query:string) => ({ matches:query === '(max-width: 767px)', media:query, addEventListener:vi.fn(), removeEventListener:vi.fn() }))
+    let allow!: (result: Response) => void
+    const check = new Promise<Response>(resolve => { allow = resolve })
+    const account: AuthApi = { ...signedInApi,
+      getAuthCapabilities: async () => ({providers:[], registrationEnabled:false, memberDetailsEnabled:true, memberProfileSelfEnabled:true}),
+      memberTransportFetch: vi.fn().mockReturnValue(check),
+    }
+    const operations = {listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockResolvedValue({memberDetailsEligible:true,responsibilities:[]})}
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    const nav = await screen.findByRole('navigation',{name:'Account navigation'})
+    expect(await within(nav).findByText('Member')).toBeVisible()
+    expect(within(nav).queryByRole('link',{name:'Member details'})).toBeNull()
+    await act(async () => allow(new Response(null,{status:200})))
+    expect(await within(nav).findByRole('link',{name:'Member details'})).toHaveAttribute('href','/profile/member-details')
+    expect(screen.queryByRole('button',{name:'Member details'})).toBeNull()
   })
 
   it('opens More without changing the current page and navigates to the first available data request item', async () => {
@@ -860,7 +878,8 @@ describe('Family review pilot', () => {
     const user = userEvent.setup()
     family.listFamilyLinks.mockResolvedValueOnce({items:[{...invited,state:'confirm',displayName:'One'}]})
     family.changeFamilyLink.mockRejectedValueOnce({status:503})
-    await user.click(await screen.findByText('Accept invitation'))
+    await user.click(await screen.findByText('Accept'))
+    await user.click(await screen.findByText('Confirm link'))
     expect(await screen.findByText(/Result unknown/)).toBeVisible()
     await user.click(screen.getByText('Reload'))
     await screen.findByText('Invite family')
@@ -876,7 +895,8 @@ describe('Family review pilot', () => {
     const row = await screen.findByRole('region',{name:/One/})
     expect(screen.getByText(/join a group automatically/)).toBeVisible()
     expect(screen.queryByText('Allow automatic grouping')).toBeNull()
-    await user.click(within(row).getByText('Unlink'))
+    await user.click(within(row).getByText('Manage'))
+    await user.click(await screen.findByText('Unlink'))
     expect(family.changeFamilyLink).not.toHaveBeenCalled()
     await user.click(screen.getByText('Confirm unlinking'))
     expect(await screen.findByText('Two')).toBeVisible()

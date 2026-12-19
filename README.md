@@ -176,7 +176,10 @@ The former sections bookmark redirects here. Personal details group birth date
 with identity and show the full-width address below the phone. A single save
 validates edits, then writes only changed sections with independent versions,
 receipts and error recovery. Clear an individual value by erasing it and saving.
-Passport details and photo actions are independent. For new passport records the
+Passport details and photo actions are independent. The owner edits a single
+surname, given names input separated by a comma. Spaces and hyphens are preserved.
+The optional alias requires the updated Account API first. It is available
+only for self-service editing. For new passport records the
 issuer and nationality both default to TW on the first save. Each can be changed
 or cleared independently. Existing
 country values are preserved until explicitly changed.
@@ -213,9 +216,17 @@ service version that predates entry-bound passes.
 With self editing enabled, `/family` redirects to `/profile/member-details#family`.
 The standalone fallback remains available for other eligible configurations.
 Sharing a name and mobile is optional and per recipient, both at invitation
-and later. Choosing a consenting family member copies only those fields after
-an encrypted request. Saving rechecks the source. Enter the relationship
-manually. Saved copies do not track later changes or revocation.
+and later. Selecting a family contact saves only a reference. Recheck
+consent before saving and refresh the name, mobile and viewer's relationship
+on return, after family changes and every minute while active. Hide stale
+details on failure. Revocation or unlinking requires explicit reselection.
+Manual entry starts blank. Previously stored manual values remain independent.
+
+Invitations can include a relationship visible to the recipient before
+confirmation. A spouse is suggested reciprocally. Other common reciprocal
+choices appear first without guessing sex or age. Each member can edit or
+clear their own term under Manage, including on existing links. Contact
+sharing is a separate opt-in.
 
 `family_links_enabled` enables member-to-member links independently
 of `family_review_enabled` for dependent applications. Both require member

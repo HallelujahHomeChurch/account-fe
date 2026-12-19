@@ -75,7 +75,8 @@ function fixture(scenario = '', serverOffset?: number) {
       if (scenario === 'section-lost' && request.method === 'PUT') throw new Error('connection lost')
       if (scenario === 'section-conflict' && request.method === 'PUT') return new Response('', { status: 409 })
       Object.assign(response, { payload: read
-        ? (scenario === 'section-extra' ? { emergencyName: 'SyntheticPrivate', emergencyMobile: '+12345' } : { emergencyName: 'SyntheticPrivate' })
+        ? scenario === 'travel-owner' ? { passportAlias: 'LIN, ANN' }
+        : (scenario === 'section-extra' ? { emergencyName: 'SyntheticPrivate', emergencyMobile: '+12345' } : { emergencyName: 'SyntheticPrivate' })
         : { operationId: scenario === 'section-other' ? crypto.randomUUID() : operationId, expiresAt: request.issuedAt + 300, version: etag.slice(1, -1) } })
       }
     }
@@ -266,6 +267,23 @@ describe('encrypted member profile sections', () => {
     const f = fixture(scenario)
     return { ...f, section: new MemberSectionClient(f.send, subject, scope) }
   }
+  it('keeps the family contact reference outside registration', async () => {
+    const { section, requests } = setup()
+    await expect(section.read(['emergencyLinkId'],signal)).rejects.toThrow()
+    expect(requests).toHaveLength(0)
+  })
+  it('keeps passport alias in the owner editor only', async () => {
+    const {send,requests} = fixture('travel-owner')
+    const fields = ['passportAlias']
+    const event = new MemberSectionClient(send, subject, {...scope,section:'travel'})
+    for (const key of fields) await expect(event.read([key],signal)).rejects.toThrow()
+    expect(requests).toHaveLength(0)
+    const owner = new MemberSectionClient(send, subject, {purpose:'member_edit',section:'travel',subjectId:subject})
+    const result = await owner.read(fields,signal,null)
+    expect(result.values).toEqual({passportAlias:'LIN, ANN'})
+    await owner.patch({passportAlias:null},etag,signal,null)
+    expect(requests[1]).toMatchObject({payload:{patch:{passportAlias:null}}})
+  })
   it('only updates the displayed field, preserves explicit clears and binds the receipt', async () => {
     const { section, requests, calls } = setup()
     const read = await section.read(['emergencyName'], signal)

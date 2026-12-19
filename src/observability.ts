@@ -88,9 +88,9 @@ function sanitizeText(value: string) {
 }
 
 const memberPrivateFields = new Set(['mfaCode', 'imageBase64', 'subjectId', 'familyName', 'givenName', 'gender', 'identityDocument', 'mobile',
-  'passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry',
+  'passportFamilyName', 'passportGivenName', 'passportName', 'passportAlias', 'nationality', 'passportNumber', 'passportExpiry',
   'issuingCountry', 'birthDate', 'address', 'emergencyName', 'emergencyMobile',
-  'emergencyRelationship', 'responseKey', 'X-HHC-Member-Envelope'])
+  'emergencyLinkId', 'emergencyRelationship', 'relationship', 'relationships', 'invitedAs', 'responseKey', 'X-HHC-Member-Envelope'])
 function memberPrivateContext(event?: Record<string, unknown>) {
   if (typeof location !== 'undefined' && ['/profile/sections', '/family', '/registrations', '/profile/member-details', '/data-requests'].some(path => location.pathname === path || location.pathname.startsWith(path + '/'))) return true
   const request = event?.request

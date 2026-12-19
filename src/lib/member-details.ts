@@ -211,6 +211,9 @@ export const sectionFields = {
   emergency: ['emergencyName', 'emergencyMobile', 'emergencyRelationship'],
   dependent_basic: ['familyName', 'givenName', 'mobile', 'gender'],
 }
+// Only the owner editor may request the alias. Registration and the pilot keep their field sets.
+export const selfEmergencyFields = [...sectionFields.emergency, 'emergencyLinkId']
+export const selfTravelFields = [...sectionFields.travel, 'passportAlias']
 const sectionsPath = '/member-profile/sections'
 export type MemberSectionScope = { subjectId: string; section: keyof typeof sectionFields } & (
   { purpose: 'registration'; eventId: string; eventVersion: string } | { purpose: 'member_edit' }
@@ -341,12 +344,17 @@ export class MemberSectionClient extends MemberTransport {
   async read(fields: readonly string[], signal: AbortSignal, code?: string | null) {
     const keys = [...fields]
     if (this.busy || this.pending || !keys.length || new Set(keys).size !== keys.length ||
-      !keys.every(k => sectionFields[this.scope.section].includes(k))) throw new MemberDetailsError('invalid_read')
+      !keys.every(k => sectionFields[this.scope.section].includes(k) ||
+        (this.scope.section === 'emergency' && this.scope.purpose === 'member_edit' && k === 'emergencyLinkId') ||
+        (this.scope.section === 'travel' && this.scope.purpose === 'member_edit' && selfTravelFields.includes(k)))) throw new MemberDetailsError('invalid_read')
     this.loaded = undefined
     this.busy = true
     try {
       const result = await this.request('POST', { ...this.scope, ...factor(this.scope.purpose, code), fields: keys }, null, signal, sectionsPath)
       const values = result.payload
+      if (object(values) && 'emergencyLinkId' in values &&
+        (Object.keys(values).length !== 1 || typeof values.emergencyLinkId !== 'string' ||
+          (values.emergencyLinkId !== 'unavailable' && !uuid.test(values.emergencyLinkId)))) throw new MemberDetailsError('invalid_response')
       if (!object(values) || (result.etag === null && Object.keys(values).length) ||
         Object.entries(values).some(([k, v]) => !keys.includes(k) || typeof v !== 'string' || !v.trim())) {
         throw new MemberDetailsError('invalid_response')
