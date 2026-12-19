@@ -14,11 +14,9 @@ import {
 } from '@hallelujahhomechurch/ui'
 import { KeyRound, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '../auth/auth-context'
-import { registrationMessages } from '../i18n/registrations'
-import { isRegistrationUuid } from '../lib/registration-companions'
 import { useLocale } from '../i18n/locale-context'
 import type { LinkedAccount, MfaSetup } from '../lib/api'
 import { authErrorMessage, isStrongPassword } from '../auth/auth-form'
@@ -31,11 +29,7 @@ const supportedProviders = ['google', 'line', 'microsoft']
 
 export function SecurityPage() {
   const auth = useAuth()
-  const { messages: t, locale } = useLocale()
-  const { hash, state } = useLocation()
-  const event = state?.registrationEvent
-  const registration = hash === '#mfa' && isRegistrationUuid(event)
-    ? '/registrations#event-' + event : undefined
+  const { messages: t } = useLocale()
   const toast = useToast()
   const callbackToastShown = useRef(false)
   const [searchParams] = useSearchParams()
@@ -351,9 +345,6 @@ export function SecurityPage() {
               </Button>
             )}
           </div>
-          {mfaEnabled && registration && <Link className="underline" to={registration}>
-            {registrationMessages[locale].back} · {registrationMessages[locale].title}
-          </Link>}
         </Card.Content>
       </Card>
 

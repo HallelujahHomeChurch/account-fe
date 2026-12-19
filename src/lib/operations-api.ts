@@ -1,7 +1,7 @@
 import {
   OperationsApiError,
   type components,
-  type createOperationsClient, type createRegistrationWindowsClient,
+  type createOperationsClient,
 } from '@hallelujahhomechurch/operations-client'
 import { isAbortError, recordRequestId, reportApiFailure } from '../observability'
 import { AccountSessionError } from '@hallelujahhomechurch/account-client'
@@ -16,31 +16,19 @@ export type ReservableResource = Schemas['ReservableResource'] & { approvalMode?
 type ResourceReservationInput = Schemas['ResourceReservationInput'] & { expectedApprovalMode?: ReservableResource['approvalMode'] }
 export type ResourceReservation = Schemas['ResourceReservation']
 export type OperationsAccess = Schemas['AccessSnapshot'] & { memberDetailsEligible?: boolean }
-export type MyRegistrationPage = Schemas['MyRegistrationPage']
-export type RegistrationPreferences = Schemas['RegistrationPreferences']
-export type RegistrationCompanions = Schemas['RegistrationCompanions']
-type RegistrationMethods = Pick<OperationsClient, 'myRegistrationCompanions' | 'myRegistrationPreferences' | 'queryMyRegistrations' | 'issueMyRegistrationPass' | 'requestMyRegistrationCancellation'>
-export type RegistrationFormClient = Pick<OperationsClient, 'listRegistrationForms' | 'reviewRegistrationForm' | 'submitMyRegistration'>
-export type WindowClient = ReturnType<typeof createRegistrationWindowsClient>['me']
-export type OperationsApiClient = RegistrationMethods & {
-  readonly windows?: WindowClient
-  readonly registrationForms?: RegistrationFormClient
+export type OperationsApiClient = {
   listMyResources: (signal?: AbortSignal) => Promise<ReservableResource[]>
   getAvailability: (resourceKey: string, from: string, to: string, signal?: AbortSignal) => Promise<Schemas['Availability']>
   createReservation: (input: ResourceReservationInput, idempotencyKey: string) => Promise<ResourceReservation>
   listMyReservations: (signal?: AbortSignal) => Promise<ResourceReservation[]>
   cancelReservation: (reservationId: string, version: number) => Promise<ResourceReservation>
   getMyAccess: (signal?: AbortSignal) => Promise<OperationsAccess>
-
 }
 
 export class OperationsApi implements OperationsApiClient {
   private readonly client: OperationsClient
 
-  readonly windows?: WindowClient
-
-  constructor(client: OperationsClient, windows?: WindowClient) {
-    this.windows = windows
+  constructor(client: OperationsClient) {
     this.client = client
     client.raw.use({
       onError: ({ request, schemaPath, error }) => {
@@ -62,30 +50,6 @@ export class OperationsApi implements OperationsApiClient {
         }
       },
     })
-  }
-
-  get registrationForms(): RegistrationFormClient {
-    return this.client
-  }
-
-  queryMyRegistrations(...args: Parameters<OperationsClient['queryMyRegistrations']>) {
-    return this.client.queryMyRegistrations(...args)
-  }
-
-  myRegistrationCompanions(...args: Parameters<OperationsClient['myRegistrationCompanions']>) {
-    return this.client.myRegistrationCompanions(...args)
-  }
-
-  myRegistrationPreferences(...args: Parameters<OperationsClient['myRegistrationPreferences']>) {
-    return this.client.myRegistrationPreferences(...args)
-  }
-
-  issueMyRegistrationPass(...args: Parameters<OperationsClient['issueMyRegistrationPass']>) {
-    return this.client.issueMyRegistrationPass(...args)
-  }
-
-  requestMyRegistrationCancellation(...args: Parameters<OperationsClient['requestMyRegistrationCancellation']>) {
-    return this.client.requestMyRegistrationCancellation(...args)
   }
 
   listMyResources(signal?: AbortSignal) {
