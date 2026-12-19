@@ -68,3 +68,19 @@ it('does not request staff answers when a manager opens their personal event lin
     expect(api.desk).not.toHaveBeenCalled()
   } finally { history.replaceState(null, '', '/') }
 })
+
+it.each([true,false])('only focuses an assigned desk and waits for a click before loading answers (%s)', async assigned => {
+  const id = 'desk-' + event.eventId
+  history.replaceState(null, '', '#' + id)
+  const api = show(assigned)
+  await screen.findByText('Not open yet')
+  if (assigned) {
+    expect(document.getElementById(id)).toHaveFocus()
+    expect(api.desk).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Registration management/ }))
+    await waitFor(() => expect(api.desk).toHaveBeenCalledWith(expect.objectContaining({eventId:event.eventId, mode:'live'}),expect.any(AbortSignal)))
+  } else {
+    expect(document.getElementById(id)).toBeNull()
+    expect(api.desk).not.toHaveBeenCalled()
+  }
+})

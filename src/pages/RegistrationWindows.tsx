@@ -47,6 +47,17 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   useEffect(() => {
     if (!data) return
     function locate() {
+      const assignment = data?.managed.find(row => window.location.hash === '#desk-' + row.eventId)
+      if (assignment) {
+        const id = 'desk-' + assignment.eventId
+        if (positioned.current === id) return
+        positioned.current = id
+        openDesk(undefined)
+        const desk = document.getElementById(id)
+        desk?.scrollIntoView?.({ block: 'center' })
+        desk?.focus({ preventScroll: true })
+        return
+      }
       const target = data?.rows.find(row => window.location.hash === '#event-' + row.eventId)
       if (!target) { positioned.current = ''; return }
       if (positioned.current === target.eventId) return
@@ -61,7 +72,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   if (failed) return <div role="alert">{t.failed} <Button onPress={refresh}>{w.retry}</Button></div>
   if (!data) return null
   return <div className="grid min-w-0 gap-4">
-    {data.managed.map(row => <div key={row.eventId + row.eventVersion}>
+    {data.managed.map(row => <div id={'desk-' + row.eventId} tabIndex={-1} key={row.eventId + row.eventVersion}>
       {deskId === row.eventId
         ? <Desk api={api} event={row} refresh={refresh} back={() => openDesk(undefined)} />
         : <Button variant="secondary" onPress={() => openDesk(row.eventId)}>{w.desk} · {row.title}</Button>}
