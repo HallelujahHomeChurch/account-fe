@@ -184,6 +184,12 @@ issuer and nationality both default to TW on the first save. Each can be changed
 or cleared independently. Existing
 country values are preserved until explicitly changed.
 
+Member writes, encrypted POST reads and family changes use same-origin fetch,
+reject redirects and send at most the origin as referrer. WebKit can otherwise
+send a null Origin under the document's no-referrer policy. When self discovery
+fails, keep the personal, family (if enabled) and passport cards with retry
+controls. Never render protected values until discovery succeeds.
+
 The additional sections require a single self subject for `member_edit`
 bound to the same session. No extra authenticator enrollment or code is
 required to manage one's own data. An integrated family card appears when enabled.

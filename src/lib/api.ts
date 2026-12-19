@@ -199,6 +199,12 @@ type RequestOptions = {
   cache?: RequestCache
 }
 
+// WebKit sends Origin: null on body requests under the document's no-referrer
+// policy. Keep the origin for CORS without exposing the page path or query.
+const memberRequestPolicy = {
+  mode: 'same-origin', redirect: 'error', referrerPolicy: 'strict-origin',
+} as const
+
 const csrfTokenRequests = new Map<string, Promise<string>>()
 const refreshCoordinator = createRefreshCoordinator()
 
@@ -575,10 +581,12 @@ export class AccountApi {
   }
 
   async memberTransportFetch(path: PrivateTransportPath, init: RequestInit, beforeSend?: () => void) {
-    const profile = path === '/member-profile/passport-photo' || path === '/member-profile/sections'
+    const profile = path !== '/member-details/transport-key'
     if (profile) {
       if (this.baseUrl !== '/api/account/v1') throw new Error('same_origin_required')
-      init = { ...init, redirect: 'error', mode: 'same-origin', referrerPolicy: 'no-referrer' }
+      init = { ...init, ...memberRequestPolicy,
+        referrerPolicy: this.needsCsrf(init.method ?? 'GET') ? memberRequestPolicy.referrerPolicy : 'no-referrer',
+      }
     }
     const headers = new Headers(init.headers)
     const token = this.getAccessToken?.()
@@ -642,6 +650,7 @@ export class AccountApi {
       ...(options.signal && { signal: options.signal }),
       ...(options.redirect ? { redirect: options.redirect } : {}),
       ...(options.cache ? { cache: options.cache } : {}),
+      ...(options.bindSession && this.needsCsrf(method) ? memberRequestPolicy : {}),
       headers,
       body: requestBody,
     })

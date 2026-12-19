@@ -113,6 +113,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
 
   const familyCard = client && !paused && <FamilyLinks client={client} contacts={contacts} onPendingChange={setPending} onMutation={refreshFamily} />
   const cards = memberCardMessages[locale]
+  const retry = () => { setExpired(false); setFailed(false) }
   return <>
     {paused && <Skeleton className="account-page-skeleton" label={m.loading} />}
     <div hidden={paused}>
@@ -120,24 +121,22 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
         <div>
           <p className="text-sm text-[var(--color-muted)]">{cards.intro}</p>
           <div className="member-jumps">
-            {person && <a href="#personal"><UserRound size={16} />{cards.title}</a>}
+            {(person || failed) && <a href="#personal"><UserRound size={16} />{cards.title}</a>}
             {client && (person || failed) && <a href="#family"><UsersRound size={16} />
               {familyMessages[locale].members}{pending > 0 && <span className="status-pill">{pending}</span>}
             </a>}
-            {person && <a href="#passport"><BookUser size={16} />{cards.documents}</a>}
+            {(person || failed) && <a href="#passport"><BookUser size={16} />{cards.documents}</a>}
           </div>
         </div>
-        {person ? <MemberCards owner={owner} send={send} session={session} person={person} paused={paused}
+        {failed && <div role="alert" className="grid justify-items-start gap-2">
+          <p>{expired ? t.expired : t.failed}</p>
+          <Button onPress={retry}>{m.retry}</Button>
+        </div>}
+        {/* Remount on loss of authority so no protected values survive in the fallback. */}
+        {person || failed ? <MemberCards key={person?.subjectId ?? 'unavailable'}
+          owner={owner} send={send} session={session} person={person} paused={paused}
           lock={lock} report={report} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
-          contacts={contacts} photoEnabled={photoEnabled} /> : <>
-          <Card className="panel-card settings-card"><Card.Content>
-            {!paused && failed && renderBasic()}
-            {failed ? <div role="alert"><p>{expired ? t.expired : t.failed}</p>
-              <Button onPress={() => { setExpired(false); setFailed(false) }}>{m.retry}</Button></div>
-              : <Skeleton label={m.loading} />}
-          </Card.Content></Card>
-          {failed && familyCard}
-        </>}
+          contacts={contacts} photoEnabled={photoEnabled} retry={retry} /> : <Skeleton label={m.loading} />}
       </div>
     </div>
   </>
@@ -145,7 +144,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
 
 type Editor = { client: MemberSectionClient; original: Record<string, string>; etag: string | null }
 type EditorProps = Omit<Context, 'onDirty'> & {
-  person: ProfileSubject
+  person: ProfileSubject | undefined
   lock: () => void
   report: (section: Section, dirty: boolean) => void
 }
@@ -155,7 +154,7 @@ function SelfPhoto({ send, owner, person, session, paused, lock, report }: Edito
   const [client, setClient] = useState<PassportPhotoClient>()
   const onDirty = useCallback((value: boolean) => report('photo', value), [report])
   useEffect(() => {
-    if (paused || client) return
+    if (!person || paused || client) return
     const request = new AbortController()
     const next = new PassportPhotoClient(send, owner, person, session)
     void next.perform('status', null, request.signal).then(() => {
@@ -187,8 +186,8 @@ function invalidValue(key: string, value: string) {
   return [...value].length > fieldLimits[key] || /\p{Cc}/u.test(value)
 }
 
-function MemberCards({renderBasic, familyCard, familyRevision, photoEnabled, contacts, ...context}: EditorProps & {
-  renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; contacts?: FamilyContacts
+function MemberCards({renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & {
+  renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; retry: () => void; contacts?: FamilyContacts
 }) {
   const {locale} = useLocale()
   const cards = memberCardMessages[locale]
@@ -237,11 +236,12 @@ function MemberCards({renderBasic, familyCard, familyRevision, photoEnabled, con
           </div>
           {travel.feedback}
           <div className="member-details-actions">
+            {!context.person && <Button variant="secondary" onPress={retry}>{memberDetailsMessages[locale].retry}</Button>}
             {travel.clear}
             {travel.ready && <Button isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
           </div>
         </section>
-        {photoEnabled && <section className="member-subsection">
+        {photoEnabled && context.person && <section className="member-subsection">
           <h3>{self.photo}</h3><SelfPhoto {...context} />
         </section>}
       </Card.Content>
@@ -286,7 +286,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
   }, [dirty, pending, report, section])
   useLayoutEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
-    if (paused || editor || problem) return
+    if (!person || paused || editor || problem) return
     const attempt = new AbortController()
     const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', subjectId: person.subjectId, section }, session)
     void client.read(fields, attempt.signal, null).then(result => {
@@ -441,7 +441,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
 
   const title = section === 'emergency' ? s.emergency : section === 'travel' ? t.travel : c.birth + ' / ' + c.address
   const fieldLabel = (key:string) => key === 'emergencyLinkId' ? s.emergency : key === 'passportAlias' ? c.passportAlias : key === 'passportName' ? c.passportName : s[key as keyof typeof s]
-  const feedback = !editor ? problem ? <div role="alert"><p>{title} · {notices[problem]}</p>
+  const feedback = !person ? <p className="text-sm">{title} · {t.failed}</p> : !editor ? problem ? <div role="alert"><p>{title} · {notices[problem]}</p>
     <Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div> : <Skeleton label={m.loading} />
     : draft ? <>
       <p role="alert">{m.conflict}</p>
