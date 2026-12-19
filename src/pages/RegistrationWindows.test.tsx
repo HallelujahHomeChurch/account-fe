@@ -34,6 +34,9 @@ it('shows the schedule but no trial or management actions to a regular member', 
 it('keeps trial decisions and clearing restricted to the selected desk', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const api = show(true)
+  const desk = await screen.findByRole('button', { name: /Registration management/ })
+  expect(api.desk).not.toHaveBeenCalled()
+  fireEvent.click(desk)
   await waitFor(() => expect(api.desk).toHaveBeenCalledWith({ eventId: event.eventId, mode: 'live', page: 1, size: 20 }, expect.any(AbortSignal)))
   fireEvent.click(await screen.findByText('Trial registration (1)'))
   expect(await screen.findByText('First visit · Yes')).toBeVisible()
@@ -49,4 +52,14 @@ it('keeps trial decisions and clearing restricted to the selected desk', async (
   await waitFor(() => expect(api.desk).toHaveBeenLastCalledWith({ eventId: event.eventId, mode: 'live', page: 1, size: 20 }, expect.any(AbortSignal)))
   expect(screen.queryByText('Clear trials')).toBeNull()
   expect(screen.queryByText('First visit · Yes')).toBeNull()
+})
+
+it('does not request staff answers when a manager opens their personal event link', async () => {
+  history.replaceState(null, '', '#event-' + event.eventId)
+  try {
+    const api = show(true)
+    expect(await screen.findByText('Not open yet')).toBeVisible()
+    expect(document.getElementById('event-' + event.eventId)).toBeInTheDocument()
+    expect(api.desk).not.toHaveBeenCalled()
+  } finally { history.replaceState(null, '', '/') }
 })

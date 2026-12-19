@@ -22,6 +22,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   const { locale } = useLocale()
   const w = windowMessages[locale]
   const t = registrationMessages[locale]
+  const [deskId, openDesk] = useState<string>()
   const [data, setData] = useState<RegistrationWindowMemberList>()
   const [failed, setFailed] = useState(false)
   const [generation, bump] = useState(0)
@@ -44,13 +45,24 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   }, [api, generation])
   useEffect(() => {
     if (!data) return
-    const target = data.rows.find(row => window.location.hash === '#event-' + row.eventId)
-    if (target) document.getElementById('event-' + target.eventId)?.scrollIntoView?.({ block: 'center' })
+    function locate() {
+      const target = data?.rows.find(row => window.location.hash === '#event-' + row.eventId)
+      if (!target) return
+      openDesk(undefined)
+      document.getElementById('event-' + target.eventId)?.scrollIntoView?.({ block: 'center' })
+    }
+    locate()
+    window.addEventListener('hashchange', locate)
+    return () => window.removeEventListener('hashchange', locate)
   }, [data])
   if (failed) return <div role="alert">{t.failed} <Button onPress={refresh}>{w.retry}</Button></div>
   if (!data) return null
   return <div className="grid min-w-0 gap-4">
-    {data.managed.map(row => <Desk key={row.eventId + row.eventVersion} api={api} event={row} refresh={refresh} />)}
+    {data.managed.map(row => <div key={row.eventId + row.eventVersion}>
+      {deskId === row.eventId
+        ? <Desk api={api} event={row} refresh={refresh} back={() => openDesk(undefined)} />
+        : <Button variant="secondary" onPress={() => openDesk(row.eventId)}>{w.desk} · {row.title}</Button>}
+    </div>)}
     {data.rows.map(row => <Card id={'event-' + row.eventId} key={row.eventId + row.eventVersion + row.mode} className="panel-card settings-card wrap-anywhere">
       <Card.Header><Card.Title>{row.title}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-3">
@@ -71,7 +83,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   </div>
 }
 
-function Desk({ api, event, refresh }: { api: WindowClient; event: RegistrationWindowSummary; refresh: () => void }) {
+function Desk({ api, event, refresh, back }: { back: () => void; api: WindowClient; event: RegistrationWindowSummary; refresh: () => void }) {
   const { locale } = useLocale()
   const t = registrationMessages[locale]
   const w = windowMessages[locale]
@@ -126,7 +138,7 @@ function Desk({ api, event, refresh }: { api: WindowClient; event: RegistrationW
         {page > 1 && <Button isDisabled={busy} onPress={() => load(mode, page - 1)}>{t.prev}</Button>}
         {page * size < list.total && <Button isDisabled={busy} onPress={() => load(mode, page + 1)}>{t.next}</Button>}
         {mode === 'trial' && list.total > 0 && <Button variant="secondary" isDisabled={busy} onPress={() => void change()}>{w.reset}</Button>}
-        <Button variant="secondary" isDisabled={busy} onPress={() => load(undefined)}>{t.back}</Button>
+        <Button variant="secondary" isDisabled={busy} onPress={back}>{t.back}</Button>
       </>}
     </Card.Content>
   </Card>
