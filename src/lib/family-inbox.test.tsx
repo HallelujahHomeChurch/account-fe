@@ -209,7 +209,7 @@ it('keeps the reminder until a delayed member card can handle the review', async
   expect(screen.queryByText('View family')).toBeNull()
 })
 
-it('reviews an invitation without navigating away from a draft or losing the registration return link',async()=>{
+it('reviews an invitation without navigating away from a draft or exposing a legacy event link',async()=>{
   const {router, family, registrationEvent, confirm} = memberApp()
   await tick()
   fireEvent.change(screen.getByLabelText('Family name'),{target:{value:'Draft'}})
@@ -237,6 +237,7 @@ it('reviews an invitation without navigating away from a draft or losing the reg
   expect(screen.getByLabelText('Family name')).toHaveValue('Draft')
   expect(router.state.location).toBe(initialLocation)
   expect(router.state.location.state.registrationEvent).toBe(registrationEvent)
+  expect(document.querySelector('a[href^="/registrations"]')).toBeNull()
   expect(family.listFamilyLinks).toHaveBeenCalledTimes(3)
   expect(screen.queryByText('View family')).toBeNull()
 })
