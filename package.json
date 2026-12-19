@@ -20,8 +20,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@hallelujahhomechurch/account-client": "1.1.78",
-    "@hallelujahhomechurch/operations-client": "1.1.73",
+    "@hallelujahhomechurch/account-client": "1.1.79",
+    "@hallelujahhomechurch/operations-client": "1.1.79",
     "@hallelujahhomechurch/preferences": "1.0.47",
     "@hallelujahhomechurch/ui": "1.1.77",
     "@sentry/react": "10.69.0",
@@ -52,7 +52,7 @@
     "oxlint": "^1.71.0",
     "tailwindcss": "4.3.2",
     "typescript": "6.0.3",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "vitest": "5.0.5"
   },
   "pnpm": {

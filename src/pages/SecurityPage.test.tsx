@@ -16,6 +16,20 @@ function render(element: ReactElement) {
 }
 
 describe('SecurityPage', () => {
+  it.each([['9df3c9ce-a187-4ec3-8e11-b36622bd8e09', true], ['//other.invalid', false]])('limits MFA return to a registration anchor %s', async (registrationEvent, valid) => {
+    const api: AuthApi = {
+      login: async () => ({ access_token: 'token' }), refreshAccessToken: async () => 'token',
+      me: async () => ({ id: 'u1', email: 'member@example.invalid', has_password: true, mfa: { enabled: true } }),
+      logout: async () => ({}), listLinkedAccounts: async () => [],
+    }
+    const { container } = render(<MemoryRouter initialEntries={[{ pathname: '/security', hash: '#mfa', state: { registrationEvent } }]}>
+      <AuthProvider api={api}><SecurityPage /></AuthProvider></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Multi-factor authentication' })
+    const link = container.querySelector('#mfa a')
+    if (valid) expect(link).toHaveAttribute('href', '/registrations#event-' + registrationEvent)
+    else expect(link).toBeNull()
+  })
+
   it('uses the same non-inverted LINE brand treatment as login and registration', async () => {
     const api: AuthApi = {
       login: async () => ({ access_token: 'token' }), refreshAccessToken: async () => 'token',

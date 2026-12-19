@@ -1,9 +1,10 @@
+import { MemoryRouter } from 'react-router-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
 
-const { subjects, sameSession, reviewRegistration } = vi.hoisted(() => ({ subjects: vi.fn(), sameSession: vi.fn(), reviewRegistration: vi.fn() }))
-vi.mock('../lib/member-details', () => ({ MemberSubjectClient: class { registrationSubjects = subjects; subjects = subjects; sameSession = sameSession; reviewRegistration = reviewRegistration } }))
+const { subjects, sameSession, reviewRegistration,authorizeAnnual } = vi.hoisted(() => ({ authorizeAnnual:vi.fn(), subjects: vi.fn(), sameSession: vi.fn(), reviewRegistration: vi.fn() }))
+vi.mock('../lib/member-details', async importOriginal => ({ ...await importOriginal<typeof import('../lib/member-details')>(), MemberSubjectClient: class { binding="session"; registrationSubjects = subjects; subjects = subjects; sameSession = sameSession; reviewRegistration = reviewRegistration;authorizeAnnual=authorizeAnnual } }))
 
 const eventId = crypto.randomUUID()
 const eventVersion = crypto.randomUUID()
@@ -446,4 +447,167 @@ it.each(['trial', 'live'] as const)('keeps the reviewed %s mode and sends no mem
   expect(api.submit.mock.calls[0][0]).toEqual(api.review.mock.calls[0][0])
   expect(api.submit.mock.calls[0][0]).toEqual({eventId,eventVersion,mode,operationId:expect.any(String),subjects:[self],application:{programRevision,surfaceRevision,common:[],people:[[]]}})
   expect(client.submitMyRegistration).not.toHaveBeenCalled()
+})
+
+it('asks for missing required member details before collecting event answers', async () => {
+  const mode = 'trial' as const
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['nationality'], values:{nationality:'Sample nationality'}, remainingMs:() => 90000})
+  const row = { ...memberForm, title: 'Annual', opensAt: endsAt, closesAt: endsAt, phase: 'scheduled' as const, layout: [], mode }
+  const api = {
+    query: vi.fn(), desk: vi.fn(), decide: vi.fn(), reset: vi.fn(),
+    review: vi.fn().mockImplementation(async body => ({ operationId: body.operationId, mode, state: 'pending' })),
+    submit: vi.fn().mockResolvedValue({ mode, state: 'pending' }),
+  }
+  const refresh = vi.fn()
+  render(<MemoryRouter><RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row, api, refresh}} /></MemoryRouter>)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  await click(verifyText)
+
+  expect(await screen.findByRole('link')).toHaveAttribute('href', '/profile/member-details')
+  expect(screen.queryByLabelText('Yes')).toBeNull()
+  expect(screen.queryByText('Sample nationality')).toBeNull()
+  expect(api.review).not.toHaveBeenCalled()
+})
+
+it('keeps the trial passport editor through expiry then requires fresh consent', async()=>{
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['name'],values:{name:'Synthetic'},remainingMs:()=>30000})
+  const form = {ID:'3d487a41-0ad0-4264-84cc-634274037b16',Pages:[{ID:crypto.randomUUID(),Title:'Annual',Questions:[
+    {ID:crypto.randomUUID(),Label:'Name',Kind:'member' as const,Field:'name',Individual:true,Required:true},
+    {ID:'0b362ae9-b152-4a93-ba38-569d04ce0dd6',Label:'Ticket',Kind:'single' as const,Individual:true,Required:true,Options:[{ID:'b1d58d80-b1d7-4066-83e5-1f7d2d4d5500',Label:'Office'}]},
+  ]}]}
+  const row = {...event,form,title:'Annual',opensAt:endsAt,closesAt:endsAt,phase:'scheduled' as const,layout:[],mode:'trial' as const}
+  const api = {query:vi.fn(),desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn(),submit:vi.fn()}
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row,api,refresh:vi.fn()}}/>)
+  await click('Use my member details')
+  const agree = 'I agree to check these details for this event.'
+  fireEvent.click(await screen.findByLabelText(agree))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120002'}})
+  vi.useFakeTimers()
+  try {
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:verifyText}))})
+    fireEvent.click(screen.getByLabelText('Office'))
+    fireEvent.click(screen.getByRole('button',{name:'Passport details'}))
+    fireEvent.change(screen.getByLabelText('Passport number'),{target:{value:'TEST'}})
+    await act(async()=>vi.advanceTimersByTimeAsync(31000))
+    expect(screen.getByLabelText('Passport number')).toHaveValue('TEST')
+    for(const [index,value] of ['TEST','SAMPLE','TEST','2030-01-01'].entries()) fireEvent.change(document.querySelectorAll('input')[index],{target:{value}})
+    fireEvent.click(screen.getByRole('button',{name:'Confirm passport details'}))
+    expect(screen.getByLabelText(agree)).not.toBeChecked()
+    expect(screen.queryByLabelText('Passport number')).toBeNull()
+    expect(api.review).not.toHaveBeenCalled()
+  } finally {vi.useRealTimers()}
+})
+
+it.each([false,true])('checks the receipt when an authorized write outlasts the preview (delayed %s)',async delayed=>{
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  const basicVersion=crypto.randomUUID(),additionalVersion=crypto.randomUUID()
+  reviewRegistration.mockResolvedValue({available:['name','phone'],values:{name:'Synthetic',phone:'DEMO'},basicVersion,additionalVersion,remainingMs:()=>30000})
+  const form = {ID:'3d487a41-0ad0-4264-84cc-634274037b16',Pages:[{ID:crypto.randomUUID(),Title:'Annual',Questions:[
+    {ID:crypto.randomUUID(),Label:'Name',Kind:'member' as const,Field:'name',Individual:true,Required:true},
+    {ID:crypto.randomUUID(),Label:'Phone',Kind:'member' as const,Field:'phone',Individual:true,Required:true},
+    {ID:'0b362ae9-b152-4a93-ba38-569d04ce0dd6',Label:'Ticket',Kind:'single' as const,Individual:true,Required:true,Options:[{ID:'6559dfe3-5a43-4388-8f73-c40530c110af',Label:'Independent'}]},
+  ]}]}
+  const row={...event,form,annualConsent:true,title:'Annual',opensAt:endsAt,closesAt:endsAt,phase:'open' as const,layout:[],mode:'live' as const}
+  const api={query:vi.fn(),desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn().mockImplementation(async body=>({operationId:body.operationId,mode:'live',state:'pending'})),submit:vi.fn().mockResolvedValue({mode:'live',state:'pending'})}
+  const refresh=vi.fn()
+  if(delayed)api.submit.mockImplementation(()=>new Promise(()=>{}))
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row,api,refresh}}/>)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120002'}})
+  vi.useFakeTimers()
+  try {
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:verifyText}))})
+  fireEvent.click(screen.getByLabelText('Independent'))
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Review answers'}))})
+  expect(screen.getByRole('button',{name:'Confirm and submit'})).toBeDisabled()
+  expect(screen.queryByText('Passport details')).toBeNull()
+  fireEvent.click(screen.getByLabelText(/I agree to share/))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120003'}})
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Confirm and submit'}))})
+  expect(api.submit).toHaveBeenCalledOnce()
+  if(delayed){
+    await act(async()=>vi.advanceTimersByTimeAsync(31000))
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(screen.getByText(/Result unknown/)).toBeVisible()
+    expect(api.submit).toHaveBeenCalledOnce()
+  }
+  expect(authorizeAnnual).toHaveBeenCalledWith(api.review.mock.calls[0][0],'independent',basicVersion,additionalVersion,undefined,'120003',expect.any(AbortSignal),[],undefined)
+  expect(JSON.stringify(api.submit.mock.calls)).not.toMatch(/120003|Synthetic|DEMO/)
+  expect(authorizeAnnual.mock.invocationCallOrder[0]).toBeLessThan(api.submit.mock.invocationCallOrder[0])
+  } finally {vi.useRealTimers()}
+})
+
+it('keeps selected dependent answers and consent separate from the owner',async()=>{
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  const basicVersion=crypto.randomUUID(),additionalVersion=crypto.randomUUID()
+  const child={subjectId:crypto.randomUUID(),kind:'child',name:'Family Guest',basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID()}
+  reviewRegistration.mockResolvedValue({dependents:[child],available:['name','phone'],values:{name:'Synthetic',phone:'DEMO'},basicVersion,additionalVersion,remainingMs:()=>30000})
+  const form = {ID:'3d487a41-0ad0-4264-84cc-634274037b16',Pages:[{ID:crypto.randomUUID(),Title:'Annual',Questions:[
+    {ID:crypto.randomUUID(),Label:'Name',Kind:'member' as const,Field:'name',Individual:true,Required:true},
+    {ID:crypto.randomUUID(),Label:'Phone',Kind:'member' as const,Field:'phone',Individual:true,Required:true},
+    {ID:'0b362ae9-b152-4a93-ba38-569d04ce0dd6',Label:'Ticket',Kind:'single' as const,Individual:true,Required:true,Options:[{ID:'6559dfe3-5a43-4388-8f73-c40530c110af',Label:'Independent'}]},
+  ]}]}
+  const row={...event,form,annualConsent:true,title:'Annual',opensAt:endsAt,closesAt:endsAt,phase:'open' as const,layout:[],mode:'live' as const}
+  const api={query:vi.fn(),desk:vi.fn(),decide:vi.fn(),reset:vi.fn(),review:vi.fn().mockImplementation(async body=>({operationId:body.operationId,mode:'live',state:'pending'})),submit:vi.fn().mockResolvedValue({mode:'live',state:'pending'})}
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row,api,refresh:vi.fn()}}/>)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText(/Show children/))
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120002'}})
+  await click(verifyText)
+  fireEvent.click(await screen.findByLabelText(/Family Guest/))
+  expect(screen.getAllByLabelText('Independent')).toHaveLength(2)
+  for(const item of screen.getAllByLabelText('Independent'))fireEvent.click(item)
+  fireEvent.click(screen.getByLabelText(/Family Guest/))
+  expect(screen.getByLabelText('Independent')).toBeChecked()
+  fireEvent.click(screen.getByLabelText(/Family Guest/))
+  expect(screen.getAllByLabelText('Independent')[1]).not.toBeChecked()
+  fireEvent.click(screen.getAllByLabelText('Independent')[1])
+  await click('Review answers')
+  expect(await screen.findByRole('button',{name:'Confirm and submit'})).toBeDisabled()
+  expect(screen.queryByText('Passport details')).toBeNull()
+  fireEvent.click(screen.getByLabelText(/I agree to share/))
+  fireEvent.change(screen.getByLabelText('Authenticator code'),{target:{value:'120003'}})
+  await click('Confirm and submit')
+  await waitFor(()=>expect(api.submit).toHaveBeenCalledOnce())
+  expect(api.review).not.toHaveBeenCalled()
+  expect(api.submit.mock.calls[0][0].subjects).toEqual([self,child.subjectId])
+  expect(authorizeAnnual).toHaveBeenCalledWith(api.submit.mock.calls[0][0],'independent',basicVersion,additionalVersion,undefined,'120003',expect.any(AbortSignal),[{...child,choice:'independent'}],undefined)
+  expect(JSON.stringify(api.submit.mock.calls)).not.toMatch(/120003|Synthetic|DEMO/)
+  expect(authorizeAnnual.mock.invocationCallOrder[0]).toBeLessThan(api.submit.mock.invocationCallOrder[0])
+})
+
+it.each(['pagehide','visibilitychange'])('rechecks the original receipt after %s during submit', async reason => {
+  const mode = 'live' as const
+  subjects.mockResolvedValue([{subjectId:self,kind:'self'}])
+  reviewRegistration.mockResolvedValue({available:['name','nationality'], values:{name:'Sample name',nationality:'Sample nationality'}, remainingMs:() => 90000})
+  const row = { ...memberForm, title: 'Annual', opensAt: endsAt, closesAt: endsAt, phase: 'scheduled' as const, layout: [], mode }
+  const api = {
+    query: vi.fn(), desk: vi.fn(), decide: vi.fn(), reset: vi.fn(),
+    review: vi.fn().mockImplementation(async body => ({ operationId: body.operationId, mode, state: 'pending' })),
+    submit: vi.fn().mockImplementation(() => new Promise(() => {})),
+  }
+  const refresh = vi.fn()
+  render(<RegistrationFormPilot owner="verified" send={vi.fn()} client={client} intake={false} selfService hasAuthenticator scheduled={{row, api, refresh}} />)
+  await click('Use my member details')
+  fireEvent.click(await screen.findByLabelText('I agree to check these details for this event.'))
+  fireEvent.change(screen.getByLabelText('Authenticator code'), {target:{value:'120002'}})
+  await click(verifyText)
+  await click('Review answers')
+  expect(api.submit).not.toHaveBeenCalled()
+  await click('Confirm and submit')
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce())
+  const visibility = switchScreen()
+  try {
+    if (reason === 'pagehide') fireEvent(window, new Event('pagehide'))
+    else { visibility.change(true); visibility.change(false) }
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(api.submit).toHaveBeenCalledOnce()
+  } finally { visibility.restore() }
 })

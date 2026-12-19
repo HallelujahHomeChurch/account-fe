@@ -1109,6 +1109,12 @@ describe('My event registrations', () => {
     await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/login'))
     expect(ops.queryMyRegistrations).not.toHaveBeenCalled()
   })
+  it('retains cancellation and check-in for an ordered annual party', async () => {
+    const ops = open()
+    ops.queryMyRegistrations.mockResolvedValue({ total: 1, rows: [{ ...row, labels: ['報名 123ABCDE · 1','報名 123ABCDE · 2'] }], intakeEnabled: false })
+    expect(await screen.findByText('Request cancellation')).toBeVisible()
+    expect(screen.getByText('Check-in code · 報名 123ABCDE · 2')).toBeVisible()
+  })
   const companionButton = 'Companions and roommates · 報名 ACED0002'
   const invitation = 'ABCDEFGHIJKLMNOP'
   const unlinked = { enabled: true, joined: false, rows: [] }
@@ -1409,6 +1415,8 @@ describe('My event registrations', () => {
   })
 
   it.each([
+    {issue:'out of order', labels:['報名 123ABCDE · 2','報名 123ABCDE · 1']},
+    {issue:'different entry', labels:['報名 FFFFFFFF · 1','報名 FFFFFFFF · 2']},
     {issue:'missing', labels:undefined},
     {issue:'incomplete', labels:[row.labels[0]]},
     {issue:'duplicate', labels:[row.labels[0], row.labels[0]]},

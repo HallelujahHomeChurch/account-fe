@@ -21,10 +21,17 @@ type Problem = 'invitation' | 'denied' | 'failed' | 'stale' | 'uncertain'
 const pageSize = 5
 
 // Only server-issued aliases identify people. Array order must match the subject order.
-function participantLabels({ subjects, labels }: Entry) {
+function windowLabels(entry: Entry, labels: string[]) {
+  const prefix = '報名 ' + entry.entryId.slice(0, 8).toUpperCase()
+  return labels.length > 0 && labels.length <= 100 && labels.every((label, i) =>
+    label === (labels.length === 1 ? prefix : prefix + ' · ' + (i + 1)))
+}
+
+function participantLabels(entry: Entry) {
+  const { subjects, labels } = entry
   if (!Array.isArray(labels) || labels.length !== subjects.length
     || new Set(subjects).size !== subjects.length || new Set(labels).size !== labels.length
-    || subjects.some((_, i) => typeof labels[i] !== 'string' || !/^報名 [A-F0-9]{8}$/.test(labels[i]))) return undefined
+    || (!windowLabels(entry, labels) && subjects.some((_, i) => typeof labels[i] !== 'string' || !/^報名 [A-F0-9]{8}$/.test(labels[i])))) return undefined
   return labels
 }
 
@@ -252,7 +259,7 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
                   {entry.state === 'confirmed' && <Button variant="secondary" isDisabled={busy} onPress={() => { select(undefined); setPass(undefined); setCompanions(undefined); setConfirm(entry) }}>{t.cancel}</Button>}
                 </div>
               )}
-              {labels && (data.preferencesEnabled === true || (!!operationsApi.windows && labels.length === 1 && labels[0] === "報名 " + entryCode)) && canCheckIn && confirm !== entry && (
+              {labels && (data.preferencesEnabled === true || (!!operationsApi.windows && windowLabels(entry, labels))) && canCheckIn && confirm !== entry && (
                 linked ? <RegistrationCompanionPanel familyOnly={!data.preferencesEnabled}
                   label={labels[entry.subjects.indexOf(linked.subject)]}
                   group={linked.group}

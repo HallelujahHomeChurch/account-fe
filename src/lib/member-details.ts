@@ -230,6 +230,45 @@ function receipt(result: { payload: unknown; etag: string | null; serverTime: nu
   return { operationId: id, version: data.version, expiresAt: Number(data.expiresAt) }
 }
 
+export type AnnualGuestConsent=AnnualDependent & {choice:'independent'|'office'|'contact'|'pending';passport?:EventPassport}
+function annualPayload(submission:{subjects:string[]},choice:AnnualGuestConsent['choice'],basicVersion:string,additionalVersion:string,
+  travelVersion:string|undefined,guests:readonly AnnualGuestConsent[],passport:EventPassport|undefined,code:string,resume:boolean){
+    const subjectId=submission.subjects[0]
+    const person={subjectId,kind:'self',choice}
+    const submit={...person,basicVersion,additionalVersion,useContact:true,delegateToOffice:choice==='office'||choice==='pending',...(travelVersion?{travelVersion}:passport?{passport}:{})}
+    const party=guests.map(({subjectId,kind,choice})=>({subjectId,kind,choice}))
+    const approvals=guests.map(({basicVersion,additionalVersion,passport},index)=>({...party[index],basicVersion,additionalVersion,...(passport?{passport}:{}),
+      useContact:true,useApplicantContact:true,delegateToOffice:party[index].choice==='pending'||party[index].choice==='office'}))
+      return {purpose:'member_edit',submission,
+        ...(resume ? {action:'annual_resume',participants:[person,...party]} : {action:'annual_authorize',participants:[submit,...approvals],...factor('member_edit',code)})}
+
+}
+export function annualExcess(submission:{subjects:string[]},choice:AnnualGuestConsent['choice'],basicVersion:string,additionalVersion:string,
+  travelVersion:string|undefined,guests:readonly AnnualGuestConsent[],passport:EventPassport|undefined){
+  const payload=annualPayload(submission,choice,basicVersion,additionalVersion,travelVersion,guests,passport,'000000',false)
+  return encoder.encode(JSON.stringify(payload)).byteLength-7168
+}
+
+export type EventPassport=Record<string,string>
+function validEventPassport(v:unknown): v is EventPassport {
+  return exact(v,['passportFamilyName','passportGivenName','passportNumber','passportExpiry','nationality','issuingCountry']) &&
+    Object.values(v).every(x=>typeof x==='string' && x.length>0 && x===x.trim())
+}
+
+export type AnnualDependent = {subjectId:string; kind:'child'|'elder';name:string;basicVersion:string;additionalVersion:string}
+function annualDependents(raw:unknown,self:string) {
+  if(!Array.isArray(raw)||raw.length>99) throw new MemberDetailsError('invalid_response')
+  const seen=new Set([self])
+  return raw.map((item):AnnualDependent=>{
+    if(!exact(item,['subjectId','kind','name','basicVersion','additionalVersion']) ||
+      !isRegistrationUuid(item.subjectId) || seen.has(item.subjectId as string) ||
+      (item.kind!=='child' && item.kind!=='elder') || typeof item.name!=='string' || !item.name.trim() ||
+      !isRegistrationUuid(item.basicVersion) || !isRegistrationUuid(item.additionalVersion)) throw new MemberDetailsError('invalid_response')
+    seen.add(item.subjectId as string)
+    return item as AnnualDependent
+  })
+}
+
 export type ProfileSubject = { subjectId: string; kind: 'self' | 'child' | 'elder' }
 
 function factor(purpose: MemberSectionScope['purpose'], mfaCode?: string | null) {
@@ -245,6 +284,12 @@ export type RegistrationReviewScope = {
   programRevision: string
   surfaceRevision: string
 }
+
+const ticketFields = ['passportFamilyName','passportGivenName','passportNumber','passportExpiry','issuingCountry','nationality']
+export type AnnualAmendment = {revision:string; code:string; delegateToOffice:true} & (
+  {travelVersion:string; passport?:never} | {passport:Record<string,string>; travelVersion?:never}
+)
+export type AnnualTicketStatus = {participant?:string;entryId:string;revision:string;state:'missing'|'review'|'ready';until:string}
 
 export class MemberSubjectClient extends MemberTransport {
   private self?: string
@@ -268,22 +313,53 @@ export class MemberSubjectClient extends MemberTransport {
     return [{subjectId: row.subjectId, kind: 'self'}]
   }
 
-  async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal) {
+  async annualTicket(eventId: string, entryId: string, signal: AbortSignal,
+    amendment?: AnnualAmendment, dependent?: string): Promise<AnnualTicketStatus> {
+    const subjectId = dependent ?? this.self
+    const pinned = this.self
+    const manual = amendment?.passport
+    if (!this.binding || !pinned || !subjectId || !isRegistrationUuid(eventId) || !isRegistrationUuid(entryId) ||
+      (dependent !== undefined && (!isRegistrationUuid(dependent) || dependent === pinned || (amendment && !manual))) ||
+      (amendment && (!isRegistrationUuid(amendment.revision) || amendment.delegateToOffice !== true ||
+        (manual ? amendment.travelVersion !== undefined || !exact(manual, ticketFields) ||
+          ticketFields.some(k => typeof manual[k] !== 'string' || !manual[k].trim()) : !isRegistrationUuid(amendment.travelVersion))))) {
+      throw new MemberDetailsError('invalid_scope')
+    }
+    const action = amendment ? {
+      ...factor('member_edit', amendment.code), revision: amendment.revision, delegateToOffice: true,
+      ...(manual ? {action:'annual_ticket_manual',passport:manual} : {action:'annual_ticket_amend',travelVersion:amendment.travelVersion}),
+    } : { action: 'annual_ticket_status' }
+    const result = await this.request('POST', { purpose: 'member_edit', subjectId, eventId, entryId, ...action }, null, signal, sectionsPath)
+    signal.throwIfAborted()
+    const data = result.payload
+    if (result.status !== 200 || result.sessionId !== this.binding || this.self !== pinned || result.etag !== null ||
+      !exact(data, ['entryId', 'revision', 'state', 'until', ...(dependent ? ['participant'] : [])]) ||
+      (dependent && (typeof data.participant !== 'string' || !data.participant.trim() || data.participant.length>768)) || data.entryId !== entryId || !isRegistrationUuid(data.revision) ||
+      typeof data.until !== 'string' || !Number.isFinite(Date.parse(data.until)) ||
+      (data.state !== 'missing' && data.state !== 'review' && data.state !== 'ready') ||
+      (amendment && (data.state !== 'review' || data.revision === amendment.revision))) {
+      throw new MemberDetailsError('invalid_response')
+    }
+    return { entryId, revision: data.revision, state: data.state, until: data.until, ...(dependent ? {participant: String(data.participant)} : {}) }
+  }
+
+  async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal, annual=false, household=false) {
     const { subjectId, eventId, eventVersion, programRevision, surfaceRevision } = scope
     const requested = [...fields]
-    if (!this.binding || !this.self || subjectId !== this.self ||
+    if ((household && !annual) || !this.binding || !this.self || subjectId !== this.self ||
       ![eventId, eventVersion, programRevision, surfaceRevision].every(isRegistrationUuid) || !requested.length ||
       !requested.every((field, index) => registrationField(field) && (!index || requested[index - 1] < field))) {
       throw new MemberDetailsError('invalid_scope')
     }
     const result = await this.request('POST', {
-      purpose: 'member_edit', action: 'review_registration', display: true, ...factor('member_edit', code),
+      purpose: 'member_edit', ...(household ? {includeDependents:true}:{}), action: annual ? 'annual_review' : 'review_registration', display: true, ...factor('member_edit', code),
       subjectId, eventId, eventVersion, programRevision, surfaceRevision, fields: requested,
     }, null, signal, sectionsPath)
     signal.throwIfAborted()
     const data = result.payload
     if (result.status !== 200 || result.sessionId !== this.binding || this.self !== subjectId || result.etag !== null ||
-      !exact(data, ['available', 'expiresAt', 'values']) || !Number.isSafeInteger(data.expiresAt) ||
+      !exact(data, ['available', 'expiresAt', 'values', ...(household ? ['dependents']:[]), ...(annual && object(data) ? ['basicVersion','additionalVersion'].filter(k=>Object.hasOwn(data,k)):[])]) ||
+      (annual && (('basicVersion' in data && !isRegistrationUuid(data.basicVersion)) || ('additionalVersion' in data && !isRegistrationUuid(data.additionalVersion)))) || !Number.isSafeInteger(data.expiresAt) ||
       Number(data.expiresAt) > result.serverTime + 180 || !Array.isArray(data.available) ||
       !data.available.every((field, index, list) => registrationField(field) && requested.includes(field) &&
         (!index || list[index - 1] < field))) throw new MemberDetailsError('invalid_response')
@@ -292,7 +368,36 @@ export class MemberSubjectClient extends MemberTransport {
       typeof value !== 'string' || !value.trim() || value.length > 512)) throw new MemberDetailsError('invalid_response')
     const remainingMs = result.remainingMs.bind(undefined, Number(data.expiresAt))
     if (remainingMs() <= 0) throw new MemberDetailsError('expired')
-    return { available: data.available as RegistrationField[], values: values as Partial<Record<RegistrationField, string>>, remainingMs }
+    return { ...(household?{dependents:annualDependents(data.dependents,subjectId)}:{}), ...(annual ? {basicVersion:data.basicVersion as string|undefined,additionalVersion:data.additionalVersion as string|undefined}:{}), available: data.available as RegistrationField[], values: values as Partial<Record<RegistrationField, string>>, remainingMs }
+  }
+
+  async authorizeAnnual(submission:{mode:'live';operationId:string;subjects:string[];eventId:string;eventVersion:string;application:unknown},
+    choice:'office'|'pending'|'independent'|'contact', basicVersion:string, additionalVersion:string, travelVersion:string|undefined, code:string, signal:AbortSignal,
+    guests:readonly (AnnualDependent & {choice:'pending'|'independent'|'contact'|'office';passport?:EventPassport})[]=[],passport?:EventPassport) {
+    const subjectId=this.self
+    if (!this.binding || !subjectId || submission.mode!=='live' || submission.subjects.length!==guests.length+1 || submission.subjects[0]!==subjectId ||
+      new Set(submission.subjects).size!==submission.subjects.length ||
+      guests.some((g,n)=>g.subjectId!==submission.subjects[n+1] || ![g.subjectId,g.basicVersion,g.additionalVersion].every(isRegistrationUuid) ||
+        !['child','elder'].includes(g.kind) || !['pending','independent','contact','office'].includes(g.choice) ||
+        (g.choice==='office' ? !validEventPassport(g.passport) : g.passport!==undefined)) ||
+      ![basicVersion,additionalVersion,submission.operationId,submission.eventId,submission.eventVersion].every(isRegistrationUuid) ||
+      (choice==='office' ? (passport===undefined ? !isRegistrationUuid(travelVersion) : travelVersion!==undefined || !validEventPassport(passport))
+        : travelVersion!==undefined || passport!==undefined)) throw new MemberDetailsError('invalid_scope')
+    let dispatched=false
+    const request = async (resume:boolean) => {
+      const payload=annualPayload(submission,choice,basicVersion,additionalVersion,travelVersion,guests,passport,code,resume)
+      if(encoder.encode(JSON.stringify(payload)).byteLength>7168) throw new MemberDetailsError('annual_too_large',413)
+      const result=await this.request('POST',payload, null,signal,sectionsPath,crypto.randomUUID(),()=>{dispatched=true})
+      signal.throwIfAborted()
+      const data=result.payload
+      if(result.status!==200||result.sessionId!==this.binding||subjectId!==this.self||result.etag!==null||
+        !exact(data,['operationId','expiresAt'])||data.operationId!==submission.operationId||!Number.isSafeInteger(data.expiresAt)||
+        Number(data.expiresAt)>result.serverTime+180||result.remainingMs(Number(data.expiresAt))<=0)throw new MemberDetailsError('invalid_response')
+    }
+    try { await request(false) } catch(error) {
+      if(signal.aborted || !dispatched || !(error instanceof MemberDetailsError) || (error.status!==0 && error.status<500)) throw error
+      await request(true)
+    }
   }
 
   async subjects(code: string | null, signal: AbortSignal, expectedSession?: string): Promise<ProfileSubject[]> {
