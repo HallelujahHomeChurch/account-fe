@@ -42,6 +42,7 @@ import { NativeAuthCompletePage } from './pages/NativeAuthCompletePage'
 import { PolicyAcceptancePage } from './pages/PolicyAcceptancePage'
 import { bookingDestination } from './lib/booking-destination'
 import { hasProductAdminAccess, productAccountDestinations } from './lib/product-account-menu'
+import { useMemberSlots } from './auth/use-member-slots'
 import { useMemberAccess } from './auth/use-member-access'
 import { MemberDraft } from './auth/member-draft'
 
@@ -97,21 +98,27 @@ function LayoutContent() {
   }, [auth.operationsApi, auth.presentation, auth.profile, isAuthRoute, isResourceRoute, verified])
 
   // Reserve the member slot during verification without creating a navigable route.
-  const checkingMember = memberStatus === 'checking'
+  const checkingMember = memberStatus === 'checking' || !!(owner && !currentMemberAccess && (editorTransport || familyLinks || familyReview) && auth.operationsApi.getMyAccess)
+  const slots = useMemberSlots(owner, checkingMember, {
+    member: memberAllowed ? 'details' : sections ? 'sections' : null,
+    family: familyClient && (!embeddedFamily || familyReview) ? (embeddedFamily ? 'review' : 'family') : null,
+  })
+  const pendingSlot = (path: string) => checkingMember && ['/profile/member-details','/profile/sections','/family'].includes(path)
   const primaryItems = [
     { icon: SlidersHorizontal, mobileLabel: t.nav.mobile.profile, label: t.nav.personalInfo, path: '/profile' },
-    ...(memberAllowed || checkingMember ? [{ icon: IdCard, mobileLabel: t.nav.mobile.member, label: memberText.title, path: '/profile/member-details' }] : []),
-    ...(sections ? [{ icon: IdCard, mobileLabel: t.nav.mobile.member, label: sectionMessages[locale].title, path: '/profile/sections' }] : []),
+    ...(slots.member === 'details' ? [{ icon: IdCard, mobileLabel: t.nav.mobile.member, label: memberText.title, path: '/profile/member-details' }] : []),
+    ...(slots.member === 'sections' ? [{ icon: IdCard, mobileLabel: t.nav.mobile.member, label: sectionMessages[locale].title, path: '/profile/sections' }] : []),
     { icon: ShieldCheck, mobileLabel: t.nav.mobile.security, label: t.nav.security, path: '/security' },
   ]
   const moreItems = [
     ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
     ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
-    ...(familyClient && (!embeddedFamily || familyReview) ? [{ icon: UserRound, label: embeddedFamily ? familyMessages[locale].title : familyTitle, path: '/family' }] : []),
+    ...(slots.family ? [{ icon: UserRound, label: slots.family === 'review' ? familyMessages[locale].title : familyTitle, path: '/family' }] : []),
     ...(owner ? [{ icon: CalendarDays, label: registrationMessages[locale].title, path: '/registrations' }] : []),
   ]
 
   const navigation = [...primaryItems, ...moreItems]
+  const mobileMore = moreItems.filter(item => !pendingSlot(item.path))
   const mobile = useMobileLayout()
   const scopeKey = `${owner ?? ''}:${verified}:${location.pathname}:${locale}`
   const [searchState, setSearchState] = useState({ key: '', value: '' })
@@ -232,8 +239,8 @@ function LayoutContent() {
       <div className="account-layout">
         {!mobile ? <aside className="account-sidebar" aria-label={t.nav.accountSections}>
           <nav className="nav-links" aria-label={t.nav.accountNavigation}>
-            {navigation.map(({ icon: Icon, label, path }) => checkingMember && path === '/profile/member-details'
-              ? <span key={path} className="member-tab-pending" aria-busy="true"><Icon size={17} />{label}</span>
+            {navigation.map(({ icon: Icon, label, path }) => pendingSlot(path)
+              ? <span key={path} className="member-tab-pending" aria-current={active(path) ? 'page' : undefined} aria-busy="true"><Icon size={17} />{label}</span>
               : <Link key={path} aria-current={active(path) ? 'page' : undefined} to={path}><Icon size={17} />{label}</Link>)}
           </nav>
         </aside> : null}
@@ -284,12 +291,12 @@ function LayoutContent() {
         </footer>
       </div>
       {mobile ? <nav className="account-mobile-tabs" aria-label={t.nav.accountNavigation} data-mobile-hidden={!chromeVisible}>
-        {primaryItems.map(({ icon: Icon, label, mobileLabel, path }) => checkingMember && path === '/profile/member-details'
-          ? <span key={path} className="account-mobile-tab member-tab-pending" aria-busy="true"><Icon aria-hidden="true" /><span>{mobileLabel}</span></span>
+        {primaryItems.map(({ icon: Icon, label, mobileLabel, path }) => pendingSlot(path)
+          ? <span key={path} className="account-mobile-tab member-tab-pending" data-active={active(path) || undefined} aria-busy="true"><Icon aria-hidden="true" /><span>{mobileLabel}</span></span>
           : <Link key={path} to={path} aria-label={label} aria-current={active(path) ? 'page' : undefined} className="account-mobile-tab" data-active={active(path) || undefined}><Icon aria-hidden="true" /><span>{mobileLabel}</span></Link>)}
-        {moreItems.length ? <Menu label={t.search.more} items={moreItems.map(item => ({ id: item.path, label: item.label }))}
-          onAction={id => { if (moreItems.some(item => item.path === id)) navigate(id) }}
-          trigger={<Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} data-active={moreItems.some(item => active(item.path)) || undefined}><Ellipsis aria-hidden="true" /><span>{t.search.more}</span></Button>} /> :
+        {mobileMore.length ? <Menu label={t.search.more} items={mobileMore.map(item => ({ id: item.path, label: item.label }))}
+          onAction={id => { if (mobileMore.some(item => item.path === id)) navigate(id) }}
+          trigger={<Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} data-active={mobileMore.some(item => active(item.path)) || undefined}><Ellipsis aria-hidden="true" /><span>{t.search.more}</span></Button>} /> :
           <Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} aria-describedby="account-more-unavailable" isDisabled><Ellipsis aria-hidden="true" /><span>{t.search.more}</span><span className="sr-only" id="account-more-unavailable">{t.search.emptyMore}</span></Button>}
         <div className="account-mobile-avatar">{accountMenu}{verified && destinations && <span aria-hidden="true">{t.nav.mobile.my}</span>}</div>
       </nav> : null}

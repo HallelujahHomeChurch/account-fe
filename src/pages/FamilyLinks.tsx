@@ -1,6 +1,6 @@
 import { FamilyRelationshipField } from '../components/FamilyRelationshipField'
 import { relationshipLabel, relationshipMessages } from '../i18n/family-relationship'
-import { isFamilyRelationship, type FamilyRelationship, type FamilyLink, type FamilyLinkInput } from '@hallelujahhomechurch/account-client'
+import { isFamilyRelationship, type FamilyRelationship, type FamilyLink, type FamilyLinkInput, type FamilyMatch } from '@hallelujahhomechurch/account-client'
 import { AlertDialog, Avatar, Button, Card, Dialog, Form, Input, Label, Skeleton, Switch, TextField } from '@hallelujahhomechurch/ui'
 import { Check, ChevronRight, Plus, UsersRound } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -11,8 +11,8 @@ import type { AccountApi } from '../lib/api'
 import { memberDeadline } from '../lib/member-deadline'
 import type { FamilyContacts } from '../lib/member-details'
 
-type View = { items: FamilyLink[]; notice?: 'sent' | 'withdrawn' | 'shareSaved'; expired?: boolean }
-type Issue = 'unavailable' | 'uncertain' | 'invalid'
+type View = { discoverable?: boolean; items: FamilyLink[]; notice?: 'sent' | 'withdrawn' | 'shareSaved'; expired?: boolean }
+type Issue = 'needNickname' | 'unavailable' | 'uncertain' | 'invalid'
 type Change = FamilyLinkInput | { action: 'share'; linkId: string; sharing: boolean }
 type Props = {
   client: AccountApi['family']
@@ -21,11 +21,11 @@ type Props = {
   onPendingChange?: (count: number) => void
 }
 
-function currentLinks({ items, notice, expired }: View): View {
+function currentLinks({ items, discoverable, notice, expired }: View): View {
   const now = Date.now()
   const active = items.filter(item => !item.expiresAt || Date.parse(item.expiresAt) > now)
   return {
-    items: active,
+    items: active, discoverable,
     notice,
     expired: expired || active.length !== items.length,
   }
@@ -57,16 +57,16 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
       } else if (input) {
         await memberDeadline(request.signal, signal => client.changeFamilyLink(input, signal))
       }
-      const { items } = await memberDeadline(request.signal, signal => client.listFamilyLinks(signal))
+      const { items, discoverable } = await memberDeadline(request.signal, signal => client.listFamilyLinks(signal))
       if (request.signal.aborted) return
       if (items.some(item => item.state !== 'linked' && !item.expiresAt)) throw new Error()
-      const notice = input?.action === 'invite_email' ? 'sent' : input?.action === 'withdraw_email' ? 'withdrawn'
+      const notice = input?.action === 'invite_email' || input?.action === 'invite_choice' ? 'sent' : input?.action === 'withdraw_email' ? 'withdrawn'
         : input?.action === 'share' ? 'shareSaved' : undefined
-      setView(currentLinks({ items, notice }))
+      setView(currentLinks({ items, discoverable, notice }))
     } catch (error) {
       if (request.signal.aborted) return
       const status = (error as { status?: number } | null)?.status
-      setIssue(status === 409 ? 'invalid' : input ? 'uncertain' : 'unavailable')
+      setIssue(status === 403 && input?.action === 'discoverability' ? 'needNickname' : status === 409 ? 'invalid' : input ? 'uncertain' : 'unavailable')
     } finally {
       if (input && !request.signal.aborted) onMutation?.()
       if (active.current === request) active.current = null
@@ -154,7 +154,7 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
     </section>
   }
 
-  return <Card id="family" tabIndex={-1} data-sentry-block data-sentry-mask className="panel-card settings-card min-w-0 wrap-anywhere">
+  return <Card aria-busy={!view && !issue} id="family" tabIndex={-1} data-sentry-block data-sentry-mask className="panel-card settings-card min-w-0 wrap-anywhere">
     <Card.Content className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="inline-flex items-center gap-2 text-xl font-semibold" ref={heading} tabIndex={-1}>
@@ -162,7 +162,7 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
         </h2>
         {view && <Dialog isDismissable={false} title={t.invite} closeLabel={messages.security.cancel}
           trigger={<Button variant="secondary"><Plus size={16} aria-hidden />{t.invite}</Button>}>
-          <LinkForm canShare={!!contacts} change={change} />
+          <LinkForm canShare={!!contacts} change={change} client={view.discoverable === undefined ? undefined : client} />
         </Dialog>}
       </div>
       {issue ? <>
@@ -170,6 +170,8 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
         <Button onPress={() => change()}>{common.retry}</Button>
       </> : !view ? <Skeleton className="account-page-skeleton" label={messages.profile.loading} /> : <>
         <p className="text-sm text-[var(--color-muted)]">{t.hint}</p>
+        {view.discoverable !== undefined && <Switch label={t.discover} description={t.privacy}
+          isSelected={view.discoverable} onChange={discoverable => change({action:'discoverability',discoverable})} />}
         <div role="status" className="empty:hidden">
           {view.notice && <p>{t[view.notice]}</p>}
           {view.expired && <p>{t.expired}</p>}
@@ -190,7 +192,8 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
 
 type LinkAction = { change: (input: Change) => void }
 
-function LinkForm({ confirm, canShare, change }: LinkAction & {
+function LinkForm({ confirm, canShare, change, client }: LinkAction & {
+  client?: Props['client']
   confirm?: {linkId: string; label: string; invitedAs?: FamilyRelationship}
   canShare: boolean
 }) {
@@ -200,13 +203,36 @@ function LinkForm({ confirm, canShare, change }: LinkAction & {
   const [term,setTerm] = useState<string>(confirm?.invitedAs === 'spouse' ? 'spouse' : '')
   const relationship = term.trim()
   const [email, setEmail] = useState('')
+  const [choice, setChoice] = useState<FamilyMatch>()
+  const [matches, setMatches] = useState<FamilyMatch[] | 'failed'>()
+  const query = email.trim()
+  const lookup = !!client && !choice && !query.includes('@') && [...query].length >= 2 && [...query].length <= 64
+  useEffect(() => {
+    if (!lookup || !client) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void memberDeadline(controller.signal, signal => client.searchFamily(query, signal)).then(
+        rows => { if (!controller.signal.aborted) setMatches(rows) },
+        () => { if (!controller.signal.aborted) setMatches('failed') },
+      )
+    }, 350)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [client, lookup, query, email])
+  function target(value: string, selected?: FamilyMatch) {
+    if (email.trim()) setTerm('')
+    setEmail(value)
+    setChoice(selected)
+    setMatches(undefined)
+    setShare(false)
+  }
   const [share, setShare] = useState(false)
   return <Form data-sentry-mask data-sentry-block className="grid gap-4 wrap-anywhere" autoComplete="off" onSubmit={event => {
     event.preventDefault()
     if (relationship && !isFamilyRelationship(relationship)) return
     const consent = {...(canShare && share && {shareContact:true}), ...(isFamilyRelationship(relationship) && {relationship})}
     if (confirm) change({ action: 'confirm', linkId: confirm.linkId, ...consent })
-    else if (email.trim()) change({ action: 'invite_email', email: email.trim(), ...consent })
+    else if (choice) change({action:'invite_choice',token:choice.token,...consent})
+    else if (query.includes('@')) change({ action: 'invite_email', email: email.trim(), ...consent })
   }}>
     {confirm ? <>
       <strong><bdi>{confirm.label}</bdi></strong>
@@ -215,15 +241,26 @@ function LinkForm({ confirm, canShare, change }: LinkAction & {
       <p>{t.hint}</p>
     </> : <>
       <p>{t.inviteHint}</p>
-      <TextField type="email" isRequired value={email} onChange={value => { if (email.trim()) setTerm(''); setEmail(value); setShare(false) }}>
+      <TextField type={choice || !query.includes('@') ? 'text' : 'email'} isRequired value={email} onChange={value => target(value)}>
         <Label>{t.email}</Label>
         <Input autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={254} />
       </TextField>
+      {client && !choice && <p className="text-sm text-[var(--color-muted)]" role="status">
+        {lookup && matches === 'failed' ? t.searchFailed : lookup && matches?.length === 0 ? t.noMatch : t.searchHint}
+      </p>}
+      {lookup && Array.isArray(matches) && matches.length > 0 && <ul aria-label={t.email} className="grid gap-1">
+        {matches.map(row => <li key={row.token}>
+          <Button variant="secondary" className="w-full min-h-11 justify-between whitespace-normal"
+            onPress={() => target(row.nickname+' · '+row.maskedEmail,row)}>
+            <bdi>{row.nickname}</bdi><bdi>{row.maskedEmail}</bdi>
+          </Button>
+        </li>)}
+      </ul>}
     </>}
     <FamilyRelationshipField value={term} onChange={setTerm} invitedAs={confirm?.invitedAs}/>
     {!confirm && term && <p className="text-sm">{terms.visible}</p>}
     {canShare && <Switch label={t.share} description={t.shareHint} isSelected={share} onChange={setShare}/>}
-    <Button type="submit" className="justify-self-end" isDisabled={(!confirm && !email.trim()) || (!!relationship && !isFamilyRelationship(relationship))}>{confirm ? t.confirmLink : t.send}</Button>
+    <Button type="submit" className="justify-self-end" isDisabled={(!confirm && !choice && (!query.includes('@') || query.includes('***@'))) || (!!relationship && !isFamilyRelationship(relationship))}>{confirm ? t.confirmLink : t.send}</Button>
   </Form>
 }
 

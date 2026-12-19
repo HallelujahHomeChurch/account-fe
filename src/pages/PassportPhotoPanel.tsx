@@ -34,7 +34,6 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   const [preview, setPreview] = useState<{ preview: Blob; lifetimeMs: number }>()
   const image = useRef<HTMLImageElement>(null)
   const request = useRef<AbortController | null>(null)
-  const camera = useRef<HTMLInputElement>(null)
   const preparing = useRef<AbortController | null>(null)
   const [resizing, setResizing] = useState(false)
   const canSubmit = !paused && !resizing && !busy && (selfService || /^\d{6}$/.test(code))
@@ -160,20 +159,12 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
       : t.empty)}</p>
     {problem && <p role="alert">{t[problem]}</p>}
     {status && <>
-      <FileUploadField label={t.select} description={t.format} accept="image/jpeg,image/png"
+      <FileUploadField label={t.select} description={t.format} accept={selfService ? "image/*" : "image/jpeg,image/png"}
         items={file ? [{ id: 'photo', name: t.selected, size: file.size, type: file.type }] : []}
         maxFiles={1} isDisabled={busy || resizing} removeLabel={() => t.discard}
         labels={{ add: t.select, drop: t.drop, selectedFiles: t.selected, tooManyFiles: t.format,
           totalSizeExceeded: t.format, filesAdded: () => t.selected, fileRemoved: () => t.discarded }}
         onFilesAdded={files => void choose(files[0])} onRemove={() => void choose()} />
-      {selfService && !file && <>
-        <input ref={camera} type="file" hidden capture="environment" accept="image/jpeg,image/png"
-          onChange={event => {
-            void choose(event.currentTarget.files?.[0])
-            event.currentTarget.value = ''
-          }} />
-        <Button variant="secondary" isDisabled={busy || resizing} onPress={() => camera.current?.click()}>{cards.camera}</Button>
-      </>}
     </>}
     {!paused && (!selfService || !status || !!expiresAt || !!file) && <>
       {!selfService && <TextField value={code} onChange={setCode} isDisabled={busy}>

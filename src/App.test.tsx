@@ -518,6 +518,31 @@ describe('App layout', () => {
     expect(within(nav).getByText('Me')).toBeVisible()
   })
 
+  it('keeps sidebar positions stable and removes protected links during a focus recheck', async () => {
+    const family = {
+      listMyFamilyRequests:vi.fn(),submitFamilyRequest:vi.fn(),listFamilyRequests:vi.fn(),reviewFamilyRequest:vi.fn(),
+      searchFamily:vi.fn(),listFamilyLinks:vi.fn().mockResolvedValue({items:[]}),changeFamilyLink:vi.fn(),
+    }
+    let finish!: (result:Response)=>void
+    const delayed = new Promise<Response>(resolve=>{finish=resolve})
+    const transport=vi.fn().mockResolvedValueOnce(new Response(null,{status:200})).mockReturnValue(delayed)
+    const account:AuthApi={...signedInApi,family,memberTransportFetch:transport,
+      getAuthCapabilities:async()=>({providers:[],registrationEnabled:false,memberDetailsEnabled:true,memberProfileSelfEnabled:true,familyLinksEnabled:true})}
+    const operations={getMyAccess:vi.fn().mockResolvedValue({memberDetailsEligible:true,responsibilities:[]}),listMyResources:vi.fn().mockResolvedValue([])}
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App/></AuthProvider></LocaleProvider></MemoryRouter>)
+    const nav=await screen.findByRole('navigation',{name:'Account navigation'})
+    await within(nav).findByRole('link',{name:'Member details'})
+    const labels=()=>Array.from(nav.children,item=>item.textContent)
+    const before=labels()
+    fireEvent.focus(window)
+    await waitFor(()=>expect(transport).toHaveBeenCalledTimes(2))
+    expect(labels()).toEqual(before)
+    expect(within(nav).queryByRole('link',{name:'Member details'})).toBeNull()
+    await act(async()=>finish(new Response(null,{status:200})))
+    expect(await within(nav).findByRole('link',{name:'Member details'})).toBeVisible()
+    expect(labels()).toEqual(before)
+  })
+
   it('reserves the mobile member position until authorization without revealing a link', async () => {
     vi.stubGlobal('matchMedia', (query:string) => ({ matches:query === '(max-width: 767px)', media:query, addEventListener:vi.fn(), removeEventListener:vi.fn() }))
     let allow!: (result: Response) => void
@@ -825,7 +850,7 @@ describe('Family review pilot', () => {
       listMyFamilyRequests: vi.fn().mockResolvedValueOnce({items: []}).mockResolvedValue({items: [{requestId: 'aace8eca-2608-4d99-88b5-20d450a27a03', kind: 'child', state: 'pending'}]}),
       submitFamilyRequest: vi.fn().mockResolvedValue({state: 'pending'}),
       listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
-      listFamilyLinks: vi.fn().mockResolvedValue({items: []}), changeFamilyLink: vi.fn(),
+      searchFamily: vi.fn(), listFamilyLinks: vi.fn().mockResolvedValue({items: []}), changeFamilyLink: vi.fn(),
     }
     const account: AuthApi = {...signedInApi, family, getAuthCapabilities: async () => ({providers: [], registrationEnabled: false, familyReviewEnabled: enabled, familyLinksEnabled: links})}
     const operations = {getMyAccess: vi.fn().mockResolvedValue({memberDetailsEligible: eligible, responsibilities: []}), listMyResources: vi.fn().mockResolvedValue([])}
@@ -852,11 +877,11 @@ describe('Family review pilot', () => {
     const user = userEvent.setup()
     family.changeFamilyLink.mockResolvedValue({ ok: true })
     await user.click(await screen.findByText('Invite family'))
-    const input = await screen.findByLabelText(/verified email/)
+    const input = await screen.findByLabelText(/Family member’s email/)
     await user.type(input, 'family@example.invalid')
     await user.click(screen.getByText('Send invitation'))
     expect(await screen.findByText(/If the address matches/)).toBeVisible()
-    expect(screen.queryByLabelText(/verified email/)).toBeNull()
+    expect(screen.queryByLabelText(/Family member’s email/)).toBeNull()
     expect(family.changeFamilyLink).toHaveBeenCalledWith({action:'invite_email',email:'family@example.invalid'},expect.any(AbortSignal))
     expect(family.listMyFamilyRequests).not.toHaveBeenCalled()
     await user.click(screen.getByText('Withdraw pending invitations'))

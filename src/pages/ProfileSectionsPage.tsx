@@ -102,7 +102,7 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
         if (!signal.aborted) setPeople(rows)
         return
       } else if (editor) {
-        await editor.client.patch(changes, editor.etag, signal, code)
+        await editor.client.patch(fields.includes('gender') && !values.gender ? {...changes,gender:'male'} : changes, editor.etag, signal, code)
       } else if (category && person) {
         const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', section: category, subjectId: person.subjectId })
         const result = await client.read(fields, signal, code)

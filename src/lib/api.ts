@@ -243,6 +243,7 @@ export class AccountApi {
     ...this.familyClient(),
     listMyFamilyRequests: (signal?: AbortSignal) => this.familyClient(signal).listMyFamilyRequests(),
     submitFamilyRequest: (input: FamilyInput, signal?: AbortSignal) => this.familyClient(signal).submitFamilyRequest(input),
+    searchFamily: (query: string, signal?: AbortSignal) => this.familyClient(signal).searchFamily(query),
     listFamilyLinks: (signal?: AbortSignal) => this.familyClient(signal).listFamilyLinks(),
     changeFamilyLink: (input: FamilyLinkInput, signal?: AbortSignal) => this.familyClient(signal).changeFamilyLink(input),
   }
