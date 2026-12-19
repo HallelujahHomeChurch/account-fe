@@ -1,3 +1,4 @@
+import { FamilyCount, useFamilyInbox } from './lib/family-inbox'
 import { ProfileSectionsPage } from './pages/ProfileSectionsPage'
 import { sectionMessages } from './i18n/sections'
 import { FamilyPage } from './pages/FamilyPage'
@@ -98,6 +99,12 @@ function LayoutContent() {
   }, [auth.operationsApi, auth.presentation, auth.profile, isAuthRoute, isResourceRoute, verified])
 
   // Reserve the member slot during verification without creating a navigable route.
+  const inboxPath = familyPath.split('#')[0]
+  const inbox = useFamilyInbox(owner, familyLinks ? familyClient : undefined, location.pathname === inboxPath)
+  const badge = (path:string) => path === inboxPath && inbox.count > 0
+    ? <strong className="family-inbox-count" aria-hidden="true">{inbox.count}</strong> : null
+  const badgeDescription = (path:string) => path === inboxPath && inbox.count > 0
+    ? familyMessages[locale].members + ' · ' + inbox.count : undefined
   const checkingMember = memberStatus === 'checking' || !!(owner && !currentMemberAccess && (editorTransport || familyLinks || familyReview) && auth.operationsApi.getMyAccess)
   const slots = useMemberSlots(owner, checkingMember, {
     member: memberAllowed ? 'details' : sections ? 'sections' : null,
@@ -221,6 +228,7 @@ function LayoutContent() {
   </nav>
 
   return (
+    <FamilyCount.Provider value={inbox.report}>
     <div className="app-shell account-app" data-iphone-standalone={standalone || undefined}>
       <div className="account-topbar" data-mobile-hidden={!chromeVisible}>
         <header className="account-header" data-search-open={searchOpen}>
@@ -241,7 +249,7 @@ function LayoutContent() {
           <nav className="nav-links" aria-label={t.nav.accountNavigation}>
             {navigation.map(({ icon: Icon, label, path }) => pendingSlot(path)
               ? <span key={path} className="member-tab-pending" aria-current={active(path) ? 'page' : undefined} aria-busy="true"><Icon size={17} />{label}</span>
-              : <Link key={path} aria-current={active(path) ? 'page' : undefined} to={path}><Icon size={17} />{label}</Link>)}
+              : <Link key={path} aria-current={active(path) ? 'page' : undefined} to={path} aria-label={label} aria-description={badgeDescription(path)}><Icon size={17} />{label}{badge(path)}</Link>)}
           </nav>
         </aside> : null}
         <div className="account-content">
@@ -253,7 +261,7 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
+              <Route element={<><ProfilePage key={owner} familyPending={inbox.count} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route path="/profile/member-details" element={memberAllowed || (selfEnabled && memberStatus === 'checking')
                 ? <MemberDetailsPage key={owner} draft={draft} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
@@ -293,7 +301,7 @@ function LayoutContent() {
       {mobile ? <nav className="account-mobile-tabs" aria-label={t.nav.accountNavigation} data-mobile-hidden={!chromeVisible}>
         {primaryItems.map(({ icon: Icon, label, mobileLabel, path }) => pendingSlot(path)
           ? <span key={path} className="account-mobile-tab member-tab-pending" data-active={active(path) || undefined} aria-busy="true"><Icon aria-hidden="true" /><span>{mobileLabel}</span></span>
-          : <Link key={path} to={path} aria-label={label} aria-current={active(path) ? 'page' : undefined} className="account-mobile-tab" data-active={active(path) || undefined}><Icon aria-hidden="true" /><span>{mobileLabel}</span></Link>)}
+          : <Link key={path} to={path} aria-label={label} aria-description={badgeDescription(path)} aria-current={active(path) ? 'page' : undefined} className="account-mobile-tab" data-active={active(path) || undefined}><Icon aria-hidden="true" /><span>{mobileLabel}</span>{badge(path)}</Link>)}
         {mobileMore.length ? <Menu label={t.search.more} items={mobileMore.map(item => ({ id: item.path, label: item.label }))}
           onAction={id => { if (mobileMore.some(item => item.path === id)) navigate(id) }}
           trigger={<Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} data-active={mobileMore.some(item => active(item.path)) || undefined}><Ellipsis aria-hidden="true" /><span>{t.search.more}</span></Button>} /> :
@@ -301,6 +309,7 @@ function LayoutContent() {
         <div className="account-mobile-avatar">{accountMenu}{verified && destinations && <span aria-hidden="true">{t.nav.mobile.my}</span>}</div>
       </nav> : null}
     </div>
+    </FamilyCount.Provider>
   )
 }
 

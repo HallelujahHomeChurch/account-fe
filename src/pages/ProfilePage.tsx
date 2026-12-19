@@ -19,7 +19,7 @@ import { useAuthCapabilitiesState } from '../auth/use-auth-capabilities'
 import { authErrorMessage } from '../auth/auth-form'
 import { displayAccountName } from '../lib/account-display'
 
-export function ProfilePage({ familyPath, familyEnabled = false, memberDetailsAvailable = false, sectionsAvailable = false }: { familyPath?: string; familyEnabled?: boolean; memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
+export function ProfilePage({ familyPending = 0, familyPath, familyEnabled = false, memberDetailsAvailable = false, sectionsAvailable = false }: { familyPending?: number; familyPath?: string; familyEnabled?: boolean; memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
   const auth = useAuth()
   const navigate = useNavigate()
   const { capabilities, error: capabilityError, retry: retryCapabilities } = useAuthCapabilitiesState()
@@ -123,7 +123,7 @@ export function ProfilePage({ familyPath, familyEnabled = false, memberDetailsAv
               </Button>
             </div>
           ) : null}
-          {familyEnabled && <div className="settings-row"><FamilyLinkEntry to={familyPath} /></div>}
+          {familyEnabled && <div className="settings-row"><FamilyLinkEntry pending={familyPending > 0} to={familyPath} /></div>}
           {familyEnabled && auth.api.family && <FamilyDiscoveryRow key={'search-'+profile.id} client={auth.api.family} />}
           <NewsletterPreferenceRow key={profile.id} />
         </Card.Content>
