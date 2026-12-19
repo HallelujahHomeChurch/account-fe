@@ -41,7 +41,8 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
       document.removeEventListener('visibilitychange',visible)
     }
   }, [unresolved])
-  const format = (value: string) => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei', hour12: false })
+  // The API stops accepting at closesAt. Show the final accepted second.
+  const format = (value: string, closing = false) => new Date(Date.parse(value) - (closing ? 1 : 0)).toLocaleString(locale, { dateStyle: 'medium', timeStyle: closing ? 'medium' : 'short', timeZone: 'Asia/Taipei', hourCycle: 'h23' })
   useEffect(() => {
     const controller = new AbortController()
     let timer: number | undefined
@@ -102,7 +103,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
       <Card.Header><Card.Title>{row.title}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-3">
         <strong>{row.mode === 'trial' ? w.trial : w[row.phase]}</strong>
-        <p>{w.time}<br />{format(row.opensAt)} – {format(row.closesAt)}</p>
+        <p>{w.time}<br />{format(row.opensAt)} – {format(row.closesAt, true)}</p>
         {row.mode === 'trial' && <p role="status">{w.trialHint}</p>}
         {row.layout.filter(block => block.Kind !== 'heading').map((block, i) => <p key={i}>{block.Text}</p>)}
         {row.mode !== 'trial' && <p>{w.family}</p>}
