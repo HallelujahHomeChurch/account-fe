@@ -146,7 +146,7 @@ describe('App layout', () => {
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={{ ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, dsr: { enabled: true } }) }} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     const navigation = await screen.findByRole('navigation', { name: 'Account navigation' })
     await within(navigation).findByRole('link', { name: 'Personal info' })
-    expect(within(navigation).getAllByRole('link').map(link => link.textContent)).toEqual(['Personal info', 'Security', 'My event registrations'])
+    expect(within(navigation).getAllByRole('link').map(link => link.textContent)).toEqual(['Personal info', 'Security'])
   })
 
   it('surfaces resource lookup failures instead of treating them as no eligible resources', async () => {
@@ -567,7 +567,8 @@ describe('App layout', () => {
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     await userEvent.click(await screen.findByRole('button', { name: 'More' }))
     expect(screen.getByTestId('route-path')).toHaveTextContent('/profile')
-    expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('Data requests')
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.getByRole('menuitem')).toHaveTextContent('Data requests')
     expect(within(screen.getByRole('navigation', { name: 'Account navigation' })).getByRole('link', { name: 'Personal info' })).toHaveAttribute('aria-current', 'page')
   })
 
@@ -966,6 +967,14 @@ describe('Family review pilot', () => {
 })
 
 describe('My event registrations', () => {
+  it('redirects bare bookmarks to the localized website without forwarding query data', async () => {
+    const operations = { listMyResources: vi.fn().mockResolvedValue([]), queryMyRegistrations: vi.fn() }
+    render(<MemoryRouter initialEntries={['/registrations?ignored=private']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    const link = await screen.findByRole('link', { name: 'My event registrations' })
+    expect(link.getAttribute('href')).toMatch(/\/en\/registrations#mine$/)
+    expect(link.getAttribute('href')).not.toContain('private')
+    expect(operations.queryMyRegistrations).not.toHaveBeenCalled()
+  })
   it.each([[false, true], [true, false], [true, true]])('requires explicit pilot=%s and member access=%s before unlocking forms', async (flag, eligible) => {
     vi.stubEnv('VITE_REGISTRATION_PILOT', flag ? '1' : '0')
     try {
@@ -977,7 +986,7 @@ describe('My event registrations', () => {
         queryMyRegistrations: vi.fn().mockResolvedValue({ total: 0, intakeEnabled: false, rows: [] }),
         registrationForms: { listRegistrationForms: vi.fn() },
       }
-      render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+      render(<MemoryRouter initialEntries={['/registrations#records']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
       expect(await screen.findByText('New registrations are closed.')).toBeVisible()
       if (flag && eligible) expect(await screen.findByRole('button', { name: 'Try a form' })).toBeVisible()
       else expect(screen.queryByText('Try a form')).toBeNull()
@@ -1008,7 +1017,7 @@ describe('My event registrations', () => {
         queryMyRegistrations: vi.fn().mockResolvedValue({ total: 0, intakeEnabled: intake, rows: [] }),
         registrationForms: { listRegistrationForms: vi.fn() },
       }
-      render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+      render(<MemoryRouter initialEntries={['/registrations#records']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
       await waitFor(() => expect(operations.queryMyRegistrations).toHaveBeenCalled())
       if (details && eligible) await waitFor(() => expect(account.memberTransportFetch).toHaveBeenCalled())
       if (expected === 'form') expect(await screen.findByRole('button', { name: 'Try a form' })).toBeVisible()
@@ -1047,7 +1056,7 @@ describe('My event registrations', () => {
           form:{Pages:[{Title:'Sample event', Questions:[{Kind:'member', Individual:true, Field:'name'}]}]},
         }]})},
       }
-      render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+      render(<MemoryRouter initialEntries={['/registrations#records']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
       fireEvent.click(await screen.findByText('Try a form'))
       const code = 'Authenticator code'
       expect(screen.queryByLabelText(code)).toBeNull()
@@ -1101,7 +1110,7 @@ describe('My event registrations', () => {
       issueMyRegistrationPass: vi.fn().mockResolvedValue({ code: passCode }),
       requestMyRegistrationCancellation: vi.fn().mockResolvedValue(receipt),
     }
-    render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/registrations#records']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     return operations
   }
   it('requires sign-in before reading', async () => {
@@ -1206,7 +1215,7 @@ describe('My event registrations', () => {
       const auth = useAuth()
       return <button onClick={() => void auth.refreshProfile()}>Switch account</button>
     }
-    render(<MemoryRouter initialEntries={['/registrations']}><LocaleProvider>
+    render(<MemoryRouter initialEntries={['/registrations#records']}><LocaleProvider>
       <AuthProvider api={account} operationsApi={operations as never}><SwitchAccount /><App /></AuthProvider>
     </LocaleProvider></MemoryRouter>)
     const user = userEvent.setup()
