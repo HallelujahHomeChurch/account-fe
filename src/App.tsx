@@ -56,7 +56,7 @@ function LayoutContent() {
   const isAuthRoute = isAuthRoutePath(location.pathname)
   const publicSiteUrl = readRuntimeConfig().publicSiteUrl
   const owner = verified ? auth.profile?.id : undefined
-  const {capabilities,status:memberStatus,current:currentMemberAccess,retry}=useMemberAccess(owner,!isAuthRoute,['/profile/member-details','/family','/profile/sections'].includes(location.pathname))
+  const {capabilities,status:memberStatus,current:currentMemberAccess,visibleSession,retry}=useMemberAccess(owner,!isAuthRoute,['/profile/member-details','/family','/profile/sections'].includes(location.pathname))
   const editorTransport = capabilities?.memberProfileEditEnabled && !capabilities.memberDetailsEnabled && owner && auth.api.memberTransportFetch
   const sections = currentMemberAccess?.eligible && editorTransport
   const familyLinks = capabilities?.familyLinksEnabled === true
@@ -238,7 +238,7 @@ function LayoutContent() {
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
               <Route element={<><ProfilePage key={owner} familyPending={inbox.count} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
               <Route path="/profile/member-details" element={memberAllowed || (selfEnabled && memberStatus === 'checking')
-                ? <MemberDetailsPage key={owner} draft={draft} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
+                ? <MemberDetailsPage key={owner} visibleSession={visibleSession} draft={draft} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
                 : sections ? <Navigate replace to="/profile/sections" />
                 : memberStatus === 'unavailable' || (editorTransport && currentMemberAccess?.failed) ? memberRetry

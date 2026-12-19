@@ -1,5 +1,5 @@
 import { memberDeadline } from '../lib/member-deadline'
-import { useEffect, useState, useEffectEvent } from 'react'
+import { useEffect, useRef, useState, useEffectEvent } from 'react'
 import { useAuth } from './auth-context'
 import { useAuthCapabilitiesState } from './use-auth-capabilities'
 import { hasProductAdminAccess, subscribeToProductAccessRefresh } from '../lib/product-account-menu'
@@ -13,6 +13,9 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
   const [access, setAccess] = useState<Access | null>(null)
   const [key, setKey] = useState<{ access: Access; status: Status } | null>(null)
   const current = owner && access?.owner === owner ? access : null
+  const visibleSession = useRef<((signal: AbortSignal) => Promise<boolean>) | null>(null)
+  const activeEditor = useEffectEvent(() => current?.eligible && key?.access === current && key.status === 'allowed'
+    ? { verify: visibleSession.current, scopedAdmin: current.scopedAdmin } : null)
   const onMemberRoute = useEffectEvent(() => memberRoute)
   const rollout = capabilities?.memberDetailsEnabled === true
 
@@ -45,7 +48,25 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
       stop()
       setAccess(null)
     }
-    const refresh = () => {
+    const refresh = (reason: 'focus' | 'resume') => {
+      // A window can regain focus without ever being hidden (e.g. a file picker).
+      // Only an already visible self editor may keep its layout during this check.
+      const editor = reason === 'focus' && !document.hidden ? activeEditor() : null
+      const verify = editor?.verify
+      if (verify && editor) {
+        stop()
+        const controller = new AbortController()
+        request = controller
+        void memberDeadline(controller.signal, async signal => {
+          const access = await operationsApi.getMyAccess(signal)
+          return access.memberDetailsEligible === true &&
+            hasProductAdminAccess([], access) === editor.scopedAdmin && await verify(signal)
+        }).catch(() => false).then(valid => {
+          if (controller.signal.aborted) return
+          if (!valid || visibleSession.current !== verify) refresh('resume')
+        })
+        return
+      }
       suspend()
       if (document.visibilityState === 'hidden') return
       if (onMemberRoute()) timer = setTimeout(check, 60)
@@ -104,6 +125,7 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
   const status = resolveStatus()
   return {
     capabilities,
+    visibleSession,
     status,
     current,
     retry: () => {

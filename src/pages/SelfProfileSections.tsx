@@ -106,12 +106,14 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
   const [familyRevision, setFamilyRevision] = useState(0)
   const refreshFamily = useCallback(() => setFamilyRevision(n => n + 1), [])
   const [pending, setPending] = useState(0)
-  const {hash} = useLocation()
+  const {hash, key: locationKey} = useLocation()
+  const focusedEntry = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (client && hash === '#family' && !paused && (person || failed)) {
+    if (client && hash === '#family' && !paused && (person || failed) && focusedEntry.current !== locationKey) {
+      focusedEntry.current = locationKey
       document.getElementById('family')?.focus()
     }
-  }, [client,hash,paused,person,failed])
+  }, [client,hash,paused,person,failed,locationKey])
 
   const familyCard = client && !paused && <FamilyLinks client={client} contacts={contacts} onPendingChange={setPending} onMutation={refreshFamily} />
   const cards = memberCardMessages[locale]

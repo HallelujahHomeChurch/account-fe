@@ -24,18 +24,19 @@ export function hasProductAdminAccess(permissions: readonly string[], snapshot?:
   return access.status === 'available' && access.destinations.some(item => !destination || item.id === destination)
 }
 
-export function subscribeToProductAccessRefresh(refresh: () => void) {
+export function subscribeToProductAccessRefresh(refresh: (reason: 'focus' | 'resume') => void) {
+  const onFocus = () => refresh('focus')
   const onPageShow = (event: PageTransitionEvent) => {
-    if (event.persisted) refresh()
+    if (event.persisted) refresh('resume')
   }
   const onVisibilityChange = () => {
-    if (document.visibilityState === 'visible') refresh()
+    if (document.visibilityState === 'visible') refresh('resume')
   }
-  window.addEventListener('focus', refresh)
+  window.addEventListener('focus', onFocus)
   window.addEventListener('pageshow', onPageShow)
   document.addEventListener('visibilitychange', onVisibilityChange)
   return () => {
-    window.removeEventListener('focus', refresh)
+    window.removeEventListener('focus', onFocus)
     window.removeEventListener('pageshow', onPageShow)
     document.removeEventListener('visibilitychange', onVisibilityChange)
   }
