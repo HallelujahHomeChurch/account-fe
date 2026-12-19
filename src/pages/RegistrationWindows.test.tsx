@@ -11,14 +11,14 @@ const row = {
   entryId: crypto.randomUUID(), entryVersion: crypto.randomUUID(), state: 'pending',
   mode: 'trial', name: 'Example tester', answers: [{ label: 'First visit', value: 'Yes' }],
 }
-function show(manager: boolean) {
+function show(manager: boolean, selectedEvent?: string) {
   const api = {
-    query: vi.fn().mockResolvedValue({ managed: manager ? [event] : [], rows: [{ ...event, mode: 'none', layout: [] }] }),
+    query: vi.fn().mockResolvedValue({ managed: manager ? [event] : [], rows: [{ ...event, mode: 'none', layout: [] }, ...(selectedEvent ? [{ ...event, eventId: crypto.randomUUID(), title: 'Another conference', mode: 'none', layout: [] }] : [])] }),
     desk: vi.fn().mockImplementation(async ({ mode }) => mode === 'trial' ? { rows: [row], total: 1 } : { rows: [], total: 0 }),
     decide: vi.fn(), reset: vi.fn(), review: vi.fn(), submit: vi.fn(),
   }
   const client = { listRegistrationForms: vi.fn(), reviewRegistrationForm: vi.fn(), submitMyRegistration: vi.fn() }
-  render(<RegistrationWindows owner="owner" send={vi.fn()} client={client} api={api} reload={vi.fn()} />)
+  render(<RegistrationWindows selectedEvent={selectedEvent} owner="owner" send={vi.fn()} client={client} api={api} reload={vi.fn()} />)
   return api
 }
 afterEach(() => {
@@ -134,4 +134,12 @@ it('offers a dependent supplement even when the applicant booked independently',
   const client = {listRegistrationForms:vi.fn(),reviewRegistrationForm:vi.fn(),submitMyRegistration:vi.fn()}
   render(<RegistrationWindows owner="owner" send={vi.fn()} client={client} api={api} reload={vi.fn()} />)
   expect(await screen.findByText(event.eventId + '/' + row.entryId)).toBeVisible()
+})
+
+it('shows only the chosen event and leaves staff tools on the desk', async () => {
+  const api = show(true, event.eventId)
+  expect(await screen.findByText('Annual event')).toBeVisible()
+  expect(screen.queryByText('Another conference')).toBeNull()
+  expect(screen.queryByRole('button', { name: /Registration management/ })).toBeNull()
+  expect(api.desk).not.toHaveBeenCalled()
 })
