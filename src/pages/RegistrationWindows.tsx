@@ -10,6 +10,7 @@ import type { MemberTransportFetch } from '../lib/member-details'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
 
 type Props = {
+  selectedEvent?: string
   api: WindowClient
   client: RegistrationFormClient
   owner: string
@@ -19,7 +20,7 @@ type Props = {
   reload: () => void
 }
 
-export function RegistrationWindows({ api, client, reload, ...member }: Props) {
+export function RegistrationWindows({ api, client, reload, selectedEvent, ...member }: Props) {
   const { locale } = useLocale()
   const w = windowMessages[locale]
   const t = registrationMessages[locale]
@@ -85,21 +86,22 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
       if (positioned.current === target.eventId) return
       positioned.current = target.eventId
       openDesk(undefined)
-      document.getElementById('event-' + target.eventId)?.scrollIntoView?.({ block: 'center' })
+      if (selectedEvent === undefined) document.getElementById('event-' + target.eventId)?.scrollIntoView?.({ block: 'start' })
     }
     locate()
     window.addEventListener('hashchange', locate)
     return () => window.removeEventListener('hashchange', locate)
-  }, [data])
+  }, [data, selectedEvent])
   if (failed) return <div role="alert">{t.failed} <Button onPress={refresh}>{w.retry}</Button></div>
   if (!data) return null
+  const rows = selectedEvent === undefined ? data.rows : data.rows.filter(row => row.eventId === selectedEvent)
   return <div className="grid min-w-0 gap-4">
-    {data.managed.map(row => <div id={'desk-' + row.eventId} tabIndex={-1} key={row.eventId + row.eventVersion}>
+    {selectedEvent === undefined && data.managed.map(row => <div id={'desk-' + row.eventId} tabIndex={-1} key={row.eventId + row.eventVersion}>
       {deskId === row.eventId
         ? <Desk api={api} event={row} refresh={refresh} back={() => openDesk(undefined)} />
         : <Button variant="secondary" onPress={() => openDesk(row.eventId)}>{w.desk} · {row.title}</Button>}
     </div>)}
-    {data.rows.map(row => <Card id={'event-' + row.eventId} key={row.eventId + row.eventVersion + row.mode} className="panel-card settings-card wrap-anywhere">
+    {rows.map(row => <Card id={'event-' + row.eventId} key={row.eventId + row.eventVersion + row.mode} className="panel-card settings-card wrap-anywhere">
       <Card.Header><Card.Title>{row.title}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-3">
         <strong>{row.mode === 'trial' ? w.trial : w[row.phase]}</strong>
@@ -133,7 +135,7 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
           } }} />}
       </Card.Content>
     </Card>)}
-    {!data.rows.length && <p>{t.closed}</p>}
+    {!rows.length && <p>{t.closed}</p>}
   </div>
 }
 

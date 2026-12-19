@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom'
 import { RegistrationWindows } from './RegistrationWindows'
 import { RegistrationFormPilot } from './RegistrationFormPilot'
 import type { MemberTransportFetch } from '../lib/member-details'
@@ -46,6 +47,8 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
   const { operationsApi } = useAuth()
   const { locale, messages } = useLocale()
   const t = registrationMessages[locale]
+  const { hash } = useLocation()
+  const selectedEvent = hash.startsWith('#event-') ? hash.slice(7) : undefined
   const [page, setPage] = useState(1)
   const [data, setData] = useState<MyRegistrationPage>()
   const [error, setError] = useState<Problem>()
@@ -199,15 +202,15 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
       {error && <p className="form-error" role="alert">{error === 'invitation' ? c.invalid : t[error]}</p>}
       {!data && !error && <Skeleton className="account-page-skeleton" label={messages.profile.loading} />}
       {pilot?.selfService && operationsApi.windows && operationsApi.registrationForms
-        ? <RegistrationWindows {...pilot} api={operationsApi.windows} client={operationsApi.registrationForms} reload={() => void request()} />
+        ? <RegistrationWindows selectedEvent={selectedEvent} {...pilot} api={operationsApi.windows} client={operationsApi.registrationForms} reload={() => void request()} />
         : data?.intakeEnabled === false && <p role="status">{t.closed}</p>}
       {import.meta.env.DEV && import.meta.env.VITE_REGISTRATION_PILOT === '1'
         && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
         && pilot && operationsApi.registrationForms && (data || pilot.selfService) && !error &&
         <RegistrationFormPilot key={String(pilot.selfService)} {...pilot} client={operationsApi.registrationForms}
           paused={pilot.checking || !data} intake={data?.intakeEnabled === true} />}
-      {data?.total === 0 && <p role="status">{t.empty}</p>}
-      {data?.rows.map(entry => {
+      {selectedEvent === undefined && data?.total === 0 && <p role="status">{t.empty}</p>}
+      {data?.rows.filter(entry => selectedEvent === undefined || entry.eventId === selectedEvent).map(entry => {
         const labels = participantLabels(entry)
         const eventCode = entry.eventId.slice(0, 8).toUpperCase()
         const entryCode = entry.entryId.slice(0, 8).toUpperCase()
@@ -320,7 +323,7 @@ export function RegistrationsPage({ pilot }: { pilot?: { owner: string; send: Me
           </Card>
         )
       })}
-      {(data || error) && <div className="flex flex-wrap gap-3">
+      {selectedEvent === undefined && (data || error) && <div className="flex flex-wrap gap-3">
         {data && page > 1 && <Button isDisabled={busy} onPress={() => { clear(); setPage(page - 1) }}>{t.prev}</Button>}
         <Button isDisabled={busy} variant="secondary" onPress={() => void request()}>{t.reload}</Button>
         {data && page * pageSize < data.total && <Button isDisabled={busy} onPress={() => { clear(); setPage(page + 1) }}>{t.next}</Button>}
