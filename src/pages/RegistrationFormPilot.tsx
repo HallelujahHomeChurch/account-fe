@@ -27,7 +27,7 @@ type Review = Awaited<ReturnType<RegistrationFormClient['reviewRegistrationForm'
 type Props = {
   editingEvent?: string
   setEditingEvent?: (id: string | undefined) => void
-  scheduled?: { row: RegistrationWindowMember; api: WindowClient; refresh: (submitted?: boolean) => void }
+  scheduled?: { direct?: boolean; row: RegistrationWindowMember; api: WindowClient; refresh: (submitted?: boolean) => void }
   paused?: boolean
   selfService?: boolean
   hasAuthenticator?: boolean
@@ -54,7 +54,7 @@ export function RegistrationFormPilot(props: Props) {
   const { locale, messages } = useLocale()
   const t = formMessages[locale]
   const w = windowMessages[locale]
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(props.scheduled?.direct === true)
   const editing = props.setEditingEvent
   const eventId = props.scheduled?.row.eventId
   useLayoutEffect(() => {
@@ -473,7 +473,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
   return <Card className="panel-card settings-card wrap-anywhere">
     <Card.Content className="grid min-w-0 gap-4">
       {router && <DirtyNavigationGuard dirty={dirty} message={leave} saving={savingPassport} />}
-      <h2 className="text-xl font-semibold">{scheduled ? scheduled.row.title : t.start}</h2>
+      {!scheduled?.direct && <h2 className="text-xl font-semibold">{scheduled ? scheduled.row.title : t.start}</h2>}
       <p>{scheduled ? w.hint : selfService ? m.hint : t.hint}</p>
       {!people.length && !selfService ? <>
         <TextField value={code} onChange={setCode} isDisabled={busy}>

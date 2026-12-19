@@ -129,7 +129,7 @@ export function RegistrationWindows({ api, client, reload, selectedEvent, ...mem
           <p>{t.uncertain}</p>
           <Button variant="secondary" onPress={refresh}>{w.retry}</Button>
         </div> : row.form && row.mode !== 'none' && <RegistrationFormPilot {...member} editingEvent={editingEvent} setEditingEvent={setEditingEvent} selfService client={client} intake={false}
-          paused={member.checking} scheduled={{ row, api, refresh: submitted => {
+          paused={member.checking} scheduled={{ direct: selectedEvent === row.eventId, row, api, refresh: submitted => {
             if (submitted) setUnresolved(previous => new Set(previous).add(row.eventId + '/' + row.mode))
             if (!document.hidden) { refresh(); reload() }
           } }} />}
