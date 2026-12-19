@@ -246,6 +246,8 @@ export type RegistrationReviewScope = {
   surfaceRevision: string
 }
 
+export type AnnualTicketStatus = {entryId:string;revision:string;state:'missing'|'review'|'ready';until:string}
+
 export class MemberSubjectClient extends MemberTransport {
   private self?: string
 
@@ -266,6 +268,30 @@ export class MemberSubjectClient extends MemberTransport {
     this.sessionId = sessionId
     this.self = row.subjectId
     return [{subjectId: row.subjectId, kind: 'self'}]
+  }
+
+  async annualTicket(eventId: string, entryId: string, signal: AbortSignal,
+    amendment?: { revision: string; travelVersion: string; code: string; delegateToOffice: true }): Promise<AnnualTicketStatus> {
+    const subjectId = this.self
+    if (!this.binding || !subjectId || !isRegistrationUuid(eventId) || !isRegistrationUuid(entryId) ||
+      (amendment && (!isRegistrationUuid(amendment.revision) || !isRegistrationUuid(amendment.travelVersion) || amendment.delegateToOffice !== true))) {
+      throw new MemberDetailsError('invalid_scope')
+    }
+    const action = amendment ? {
+      action: 'annual_ticket_amend', ...factor('member_edit', amendment.code),
+      revision: amendment.revision, travelVersion: amendment.travelVersion, delegateToOffice: true,
+    } : { action: 'annual_ticket_status' }
+    const result = await this.request('POST', { purpose: 'member_edit', subjectId, eventId, entryId, ...action }, null, signal, sectionsPath)
+    signal.throwIfAborted()
+    const data = result.payload
+    if (result.status !== 200 || result.sessionId !== this.binding || this.self !== subjectId || result.etag !== null ||
+      !exact(data, ['entryId', 'revision', 'state', 'until']) || data.entryId !== entryId || !isRegistrationUuid(data.revision) ||
+      typeof data.until !== 'string' || !Number.isFinite(Date.parse(data.until)) ||
+      (data.state !== 'missing' && data.state !== 'review' && data.state !== 'ready') ||
+      (amendment && (data.state !== 'review' || data.revision === amendment.revision))) {
+      throw new MemberDetailsError('invalid_response')
+    }
+    return { entryId, revision: data.revision, state: data.state, until: data.until }
   }
 
   async reviewRegistration(scope: RegistrationReviewScope, fields: readonly RegistrationField[], code: string, signal: AbortSignal) {

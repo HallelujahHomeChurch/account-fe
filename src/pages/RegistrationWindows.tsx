@@ -1,3 +1,4 @@
+import { AnnualTicket } from '../components/AnnualTicket'
 import { Button, Card } from '@hallelujahhomechurch/ui'
 import { useEffect, useRef, useState } from 'react'
 import type { RegistrationWindowDesk, RegistrationWindowDeskRow, RegistrationWindowMemberList, RegistrationWindowMode, RegistrationWindowSummary } from '@hallelujahhomechurch/operations-client'
@@ -86,6 +87,11 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
         {row.mode === 'trial' && <p role="status">{w.trialHint}</p>}
         {row.layout.filter(block => block.Kind !== 'heading').map((block, i) => <p key={i}>{block.Text}</p>)}
         {row.mode !== 'trial' && <p>{w.family}</p>}
+        {row.receipt?.mode === 'live' && row.phase !== 'paused' && row.mode !== 'trial' &&
+          (row.receipt.state === 'pending' || row.receipt.state === 'confirmed') &&
+          'ticketFollowUp' in row && row.ticketFollowUp === true &&
+          <AnnualTicket key={member.owner + row.receipt.entryId + row.receipt.entryVersion}
+            {...member} eventId={row.eventId} entryId={row.receipt.entryId} />}
         {row.receipt ? <div role="status">
           <strong>{w[row.receipt.mode]} · {{ ...t, ...w }[row.receipt.state]}</strong>
           <p>{format(row.receipt.submittedAt)} · {t.entry} {row.receipt.entryId.slice(0, 8).toUpperCase()}</p>

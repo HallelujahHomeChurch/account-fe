@@ -91,6 +91,14 @@ function fixture(scenario = '', serverOffset?: number) {
           {name:'Example', mobile:'+886900000000', ...(scenario === 'contact-extra' && {address:'unexpected'})}
       Object.assign(response, { etag: '', payload })
     }
+    if (request.payload?.action?.startsWith('annual_ticket_')) {
+      Object.assign(response, {etag:'',payload:{
+        entryId:scenario === 'wrong-entry' ? crypto.randomUUID() : request.payload.entryId,
+        state:request.payload.action==='annual_ticket_status'?'missing':'review',
+        revision:crypto.randomUUID(),until:'2097-01-01T00:00:00Z',
+        ...(scenario === 'leak' && {passportNumber:'private'}),
+      }})
+    }
     if (request.payload?.action === 'review_registration') {
       Object.assign(response, { etag: '', payload: {
         values: scenario === 'excess' ? {name:'Example',phone:'123'} : scenario === 'empty-value' ? {name:' '} : {name:'Example'},
@@ -119,7 +127,7 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' || request.payload?.action === 'review_registration' || request.payload?.action?.startsWith('annual_ticket_') ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
@@ -550,6 +558,25 @@ describe('self profile review for one registration preview', () => {
     setSession('b'.repeat(64))
     await expect(client.reviewRegistration(scope, ['name'], '123452', signal)).rejects.toMatchObject({code:'session_changed'})
     expect(calls).toHaveLength(2)
+  })
+  it('binds the passport supplement to the original entry and current profile session', async () => {
+    const {send,requests,calls,setSession} = fixture('ok')
+    const client = new MemberSubjectClient(send,subject)
+    const entry=crypto.randomUUID()
+    await client.registrationSubjects(signal)
+    const status=await client.annualTicket(scope.eventId,entry,signal)
+    const amendment={revision:status.revision,travelVersion:crypto.randomUUID(),code:'123457',delegateToOffice:true as const}
+    const saved=await client.annualTicket(scope.eventId,entry,signal,amendment)
+    expect(saved.state).toBe('review')
+    expect(requests[2].payload).toEqual({subjectId:subject,eventId:scope.eventId,entryId:entry,purpose:'member_edit',action:'annual_ticket_amend',revision:status.revision,travelVersion:amendment.travelVersion,delegateToOffice:true,mfaCode:'123457'})
+    expect(JSON.stringify(calls)).not.toContain('annual_ticket_amend')
+    setSession('b'.repeat(64))
+    await expect(client.annualTicket(scope.eventId,entry,signal,amendment)).rejects.toMatchObject({code:'session_changed'})
+    for(const mode of ['wrong-entry','leak']){
+      const wrong=new MemberSubjectClient(fixture(mode).send,subject)
+      await wrong.registrationSubjects(signal)
+      await expect(wrong.annualTicket(scope.eventId,entry,signal)).rejects.toThrow()
+    }
   })
   it('discovers only self without consuming the code for event review', async () => {
     const { send, requests } = fixture('ok')

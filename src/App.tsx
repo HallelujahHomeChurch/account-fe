@@ -8,7 +8,7 @@ import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
 import { CalendarDays, Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from './auth/auth-context'
@@ -72,7 +72,8 @@ function LayoutContent() {
   const memberAllowed=memberStatus==='allowed'
   const embeddedFamily = selfEnabled && familyLinks && !!familyClient && memberAllowed
   const familyPath = embeddedFamily ? '/profile/member-details#family' : '/family'
-  const selfReview = selfEnabled && (memberAllowed || memberStatus === 'checking') && auth.api.memberTransportFetch
+  const memberSend = useMemo(() => auth.api.memberTransportFetch?.bind(auth.api), [auth.api])
+  const selfReview = selfEnabled && (memberAllowed || memberStatus === 'checking') && memberSend
   const mfa = auth.profile?.mfa
   const hasAuthenticator = mfa?.enabled === true && (!mfa.methods || mfa.methods.some(method => method.type === 'totp'))
   const [draft]=useState(()=>new MemberDraft())
@@ -266,7 +267,7 @@ function LayoutContent() {
                 : !capabilities || ((familyLinks || familyReview) && !currentMemberAccess) ? <Skeleton className="account-page-skeleton" label={t.profile.loading} />
                 : <Navigate replace to="/profile" />} />
               <Route element={owner ? <RegistrationsPage key={owner} pilot={selfReview
-                ? { owner, send: selfReview.bind(auth.api), selfService: true, hasAuthenticator, checking: !memberAllowed }
+                ? { owner, send: selfReview, selfService: true, hasAuthenticator, checking: !memberAllowed }
                 : sections ? { owner, send: sections.bind(auth.api) } : undefined} /> : <Navigate replace to="/profile" />} path="/registrations" />
               <Route element={<SecurityPage key={owner} />} path="/security" />
               <Route element={<Navigate replace to="/security#devices" />} path="/devices" />

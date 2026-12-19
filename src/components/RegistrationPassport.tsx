@@ -15,10 +15,11 @@ const copy = {
   ja:['旅券情報を読み込む・入力する','変更は申込取消後も会員情報に残ります。事務局への共有には別途同意が必要です。','架空の情報のみ入力してください。旅券情報の取得・保存は行いません。','旅券情報を確認','会員情報に保存して確認'],
   ko:['여권 정보 불러오기 또는 입력','변경 사항은 신청 취소 후에도 회원 정보에 남습니다. 사무실과 공유하려면 별도 동의가 필요합니다.','가상 정보만 입력하세요. 여권 정보를 읽거나 저장하지 않습니다.','여권 정보 확인','회원 정보에 저장하고 확인'],
 }
-const fields = ['passportFamilyName','passportGivenName','passportNumber','passportExpiry'] as const
-type Props = { onSaving:(saving:boolean)=>void; owner:string; subject:string; session:string; send:MemberTransportFetch; trial:boolean; onReady:(ready:boolean)=>void }
+const mainFields = ['passportFamilyName','passportGivenName','passportNumber','passportExpiry'] as const
+type Props = { onVersion?:(version:string)=>void; onSaving:(saving:boolean)=>void; owner:string; subject:string; session:string; send:MemberTransportFetch; trial:boolean; onReady:(ready:boolean)=>void }
 
-export function RegistrationPassport({ onSaving, owner, subject, session, send, trial, onReady }: Props) {
+export function RegistrationPassport({ onVersion, onSaving, owner, subject, session, send, trial, onReady }: Props) {
+  const fields = onVersion ? [...mainFields, 'nationality', 'issuingCountry'] as const : mainFields
   const {locale} = useLocale()
   const t = sectionMessages[locale]
   const [load,notice,sample,confirm,save] = copy[locale]
@@ -49,11 +50,17 @@ export function RegistrationPassport({ onSaving, owner, subject, session, send, 
         setValues(result.values)
         return
       }
+      let version = editor?.etag?.slice(1,-1)
       if (!trial && editor && changed) {
         onSaving(true)
-        await memberDeadline(controller.signal, signal=>pending ? editor.client.reconcile(signal,null) :
+        const saved = await memberDeadline(controller.signal, signal=>pending ? editor.client.reconcile(signal,null) :
           editor.client.patch(changes,editor.etag,signal,null))
         controller.signal.throwIfAborted()
+        version = saved?.version
+      }
+      if (onVersion) {
+        if (!version || trial) throw new Error('version')
+        onVersion(version)
       }
       setValues({})
       setEditor(undefined)
@@ -78,7 +85,7 @@ export function RegistrationPassport({ onSaving, owner, subject, session, send, 
       <p>{trial ? sample : notice}</p>
       {(trial || editor) && fields.map(k=><label key={k} className="grid min-w-0 gap-1">{t[k]}
         <input autoComplete="off" spellCheck={false} required disabled={busy || pending} className="min-w-0 w-full rounded-lg border p-2"
-          type={k==='passportExpiry'?'date':'text'} maxLength={k==='passportNumber'?64:128}
+          type={k==='passportExpiry'?'date':'text'} maxLength={k==='passportNumber'?64:k==='nationality'||k==='issuingCountry'?96:128}
           value={values[k] ?? ''} onChange={e=>setValues({...values,[k]:e.target.value})}/>
       </label>)}
       {error && <p role="alert">{error}</p>}

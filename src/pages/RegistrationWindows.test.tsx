@@ -100,3 +100,27 @@ it('allows only one scheduled editor to own navigation protection at a time',asy
   fireEvent.click(screen.getByRole('button',{name:'Clear and close'}))
   expect(screen.getAllByRole('button',{name:'Use my member details'}).every(button=>!button.hasAttribute('disabled'))).toBe(true)
 })
+
+vi.mock('../components/AnnualTicket', () => ({
+  AnnualTicket: ({ eventId, entryId }: { eventId: string; entryId: string }) => <span>{eventId}/{entryId}</span>,
+}))
+
+it.each([
+  ['closed', 'live', 'pending', true, true],
+  ['closed', 'live', 'confirmed', true, true],
+  ['paused', 'live', 'pending', true, false],
+  ['open', 'trial', 'pending', true, false],
+  ['closed', 'live', 'canceled', true, false],
+  ['closed', 'live', 'confirmed', false, false],
+] as const)('binds ticket follow-up to the original receipt (%s %s %s %s)', async (phase, mode, state, ticketFollowUp, visible) => {
+  const receipt = { ...row, mode, state, submittedAt: event.opensAt }
+  const api = {
+    query: vi.fn().mockResolvedValue({ managed: [], rows: [{ ...event, phase, mode: 'none', layout: [], receipt, ticketFollowUp }] }),
+    desk: vi.fn(), decide: vi.fn(), reset: vi.fn(), review: vi.fn(), submit: vi.fn(),
+  }
+  const client = { listRegistrationForms: vi.fn(), reviewRegistrationForm: vi.fn(), submitMyRegistration: vi.fn() }
+  render(<RegistrationWindows owner="owner" send={vi.fn()} client={client} api={api} reload={vi.fn()} />)
+  await screen.findByText(event.title)
+  expect(Boolean(screen.queryByText(event.eventId + '/' + row.entryId))).toBe(visible)
+  expect(api.submit).not.toHaveBeenCalled()
+})
