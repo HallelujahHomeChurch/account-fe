@@ -612,13 +612,28 @@ describe('AccountApi', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
-  it('never follows photo redirects or retries the encrypted POST', async () => {
+  it.each([
+    ['/member-profile/passport-photo', 'POST'],
+    ['/member-profile/sections', 'POST'],
+    ['/member-profile/sections', 'PUT'],
+    ['/member-details', 'PUT'],
+    ['/member-details', 'DELETE'],
+  ] as const)('preserves the origin without page details, redirects or replay for %s %s', async (path, method) => {
     const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ csrf_token: 'synthetic' })).mockResolvedValueOnce(new Response(null, { status: 401 }))
     const api = new AccountApi({ baseUrl: '/api/account/v1', fetcher })
-    await api.memberTransportFetch('/member-profile/passport-photo', { method: 'POST' })
+    await api.memberTransportFetch(path, { method })
     expect(fetcher).toHaveBeenCalledTimes(2)
-    expect(fetcher).toHaveBeenLastCalledWith('/api/account/v1/member-profile/passport-photo', expect.objectContaining({
-      credentials: 'include', cache: 'no-store', mode: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer',
+    expect(fetcher).toHaveBeenLastCalledWith('/api/account/v1' + path, expect.objectContaining({
+      credentials: 'include', cache: 'no-store', mode: 'same-origin', redirect: 'error', referrerPolicy: 'strict-origin',
+    }))
+  })
+
+  it('limits family changes to same-origin requests with no referring page details', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ csrf_token: 'synthetic' })).mockResolvedValueOnce(jsonResponse({ ok: true }))
+    const api = new AccountApi({ baseUrl: '/api/account/v1', fetcher, getAccessToken: () => 'synthetic' })
+    await api.family.changeFamilyLink({ action: 'withdraw_email' })
+    expect(fetcher).toHaveBeenLastCalledWith('/api/account/v1/me/family/links', expect.objectContaining({
+      mode: 'same-origin', redirect: 'error', referrerPolicy: 'strict-origin',
     }))
   })
 
