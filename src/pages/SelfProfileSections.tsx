@@ -371,9 +371,54 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
     if (!link || busy) return
     if (paused && dirty) return
     if (paused || changedFamily) { refreshLink(); return }
-    const timer = setTimeout(refreshLink,60_000)
-    return () => clearTimeout(timer)
-  }, [link, paused, busy, familyRevision, refreshLink, refresh, dirty])
+  }, [link, paused, busy, familyRevision, refreshLink, dirty])
+
+  // A periodic check must not unmount the card, move focus, or replace a
+  // draft. Use a separate client so a late read cannot change the write etag.
+  useLayoutEffect(() => {
+    if (!link || !person || paused || busy) return
+    let active: AbortController | undefined
+    async function sync(subject: ProfileSubject) {
+      if (document.hidden || request.current || active) return
+      const attempt = new AbortController()
+      active = attempt
+      const signal = attempt.signal
+      try {
+        let replacement: Editor | undefined
+        if (!dirty) {
+          const client = new MemberSectionClient(send, owner, {
+            purpose: 'member_edit', subjectId: subject.subjectId, section: 'emergency',
+          }, session)
+          const next = await client.read(selfEmergencyFields, signal, null)
+          if (signal.aborted) return
+          if (client.binding !== session) return lock()
+          if (next.values.emergencyLinkId !== link) {
+            // A different source must never inherit the old preview.
+            setSaved(false)
+            setPreview(undefined)
+            setEditor({client, original:next.values, etag:next.etag})
+            setValues(next.values)
+            setPhone(splitMobile(next.values.emergencyMobile ?? null))
+            return
+          }
+          if (next.etag !== editor?.etag) replacement = {client, original:next.values, etag:next.etag}
+        }
+        const next = await loadContact(link,signal).catch(() => null)
+        if (signal.aborted) return
+        if (replacement) setEditor(replacement)
+        setPreview(previous => previous && next && previous.name === next.name &&
+          previous.mobile === next.mobile && previous.relationship === next.relationship ? previous : next)
+      } catch (error) {
+        if (signal.aborted) return
+        if (error instanceof MemberDetailsError && [401,403].includes(error.status)) return lock()
+        setPreview(null)
+      } finally {
+        active = undefined
+      }
+    }
+    const timer = window.setInterval(() => void sync(person),60_000)
+    return () => { clearInterval(timer); active?.abort() }
+  }, [link, person, paused, busy, dirty, editor?.etag, send, owner, session, lock, loadContact, refresh, familyRevision])
   function validate() {
     if (!changed) return true
     if (link && !preview) return false
