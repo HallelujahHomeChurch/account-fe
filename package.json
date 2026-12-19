@@ -20,7 +20,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@hallelujahhomechurch/account-client": "1.1.77",
+    "@hallelujahhomechurch/account-client": "1.1.78",
     "@hallelujahhomechurch/operations-client": "1.1.73",
     "@hallelujahhomechurch/preferences": "1.0.47",
     "@hallelujahhomechurch/ui": "1.1.77",

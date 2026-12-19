@@ -238,7 +238,12 @@ sharing is a separate opt-in.
 of `family_review_enabled` for dependent applications. Both require member
 eligibility. Enter the verified email of a family member. The generic acknowledgement
 does not reveal whether it matched. Only the recipient sees a pending invitation
-in their account, valid for 7 days. The optional nickname lookup shows
+in their account, valid for 7 days. Senders see a separate masked receipt
+even for unmatched addresses. Only this receipt can withdraw that send.
+Decline cannot remove an accepted link. The family card groups received,
+linked and sent rows and refreshes on return and every visible minute
+without closing an active dialog. Only received requests count in navigation.
+The optional nickname or email fragment lookup shows
 eligible members who have not disabled search and a masked email. The
 family-only setting lives in Personalization above email notifications.
 Read the saved value from Account, including after a change. A selection submits an opaque
