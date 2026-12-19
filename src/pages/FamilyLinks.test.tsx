@@ -8,7 +8,7 @@ const linkId = crypto.randomUUID()
 const other = crypto.randomUUID()
 const pending = crypto.randomUUID()
 const linked = { state: 'linked', linkId, displayName: 'First', autoJoin: true, mutualAutoJoin: true }
-const invitation = { ...linked, linkId: pending, displayName: 'Pending', state: 'confirm', expiresAt: new Date(Date.now() + 900_000).toISOString() }
+const invitation = { ...linked, linkId: pending, displayName: 'Pending', state: 'confirm', expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }
 const contact = { name: 'Example Contact', mobile: '+886900000000' }
 
 function setup() {
@@ -38,6 +38,7 @@ it('uses independent opt-in on each invitation and confirmation, and refreshes t
   render(<FamilyLinks client={client} contacts={contacts} onPendingChange={count}/>)
   await click('Invite family')
   expect(count).toHaveBeenLastCalledWith(1)
+  expect(screen.getByText(/accept within 7 days.*email notification/)).toBeVisible()
   expect(screen.getByRole('switch')).not.toBeChecked()
   fireEvent.change(screen.getByLabelText(/verified email/),{target:{value:'test@example.invalid'}})
   await userEvent.click(screen.getByRole('switch'))
