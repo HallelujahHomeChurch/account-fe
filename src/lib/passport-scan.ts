@@ -1,3 +1,4 @@
+import { drawBand } from './passport-band'
 import { createWorker, OEM, PSM } from 'tesseract.js'
 import workerPath from 'tesseract.js/dist/worker.min.js?url'
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url'
@@ -21,6 +22,25 @@ export async function scanPassport(file: File, signal: AbortSignal) {
     signal.throwIfAborted()
     const ctx = canvas.getContext('2d',{alpha:false})
     if (!ctx) return
+    if (drawBand(image,ctx)) {
+      const result = await worker.recognize(canvas)
+      signal.throwIfAborted()
+      const parsed = readTD3(result.data.text)
+      if (parsed) return parsed
+      // A different glyph size helps with thin strokes after rotation.
+      const scaled = document.createElement('canvas')
+      scaled.width = Math.round(canvas.width * 0.75)
+      scaled.height = Math.round(canvas.height * 0.75)
+      const target = scaled.getContext('2d')
+      if (target) {
+        target.drawImage(canvas,0,0,scaled.width,scaled.height)
+        const retry = await worker.recognize(scaled)
+        signal.throwIfAborted()
+        const reading = readTD3(retry.data.text)
+        if (reading) return reading
+      }
+    }
+    // Retain the original fixed crops for low contrast or cluttered pages.
     for (const [fraction,width] of [[0.27,1800],[0.32,1350],[0.42,2050]]) {
       const height = Math.round(image.height*fraction)
       canvas.width = Math.min(image.width*2,width)

@@ -72,6 +72,8 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .account-document.member-details-page {
+  /* Keep absolute accessibility inputs within the independently scrolling panel. */
+  position: relative;
   container: member / inline-size;
   width: min(100%, 820px);
   gap: 6px;

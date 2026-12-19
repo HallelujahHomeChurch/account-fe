@@ -1,7 +1,7 @@
+import { memberCardMessages } from '../i18n/member-cards'
 import { scanCopy } from '../i18n/passport-scan'
 import { PassportScan } from '../components/PassportScan'
 import type { PassportReading } from '../lib/passport-mrz'
-import { memberCardMessages } from '../i18n/member-cards'
 import { AlertDialog, Button, Dialog, FileUploadField, Input, Label, TextField } from '@hallelujahhomechurch/ui'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocale } from '../i18n/locale-context'
@@ -33,6 +33,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   }) }
   const [status, setStatus] = useState(client.status)
   const [file, setFile] = useState<File>()
+  const [scanFile, setScanFile] = useState<File>()
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<Problem>()
@@ -49,6 +50,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   useLayoutEffect(() => { onDirty?.(!!file || resizing || busy) }, [file, resizing, busy, onDirty])
   useLayoutEffect(() => {
     const stop = () => {
+      setScanFile(undefined)
       setCode('')
       setPreview(undefined)
       if (request.current) {
@@ -91,6 +93,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
       preparing.current?.abort()
       setResizing(false)
       setStatus(undefined)
+      setScanFile(undefined)
       setCode('')
       setPreview(undefined)
       setFile(undefined)
@@ -103,6 +106,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   async function choose(next?: File) {
     if ((!selfService && document.hidden) || request.current) return
     preparing.current?.abort()
+    setScanFile(undefined)
     if (selfService && next) {
       const attempt = new AbortController()
       preparing.current = attempt
@@ -131,12 +135,14 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
     if (document.hidden || request.current || !canSubmit) return
     const attempt = new AbortController()
     request.current = attempt
+    if (selfService && action === 'upload') setScanFile(file)
     setBusy(true)
     setProblem(undefined)
     setCode('')
     try {
       const result = await client.perform(action, selfService ? null : code, attempt.signal, action === 'upload' ? file : undefined)
       if (attempt.signal.aborted || document.hidden) return
+      if (action === 'delete') setScanFile(undefined)
       if (result) setPreview(result)
     } catch (error) {
       if (attempt.signal.aborted) return
@@ -156,31 +162,37 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
     }
   }
 
+  // A native camera can deliver the selection before the tab becomes visible.
+  // Consume it once and never retry an uncertain write on resume.
+  useLayoutEffect(() => {
+    if (selfService && file && status && canSubmit) void submit('upload')
+  })
+
   return <>
     {!selfService && <h2 className="font-bold">{person} · {t.title}</h2>}
     <p>{t.hint}</p>
-    <p className="font-semibold" role="status">{busy || resizing ? messages.profile.loading : status && (expiresAt
+    <p className="font-semibold" role="status">{selfService && file && busy ? labels.uploading : busy || resizing ? messages.profile.loading : status && (expiresAt
       ? selfService ? labels.retained : t.until + ' ' + new Date(expiresAt * 1000).toLocaleString(locale)
       : t.empty)}</p>
     {problem && <p role="alert">{t[problem]}</p>}
     {status && <>
       {apply && <p className="text-sm text-[var(--color-muted)]">{scanCopy[locale][0]}</p>}
       <FileUploadField label={t.select} description={t.format} accept={selfService ? "image/*" : "image/jpeg,image/png"}
-        items={file ? [{ id: 'photo', name: t.selected, size: file.size, type: file.type }] : []}
+        items={file && !selfService ? [{ id: 'photo', name: t.selected, size: file.size, type: file.type }] : []}
         maxFiles={1} isDisabled={busy || resizing} removeLabel={() => t.discard}
         labels={{ add: t.select, drop: t.drop, selectedFiles: t.selected, tooManyFiles: t.format,
           totalSizeExceeded: t.format, filesAdded: () => t.selected, fileRemoved: () => t.discarded }}
         onFilesAdded={files => void choose(files[0])} onRemove={() => void choose()} />
-      {apply && file && !paused && <PassportScan file={file} apply={apply} disabled={busy || !!scanDisabled}/>}
     </>}
+    {apply && scanFile && !paused && <PassportScan file={scanFile} apply={apply} disabled={!!scanDisabled}/>}
     {!paused && (!selfService || !status || !!expiresAt || !!file) && <>
       {!selfService && <TextField value={code} onChange={setCode} isDisabled={busy}>
         <Label>{sectionMessages[locale].code}</Label>
         <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} />
       </TextField>}
       {!status && <Button isDisabled={!canSubmit} onPress={() => void submit('status')}>{t.check}</Button>}
-      {file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{selfService ? cards.upload : t.upload}</Button>}
-      {expiresAt && <>
+      {!selfService && file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{t.upload}</Button>}
+      {expiresAt && !(selfService && file) && <>
         {!file && <Button isDisabled={!canSubmit} onPress={() => void submit('preview')}>{selfService ? cards.preview : t.preview}</Button>}
         <AlertDialog closeLabel={messages.security.cancel} title={file ? t.replace : t.remove} description={person + ' · ' + (file ? t.replaceHint : t.removeHint)}
           confirmLabel={file ? t.replace : t.remove} cancelLabel={messages.security.cancel}

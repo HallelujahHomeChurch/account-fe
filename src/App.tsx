@@ -8,7 +8,7 @@ import { RegistrationsPage } from './pages/RegistrationsPage'
 import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
-import { CalendarDays, Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react'
+import { Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
@@ -41,7 +41,7 @@ import { SecurityPage } from './pages/SecurityPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { NativeAuthCompletePage } from './pages/NativeAuthCompletePage'
 import { PolicyAcceptancePage } from './pages/PolicyAcceptancePage'
-import { bookingDestination } from './lib/booking-destination'
+
 import { hasProductAdminAccess, productAccountDestinations } from './lib/product-account-menu'
 import { useMemberSlots } from './auth/use-member-slots'
 import { useMemberAccess } from './auth/use-member-access'
@@ -53,15 +53,8 @@ function LayoutContent() {
   const navigate = useNavigate()
   const { locale, messages: t } = useLocale()
   const location = useLocation()
-  useEffect(() => {
-    const required = () => { if (location.pathname === '/resources' || location.pathname.startsWith('/resources/')) navigate(`/legal?return_to=${encodeURIComponent(location.pathname)}`) }
-    window.addEventListener('hhc:legal-required', required)
-    return () => window.removeEventListener('hhc:legal-required', required)
-  }, [location.pathname, navigate])
   const isAuthRoute = isAuthRoutePath(location.pathname)
-  const isResourceRoute = location.pathname === '/resources' || location.pathname.startsWith('/resources/')
   const publicSiteUrl = readRuntimeConfig().publicSiteUrl
-  const [resourceLookupFailed, setResourceLookupFailed] = useState(false)
   const owner = verified ? auth.profile?.id : undefined
   const {capabilities,status:memberStatus,current:currentMemberAccess,retry}=useMemberAccess(owner,!isAuthRoute,['/profile/member-details','/family','/profile/sections'].includes(location.pathname))
   const editorTransport = capabilities?.memberProfileEditEnabled && !capabilities.memberDetailsEnabled && owner && auth.api.memberTransportFetch
@@ -87,17 +80,6 @@ function LayoutContent() {
   },[location.pathname,auth.status,memberStatus,draft,owner])
   useEffect(()=>()=>draft.clear(),[draft])
 
-  useEffect(() => {
-    setResourceLookupFailed(false)
-    if (isAuthRoute || !verified || !auth.profile) return
-    let active = true
-    const remember = auth.presentation.capture(auth.profile.id)
-    auth.operationsApi.listMyResources()
-      .then((resources) => { if (active) remember('resources', resources.length > 0 ? ['resources'] : []) })
-      .catch(() => { if (active) setResourceLookupFailed(true) })
-    return () => { active = false }
-  }, [auth.operationsApi, auth.presentation, auth.profile, isAuthRoute, isResourceRoute, verified])
-
   // Reserve the member slot during verification without creating a navigable route.
   const inboxPath = familyPath.split('#')[0]
   const inbox = useFamilyInbox(owner, familyLinks ? familyClient : undefined, location.pathname === inboxPath)
@@ -119,7 +101,6 @@ function LayoutContent() {
   ]
   const moreItems = [
     ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
-    ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ icon: CalendarDays, label: t.nav.resourceReservations, path: '/resources' }] : []),
     ...(slots.family ? [{ icon: UserRound, label: slots.family === 'review' ? familyMessages[locale].title : familyTitle, path: '/family' }] : []),
   ]
 
@@ -142,7 +123,6 @@ function LayoutContent() {
       ['password', t.security.password], ['linked-accounts', t.security.signInMethods], ['mfa', t.security.authenticatorApp], ['devices', t.nav.devices],
     ].map(([id, label]) => ({ id, label, category: t.nav.security, keywords: id === 'mfa' ? ['MFA', '2FA'] : [], to: `/security#${id}` })),
     ...(capabilities?.emailCorrectionEnabled ? [{ id: 'data-requests', label: emailCorrectionMessages[locale].title, category: t.search.more, keywords: [emailCorrectionMessages[locale].requestEmailChange], to: '/data-requests' }] : []),
-    ...(auth.navigation?.sources.resources?.ids.includes('resources') ? [{ id: 'resources', label: t.nav.resourceReservations, category: t.search.more, keywords: [], to: '/resources' }] : []),
     ...(memberAllowed ? [{ id: 'member-details', label: memberDetailsMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/member-details' }] : []),
     ...(sections ? [{ id: 'profile-sections', label: sectionMessages[locale].title, category: t.nav.personalInfo, keywords: [], to: '/profile/sections' }] : []),
     ...(familyClient ? [{ id: 'family', label: familyTitle, category: t.search.more, keywords: [], to: familyPath }] : []),
@@ -253,9 +233,6 @@ function LayoutContent() {
         <div className="account-content">
           <main className="main-panel">
             <AccountSectionFocus />
-            {resourceLookupFailed && !isResourceRoute ? <p className="form-error" role="alert">
-              {t.resources.loadFailed} <Link to="/resources">{t.nav.resourceReservations}</Link>
-            </p> : null}
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
@@ -325,15 +302,8 @@ export function PostLoginContinuation() {
   return <Skeleton className="account-page-skeleton" label={t.profile.loading} />
 }
 
-function BookingHandoff({destination,label}: {destination:string;label:string}) {
-  useEffect(() => { window.location.replace(destination) }, [destination])
-  return <main><a href={destination}>{label}</a></main>
-}
 export default function Layout() {
   const { messages: t } = useLocale()
-  const location=useLocation()
-  const destination=bookingDestination(location.pathname)
-  if (destination) return <BookingHandoff destination={destination} label={t.nav.resourceReservations} />
   return (
     <ToastProvider dismissLabel={t.site.dismissNotification} regionLabel={t.site.notifications}>
       <AnalyticsBoundary><LayoutContent /></AnalyticsBoundary>

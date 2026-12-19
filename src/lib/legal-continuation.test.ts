@@ -4,7 +4,7 @@ it('accepts only bounded resource routes or fixed public-site destinations', () 
   expect(legalContinuation('https://booking.alive.org.tw/resources/room', 'account.alive.org.tw')).toBe('https://booking.alive.org.tw/resources/room')
   expect(legalContinuation('https://booking.alive.org.tw/', 'account.alive.org.tw')).toBe('https://booking.alive.org.tw/')
   expect(legalContinuation('/booking/liff/venue')).toBeNull()
-  expect(legalContinuation('/resources/room')).toBe('/resources/room')
+  expect(legalContinuation('/resources/room')).toBeNull()
   expect(legalContinuation('https://www.alive.org.tw/en/member-videos')).toBe(
     'https://www.alive.org.tw/en/member-videos',
   )
