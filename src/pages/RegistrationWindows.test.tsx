@@ -34,6 +34,7 @@ it('shows the schedule but no trial or management actions to a regular member', 
 it('keeps trial decisions and clearing restricted to the selected desk', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const api = show(true)
+  await waitFor(() => expect(api.desk).toHaveBeenCalledWith({ eventId: event.eventId, mode: 'live', page: 1, size: 20 }, expect.any(AbortSignal)))
   fireEvent.click(await screen.findByText('Trial registration (1)'))
   expect(await screen.findByText('First visit · Yes')).toBeVisible()
   fireEvent.click(screen.getByText('Approve'))
@@ -42,6 +43,7 @@ it('keeps trial decisions and clearing restricted to the selected desk', async (
   }))
   confirm.mockReturnValue(false)
   fireEvent.click(await screen.findByText('Clear trials'))
+  expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Annual event · 1 · '))
   expect(api.reset).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText('Registration (0)'))
   await waitFor(() => expect(api.desk).toHaveBeenLastCalledWith({ eventId: event.eventId, mode: 'live', page: 1, size: 20 }, expect.any(AbortSignal)))

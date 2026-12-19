@@ -42,11 +42,16 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
     })
     return () => { controller.abort(); window.clearTimeout(timer) }
   }, [api, generation])
+  useEffect(() => {
+    if (!data) return
+    const target = data.rows.find(row => window.location.hash === '#event-' + row.eventId)
+    if (target) document.getElementById('event-' + target.eventId)?.scrollIntoView?.({ block: 'center' })
+  }, [data])
   if (failed) return <div role="alert">{t.failed} <Button onPress={refresh}>{w.retry}</Button></div>
   if (!data) return null
   return <div className="grid min-w-0 gap-4">
     {data.managed.map(row => <Desk key={row.eventId + row.eventVersion} api={api} event={row} refresh={refresh} />)}
-    {data.rows.map(row => <Card key={row.eventId + row.eventVersion + row.mode} className="panel-card settings-card wrap-anywhere">
+    {data.rows.map(row => <Card id={'event-' + row.eventId} key={row.eventId + row.eventVersion + row.mode} className="panel-card settings-card wrap-anywhere">
       <Card.Header><Card.Title>{row.title}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-3">
         <strong>{row.mode === 'trial' ? w.trial : w[row.phase]}</strong>
@@ -70,7 +75,7 @@ function Desk({ api, event, refresh }: { api: WindowClient; event: RegistrationW
   const { locale } = useLocale()
   const t = registrationMessages[locale]
   const w = windowMessages[locale]
-  const [mode, select] = useState<RegistrationWindowMode>()
+  const [mode, select] = useState<RegistrationWindowMode | undefined>('live')
   const [page, setPage] = useState(1)
   const [list, setList] = useState<RegistrationWindowDesk>()
   const [failed, setFailed] = useState(false)
@@ -90,7 +95,7 @@ function Desk({ api, event, refresh }: { api: WindowClient; event: RegistrationW
     setList(undefined); setFailed(false); select(next); setPage(number); bump(n => n + 1)
   }
   async function change(row?: RegistrationWindowDeskRow, decision: 'approve' | 'reject' = 'approve') {
-    if (!mode || busy || !window.confirm(row ? w[decision] + ' · ' + row.name + ' · ' + w[mode] : w.warning)) return
+    if (!mode || busy || !window.confirm(row ? w[decision] + ' · ' + row.name + ' · ' + w[mode] : event.title + ' · ' + list?.total + ' · ' + w.warning)) return
     setBusy(true)
     try {
       if (row) await api.decide({ eventId, mode, entryId: row.entryId, entryVersion: row.entryVersion, decision })
@@ -104,7 +109,7 @@ function Desk({ api, event, refresh }: { api: WindowClient; event: RegistrationW
     <Card.Header><Card.Title>{w.desk} · {event.title}</Card.Title></Card.Header>
     <Card.Content className="grid gap-3">
       <div className="flex flex-wrap gap-2">
-        {(['trial', 'live'] as const).map(key => <Button key={key} variant={mode === key ? 'primary' : 'secondary'} isDisabled={busy}
+        {(['live', 'trial'] as const).map(key => <Button key={key} variant={mode === key ? 'primary' : 'secondary'} isDisabled={busy}
           onPress={() => load(key)}>{w[key]} ({key === 'trial' ? event.trialCount : event.liveCount})</Button>)}
       </div>
       {failed && <p role="alert">{t.failed} <Button onPress={() => load(mode, page)}>{w.retry}</Button></p>}
