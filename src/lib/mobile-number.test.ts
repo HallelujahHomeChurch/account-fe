@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeMobile, splitMobile } from './mobile-number'
+import { isPossibleMobile, normalizeMobile, splitMobile } from './mobile-number'
 
 describe('member mobile normalization', () => {
  it.each(['0934058627', '934058627', '0934-058-627', '０９３４０５８６２７', '+886 934 058 627'])('normalizes Taiwan input %s', input => {
@@ -28,4 +28,8 @@ describe('member mobile normalization', () => {
   expect(splitMobile(null)).toEqual({ country: 'TW', number: '' })
   expect(normalizeMobile(splitMobile('+80012345678').number, splitMobile('+80012345678').country)).toBe('+80012345678')
  })
+})
+
+it.each([[null,true],['+886912345678',true],['+819012345678',true],['+88612',false],['+999123456789',false],['+886912345678 ext.12',false]] as const)('checks the length and country code of %s', (number, expected) => {
+ expect(isPossibleMobile(number)).toBe(expected)
 })

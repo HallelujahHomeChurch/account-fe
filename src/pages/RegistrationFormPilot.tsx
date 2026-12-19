@@ -551,7 +551,7 @@ function Editor({ scheduled, owner, send, client, intake, testSubmit, selfServic
         </div>}
         {projected.pages.map(({ title, fields }, index) => (review || page === index) && <section key={index} className="grid gap-4">
           <h3 className="font-semibold">{index + 1} / {projected.pages.length} · {title}</h3>
-          {fields.map(field => <RegistrationAnswer key={field.key} field={field} available={grant?.available} memberValues={field.person>0 && guests.length ? {name:guests[field.person-1].name,phone:grant?.values?.phone} : grant?.values} reviewing={!!review}
+          {fields.map(field => <RegistrationAnswer key={field.key} registrationEvent={scheduled?.row.eventId} field={field} available={grant?.available} memberValues={field.person>0 && guests.length ? {name:guests[field.person-1].name,phone:grant?.values?.phone} : grant?.values} reviewing={!!review}
             scope={field.person < 0 ? t.shared : label(selected[field.person])} disabled={busy} invalid={invalid === field.key}
             change={values => {
               setInvalid('')

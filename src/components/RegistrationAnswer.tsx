@@ -1,3 +1,5 @@
+import { Link, useInRouterContext } from 'react-router-dom'
+import { isRegistrationUuid } from '../lib/registration-companions'
 import { Input, Label, Select, TextField } from '@hallelujahhomechurch/ui'
 import { useLocale } from '../i18n/locale-context'
 import { registrationMemberMessages } from '../i18n/registration-member'
@@ -6,6 +8,7 @@ import { formMessages } from '../i18n/registration-form'
 import type { FormField } from '../lib/registration-form'
 
 type Props = {
+  registrationEvent?: string
   field: FormField
   scope: string
   available?: readonly RegistrationField[]
@@ -16,7 +19,8 @@ type Props = {
   change: (values: string[]) => void
 }
 
-export function RegistrationAnswer({ field, scope, available, memberValues, reviewing, disabled, invalid, change }: Props) {
+export function RegistrationAnswer({ registrationEvent, field, scope, available, memberValues, reviewing, disabled, invalid, change }: Props) {
+  const routed = useInRouterContext()
   const { locale } = useLocale()
   const t = formMessages[locale]
   const { question: q, values } = field
@@ -32,7 +36,9 @@ export function RegistrationAnswer({ field, scope, available, memberValues, revi
       return <>
         <strong>{label}</strong>
         <p role={invalid ? 'alert' : undefined}>{m[q.Field]} · {ready ? memberValues?.[q.Field] ?? m.ready : m.missing}</p>
-        {!ready && <a className="underline" href="/profile/member-details">{m.complete}</a>}
+        {!ready && (routed && isRegistrationUuid(registrationEvent)
+          ? <Link className="underline" to="/profile/member-details" state={{ registrationEvent }}>{m.complete}</Link>
+          : <a className="underline" href="/profile/member-details">{m.complete}</a>)}
       </>
     }
     if (reviewing) return <dl><dt className="font-semibold">{label}</dt>

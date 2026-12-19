@@ -18,12 +18,13 @@ type PhotoPanelProps = {
   selfService?: boolean
   apply?: (reading:PassportReading)=>void
   scanDisabled?: boolean
+  scanRevision?: number
   paused?: boolean
   onDirty?: (dirty: boolean) => void
 }
 type Problem = 'failed' | 'changed' | 'invalid' | 'unknown' | 'interrupted'
 
-export function PassportPhotoPanel({ client, person, onLocked, selfService, paused, onDirty, apply, scanDisabled }: PhotoPanelProps) {
+export function PassportPhotoPanel({ client, person, onLocked, selfService, paused, onDirty, apply, scanDisabled, scanRevision = 0 }: PhotoPanelProps) {
   const { locale, messages } = useLocale()
   const cards = memberCardMessages[locale]
   const base = passportPhotoMessages[locale]
@@ -33,7 +34,12 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   }) }
   const [status, setStatus] = useState(client.status)
   const [file, setFile] = useState<File>()
+  const [unconfirmedUpload, setUnconfirmedUpload] = useState(false)
   const [scanFile, setScanFile] = useState<File>()
+  const selectionRevision = useRef(scanRevision)
+  // A decision to save or clear text retires only the preceding scan. The
+  // photo upload, including a camera selection still being prepared, is independent.
+  useLayoutEffect(() => { setScanFile(undefined) }, [scanRevision])
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<Problem>()
@@ -108,6 +114,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
     preparing.current?.abort()
     setScanFile(undefined)
     if (selfService && next) {
+      selectionRevision.current = scanRevision
       const attempt = new AbortController()
       preparing.current = attempt
       setResizing(true)
@@ -135,13 +142,19 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
     if (document.hidden || request.current || !canSubmit) return
     const attempt = new AbortController()
     request.current = attempt
-    if (selfService && action === 'upload') setScanFile(file)
+    if (selfService && action === 'upload') {
+      setUnconfirmedUpload(true)
+      if (selectionRevision.current === scanRevision) setScanFile(file)
+    }
     setBusy(true)
     setProblem(undefined)
     setCode('')
     try {
       const result = await client.perform(action, selfService ? null : code, attempt.signal, action === 'upload' ? file : undefined)
       if (attempt.signal.aborted || document.hidden) return
+      // A status check can find the previous photo even if replacement failed.
+      // Only the upload response can confirm that this selection was stored.
+      if (action === 'upload' || action === 'delete' || !client.status?.expiresAt) setUnconfirmedUpload(false)
       if (action === 'delete') setScanFile(undefined)
       if (result) setPreview(result)
     } catch (error) {
@@ -172,8 +185,9 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
     {!selfService && <h2 className="font-bold">{person} · {t.title}</h2>}
     <p>{t.hint}</p>
     <p className="font-semibold" role="status">{selfService && file && busy ? labels.uploading : busy || resizing ? messages.profile.loading : status && (expiresAt
-      ? selfService ? labels.retained : t.until + ' ' + new Date(expiresAt * 1000).toLocaleString(locale)
+      ? selfService ? (unconfirmedUpload || problem ? null : labels.retained) : t.until + ' ' + new Date(expiresAt * 1000).toLocaleString(locale)
       : t.empty)}</p>
+    {unconfirmedUpload && expiresAt && !busy && <p role="alert">{labels.unverifiedPhoto}</p>}
     {problem && <p role="alert">{t[problem]}</p>}
     {status && <>
       {apply && <p className="text-sm text-[var(--color-muted)]">{scanCopy[locale][0]}</p>}

@@ -55,7 +55,7 @@ it('keeps the pilot closed when the separate capability is absent', async () => 
   expect(screen.queryByText('Dependent details')).toBeNull()
 })
 
-it('uses only the two shared gender options and patches only the changed dependent field', async () => {
+it('uses the shared gender options and patches only the changed dependent field', async () => {
   document.cookie = 'hhc_locale=zh-Hant; Path=/'
   vi.spyOn(MemberSectionClient.prototype, 'binding', 'get').mockReturnValue('a'.repeat(64))
   vi.spyOn(MemberSectionClient.prototype, 'read').mockResolvedValue({ etag: 'v1', values: { gender: 'other', givenName: 'Fixture' } })
@@ -70,8 +70,11 @@ it('uses only the two shared gender options and patches only the changed depende
   expect(screen.queryByRole('textbox', {name: '性別'})).toBeNull()
   await click(/性別/)
   const options = await screen.findAllByRole('option')
-  expect(options.map(row => row.getAttribute('aria-label') ?? row.textContent?.replace('✓',''))).toEqual(['男','女'])
-  await userEvent.click(options[1])
+  expect(options.map(row => row.getAttribute('aria-label') ?? row.textContent?.replace('✓',''))).toEqual(['未提供','男','女'])
+  await userEvent.click(options[0])
+  expect(screen.getByRole('button',{name:/性別/})).toHaveTextContent('未提供')
+  await click(/性別/)
+  await userEvent.click((await screen.findAllByRole('option'))[2])
   fireEvent.change(await screen.findByLabelText('驗證器代碼'), { target: { value: '100003' } })
   await click('儲存變更')
   expect(patch).toHaveBeenCalledWith({ gender: 'female' }, 'v1', expect.any(AbortSignal), '100003')

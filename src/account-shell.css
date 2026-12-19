@@ -114,3 +114,24 @@ body:has(.account-app .hhc-account-menu__trigger[aria-expanded="true"], .account
   inset-inline-start: calc(50% + 6px);
   box-shadow: 0 0 0 2px var(--color-paper);
 }
+
+.family-inbox-notice {
+  position: fixed;
+  z-index: 41;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  max-width: calc(100vw - 32px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  background: var(--color-paper);
+  box-shadow: 0 6px 24px rgb(55 45 43 / 12%);
+  overflow-wrap: anywhere;
+}
+.family-inbox-notice button { flex-shrink: 0; }
+@media (max-width: 767px) {
+  .family-inbox-notice { bottom: calc(84px + env(safe-area-inset-bottom)); font-size: 14px; }
+}

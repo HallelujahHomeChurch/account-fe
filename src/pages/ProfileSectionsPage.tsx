@@ -102,7 +102,7 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
         if (!signal.aborted) setPeople(rows)
         return
       } else if (editor) {
-        await editor.client.patch(fields.includes('gender') && !values.gender ? {...changes,gender:'male'} : changes, editor.etag, signal, code)
+        await editor.client.patch(changes, editor.etag, signal, code)
       } else if (category && person) {
         const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', section: category, subjectId: person.subjectId })
         const result = await client.read(fields, signal, code)
@@ -153,7 +153,7 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
         {editor && <>
           <p>{t.clear}</p>
           {fields.map(key => key === 'gender'
-            ? <MemberGenderSelect key={key} isDisabled={busy} value={values.gender ?? null}
+            ? <MemberGenderSelect key={key} isDisabled={busy} value={values.gender || null}
                 onChange={gender => setValues(previous => ({ ...previous, gender: gender ?? '' }))} />
             : <TextField key={key} isDisabled={busy} value={values[key] ?? ''}
             onChange={value => setValues(previous => ({ ...previous, [key]: value }))}>

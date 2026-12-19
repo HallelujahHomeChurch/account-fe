@@ -1,5 +1,7 @@
+import { isRegistrationUuid } from './lib/registration-companions'
 import { registrationMessages } from './i18n/registrations'
-import { FamilyCount, useFamilyInbox } from './lib/family-inbox'
+import { familyLinkMessages } from './i18n/family-links'
+import { FamilyInbox, useFamilyInbox } from './lib/family-inbox'
 import { ProfileSectionsPage } from './pages/ProfileSectionsPage'
 import { sectionMessages } from './i18n/sections'
 import { FamilyPage } from './pages/FamilyPage'
@@ -8,7 +10,7 @@ import { RegistrationsPage } from './pages/RegistrationsPage'
 import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
-import { Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react'
+import { Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
@@ -82,7 +84,25 @@ function LayoutContent() {
 
   // Reserve the member slot during verification without creating a navigable route.
   const inboxPath = familyPath.split('#')[0]
-  const inbox = useFamilyInbox(owner, familyLinks ? familyClient : undefined, location.pathname === inboxPath)
+  const memberPage = location.pathname === '/profile/member-details'
+  const viewingFamily = location.pathname === inboxPath || (memberPage && selfEnabled)
+  const inbox = useFamilyInbox(owner, familyLinks ? familyClient : undefined, viewingFamily, memberPage)
+  const familyText = familyLinkMessages[locale]
+  const dismissInvitation = inbox.dismiss
+  const reviewedEntry = useRef<string | null>(null)
+  // A dirty form may cancel the navigation. Mark read only after arrival.
+  useEffect(() => {
+    if (viewingFamily && inbox.ready && location.state?.reviewInvitation && reviewedEntry.current !== location.key) {
+      reviewedEntry.current = location.key
+      dismissInvitation()
+    }
+  }, [viewingFamily, inbox.ready, location.key, location.state, dismissInvitation])
+  function viewInvitation() {
+    if (viewingFamily) return inbox.openCard()
+    const event = location.pathname === '/registrations' && location.hash.startsWith('#event-')
+      ? location.hash.slice(7) : location.state?.registrationEvent
+    navigate(familyPath, { state: { registrationEvent: isRegistrationUuid(event) ? event : undefined, reviewInvitation: true } })
+  }
   const badge = (path:string) => path === inboxPath && inbox.count > 0
     ? <strong className="family-inbox-count" aria-hidden="true">{inbox.count}</strong> : null
   const badgeDescription = (path:string) => path === inboxPath && inbox.count > 0
@@ -206,7 +226,7 @@ function LayoutContent() {
   </nav>
 
   return (
-    <FamilyCount.Provider value={inbox.report}>
+    <FamilyInbox.Provider value={inbox}>
     <div className="app-shell account-app" data-iphone-standalone={standalone || undefined}>
       <div className="account-topbar" data-mobile-hidden={!chromeVisible}>
         <header className="account-header" data-search-open={searchOpen}>
@@ -237,8 +257,8 @@ function LayoutContent() {
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
               <Route element={<><ProfilePage key={owner} familyPending={inbox.count} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
-              <Route path="/profile/member-details" element={memberAllowed || (selfEnabled && memberStatus === 'checking')
-                ? <MemberDetailsPage key={owner} visibleSession={visibleSession} draft={draft} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
+              <Route path="/profile/member-details" element={memberAllowed || (capabilities?.memberDetailsEnabled && (memberStatus === 'checking' || memberStatus === 'unavailable'))
+                ? <MemberDetailsPage key={owner} visibleSession={visibleSession} draft={draft} accessRetry={memberStatus === 'unavailable' ? memberRetry : undefined} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
                 : sections ? <Navigate replace to="/profile/sections" />
                 : memberStatus === 'unavailable' || (editorTransport && currentMemberAccess?.failed) ? memberRetry
@@ -275,6 +295,11 @@ function LayoutContent() {
           <div className="account-footer-copy"><span>© 2026 哈利路亞家教會. All rights reserved.</span>{mobile ? legalLinks : null}</div>
         </footer>
       </div>
+      {inbox.notify && (!viewingFamily || inbox.ready) && <div className="family-inbox-notice" data-sentry-block data-sentry-mask>
+        <span role="status">{familyText.newInvitation}</span>
+        <Button variant="secondary" onPress={viewInvitation}>{familyText.viewFamily}</Button>
+        <Button variant="ghost" aria-label={t.site.dismissNotification} onPress={inbox.dismiss}><X size={18} aria-hidden /></Button>
+      </div>}
       {mobile ? <nav className="account-mobile-tabs" aria-label={t.nav.accountNavigation} data-mobile-hidden={!chromeVisible}>
         {primaryItems.map(({ icon: Icon, label, mobileLabel, path }) => pendingSlot(path)
           ? <span key={path} className="account-mobile-tab member-tab-pending" data-active={active(path) || undefined} aria-busy="true"><Icon aria-hidden="true" /><span>{mobileLabel}</span></span>
@@ -286,7 +311,7 @@ function LayoutContent() {
         <div className="account-mobile-avatar">{accountMenu}{verified && destinations && <span aria-hidden="true">{t.nav.mobile.my}</span>}</div>
       </nav> : null}
     </div>
-    </FamilyCount.Provider>
+    </FamilyInbox.Provider>
   )
 }
 
