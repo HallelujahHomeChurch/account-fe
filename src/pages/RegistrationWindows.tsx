@@ -30,12 +30,17 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
   const [failed, setFailed] = useState(false)
   const [generation, bump] = useState(0)
   const refresh = () => bump(n => n + 1)
-  const [checkingReceipt, setCheckingReceipt] = useState<string>()
+  const [unresolved, setUnresolved] = useState<ReadonlySet<string>>(() => new Set())
   useEffect(() => {
     const restore = (e: PageTransitionEvent) => { if (e.persisted) refresh() }
+    const visible = () => { if (!document.hidden && unresolved.size) refresh() }
     window.addEventListener('pageshow',restore)
-    return () => window.removeEventListener('pageshow',restore)
-  }, [])
+    document.addEventListener('visibilitychange',visible)
+    return () => {
+      window.removeEventListener('pageshow',restore)
+      document.removeEventListener('visibilitychange',visible)
+    }
+  }, [unresolved])
   const format = (value: string) => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei', hour12: false })
   useEffect(() => {
     const controller = new AbortController()
@@ -45,7 +50,14 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
       const deadlines = result.rows.flatMap(row => row.phase === 'scheduled' ? [row.opensAt] : row.phase === 'open' ? [row.closesAt] : [])
       const wait = Math.min(...deadlines.map(value => Date.parse(value) - Date.now()))
       if (Number.isFinite(wait)) timer = window.setTimeout(refresh, Math.min(2147483647, Math.max(wait + 250, 5000)))
-      setCheckingReceipt(undefined)
+      // A read can beat the original submission. An empty response is not
+      // evidence that the write failed. Only an actual matching receipt settles it.
+      if (!document.hidden) setUnresolved(previous => {
+        if (!previous.size) return previous
+        const next = new Set(previous)
+        for (const row of result.rows) if (row.receipt) next.delete(row.eventId + '/' + row.receipt.mode)
+        return next.size === previous.size ? previous : next
+      })
       setData(result)
       setFailed(false)
     }).catch(() => {
@@ -110,8 +122,14 @@ export function RegistrationWindows({ api, client, reload, ...member }: Props) {
           <strong>{w[row.receipt.mode]} · {{ ...t, ...w }[row.receipt.state]}</strong>
           <p>{format(row.receipt.submittedAt)} · {t.entry} {row.receipt.entryId.slice(0, 8).toUpperCase()}</p>
           <Button variant="secondary" onPress={refresh}>{w.retry}</Button>
+        </div> : unresolved.has(row.eventId + '/' + row.mode) ? <div role="alert">
+          <p>{t.uncertain}</p>
+          <Button variant="secondary" onPress={refresh}>{w.retry}</Button>
         </div> : row.form && row.mode !== 'none' && <RegistrationFormPilot {...member} editingEvent={editingEvent} setEditingEvent={setEditingEvent} selfService client={client} intake={false}
-          paused={member.checking || checkingReceipt === row.eventId} scheduled={{ row, api, refresh: () => { setCheckingReceipt(row.eventId); refresh(); reload() } }} />}
+          paused={member.checking} scheduled={{ row, api, refresh: submitted => {
+            if (submitted) setUnresolved(previous => new Set(previous).add(row.eventId + '/' + row.mode))
+            if (!document.hidden) { refresh(); reload() }
+          } }} />}
       </Card.Content>
     </Card>)}
     {!data.rows.length && <p>{t.closed}</p>}

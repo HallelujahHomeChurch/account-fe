@@ -27,7 +27,7 @@ type Review = Awaited<ReturnType<RegistrationFormClient['reviewRegistrationForm'
 type Props = {
   editingEvent?: string
   setEditingEvent?: (id: string | undefined) => void
-  scheduled?: { row: RegistrationWindowMember; api: WindowClient; refresh: () => void }
+  scheduled?: { row: RegistrationWindowMember; api: WindowClient; refresh: (submitted?: boolean) => void }
   paused?: boolean
   selfService?: boolean
   hasAuthenticator?: boolean
@@ -67,7 +67,10 @@ export function RegistrationFormPilot(props: Props) {
   const paused = props.paused || hidden
   const [notice, setNotice] = useState('')
   function close(message = '') {
-    if (props.scheduled && message) props.scheduled.refresh()
+    if (props.scheduled && message) {
+      const status = registrationMessages[locale]
+      props.scheduled.refresh(message === status.uncertain || message === status.pending)
+    }
     setNotice(message)
     setOpen(false)
   }
