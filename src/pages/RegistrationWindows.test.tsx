@@ -5,7 +5,7 @@ import { RegistrationWindows } from './RegistrationWindows'
 const event = {
   title: 'Annual event', eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID(),
   opensAt: '2097-12-21T04:00:00Z', closesAt: '2097-12-30T16:00:00Z', endsAt: '2098-04-08T16:00:00Z',
-  phase: 'scheduled', paused: false, trialCount: 1, liveCount: 0,
+  phase: 'scheduled', paused: false, trialVersion: crypto.randomUUID(), trialCount: 1, liveCount: 0,
 }
 const row = {
   entryId: crypto.randomUUID(), entryVersion: crypto.randomUUID(), state: 'pending',

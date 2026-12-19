@@ -147,7 +147,7 @@ function Desk({ api, event, refresh, back }: { back: () => void; api: WindowClie
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [revision, bump] = useState(0)
-  const { eventId, eventVersion } = event
+  const { eventId, trialVersion } = event
   const size = 20
   useEffect(() => {
     if (!mode) return
@@ -165,7 +165,7 @@ function Desk({ api, event, refresh, back }: { back: () => void; api: WindowClie
     setBusy(true)
     try {
       if (row) await api.decide({ eventId, mode, entryId: row.entryId, entryVersion: row.entryVersion, decision })
-      else if (mode === 'trial') await api.reset({ eventId, eventVersion })
+      else if (mode === 'trial' && trialVersion) await api.reset({ eventId, eventVersion: trialVersion })
       load(mode, row ? page : 1)
       refresh()
     } catch { setFailed(true); setList(undefined) }
@@ -191,7 +191,7 @@ function Desk({ api, event, refresh, back }: { back: () => void; api: WindowClie
         </section>)}
         {page > 1 && <Button isDisabled={busy} onPress={() => load(mode, page - 1)}>{t.prev}</Button>}
         {page * size < list.total && <Button isDisabled={busy} onPress={() => load(mode, page + 1)}>{t.next}</Button>}
-        {mode === 'trial' && list.total > 0 && <Button variant="secondary" isDisabled={busy} onPress={() => void change()}>{w.reset}</Button>}
+        {mode === 'trial' && trialVersion && list.total > 0 && <Button variant="secondary" isDisabled={busy} onPress={() => void change()}>{w.reset}</Button>}
         <Button variant="secondary" isDisabled={busy} onPress={back}>{t.back}</Button>
       </>}
     </Card.Content>
