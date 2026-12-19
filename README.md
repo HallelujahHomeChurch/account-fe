@@ -324,8 +324,8 @@ image. It locates paired text bands, corrects small rotations and retries at a s
 The model is the static ISC asset from web-mrz-reader 2.0.6, used with
 Tesseract.js. Keep the versioned path in sync with the model on upgrades.
 Do not log images, MRZ lines or extracted fields. Only syntactically valid
-lines with valid checks are offered for review. Names can lose hyphens and
-check digits do not prove identity. Confirming fills empty fields only.
+lines with valid checks can populate the form. Names can lose hyphens and
+check digits do not prove identity. Successful reads automatically fill empty fields only. Check names, numbers and dates before saving.
 Choosing a valid self-service photo starts an encrypted upload (including
 replacement) independently of local recognition. The picker discloses this
 before selection. Only the server response confirms storage. There is no

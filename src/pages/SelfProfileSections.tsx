@@ -236,7 +236,7 @@ function MemberCards({fillGender, renderBasic, familyCard, familyRevision, photo
       <Card.Header><Card.Title className="member-card-title"><BookUser/>{cards.documents}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-4">
         {photoEnabled && context.person && <section className="member-subsection">
-          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} scanDisabled={!travel.ready || travel.busy || busy} />
+          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} scanDisabled={!travel.ready || travel.busy || extra.loading || busy} />
         </section>}
         <section className="grid gap-4" aria-label={self.travel}>
           <p>{cards.help}</p>
@@ -520,10 +520,10 @@ function useSectionEditor({person, lock, owner, send, session, paused, report}: 
     }
     if (!values.passportNumber) edit('passportNumber',reading.number)
     if (!values.passportExpiry) edit('passportExpiry',reading.expiry)
-    if (!values.issuingCountry) edit('issuingCountry',reading.issuer ?? '')
-    if (!values.nationality) edit('nationality',reading.nationality ?? '')
+    if (!values.issuingCountry && reading.issuer) edit('issuingCountry',reading.issuer)
+    if (!values.nationality && reading.nationality) edit('nationality',reading.nationality)
   }
-  return {fill, field, feedback, busy, ready, changed, pick:chooseContact, validate, syncCard,
+  return {fill, field, feedback, busy, ready, loading: !editor && !problem, changed, pick:chooseContact, validate, syncCard,
     hasContact: !!(link || values.emergencyName || values.emergencyMobile || values.emergencyRelationship),
     save: () => { if (changed) void submit() },
     clear: ready && editor && Object.keys(editor.original).length > 0 &&
