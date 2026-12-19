@@ -1,3 +1,4 @@
+import { FamilyDiscoveryRow } from '../components/FamilyDiscoveryRow'
 import { ChevronRight } from 'lucide-react'
 import { FamilyLinkEntry } from '../components/FamilyLinkEntry'
 import { markProfileSaved } from '../lib/analytics-events'
@@ -123,6 +124,7 @@ export function ProfilePage({ familyPath, familyEnabled = false, memberDetailsAv
             </div>
           ) : null}
           {familyEnabled && <div className="settings-row"><FamilyLinkEntry to={familyPath} /></div>}
+          {familyEnabled && auth.api.family && <FamilyDiscoveryRow key={'search-'+profile.id} client={auth.api.family} />}
           <NewsletterPreferenceRow key={profile.id} />
         </Card.Content>
       </Card>
