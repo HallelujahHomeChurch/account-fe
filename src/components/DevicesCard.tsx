@@ -1,16 +1,31 @@
 import { AlertDialog, Button, Card, Skeleton } from '@hallelujahhomechurch/ui'
 import { Monitor, Smartphone, Tablet } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
 import { useLocale } from '../i18n/locale-context'
 import type { Device } from '../lib/api'
+
+const unnamedDevice = {
+  'zh-Hant': '未命名裝置',
+  'zh-Hans': '未命名设备',
+  en: 'Unnamed device',
+  ja: '名前のないデバイス',
+  ko: '이름 없는 기기',
+}
 
 export function DevicesCard() {
   const auth = useAuth()
   const { locale, messages: t } = useLocale()
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [error, setError] = useState('')
+  const [signedOutId, setSignedOutId] = useState<string>()
+  const signedOutRow = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    // The dialog trigger disappears on success. Keep focus on the same device after sorting.
+    if (signedOutId && document.activeElement === document.body) signedOutRow.current?.focus()
+  }, [signedOutId])
 
   useEffect(() => {
     if (!auth.accessToken || auth.isBootstrapping) return
@@ -43,7 +58,9 @@ export function DevicesCard() {
   async function signOut(device: Device) {
     setError('')
     try {
-      await auth.api.logoutDevice?.(device.id)
+      if (!auth.api.logoutDevice) throw new Error()
+      await auth.api.logoutDevice(device.id)
+      setSignedOutId(device.id)
       setDevices((current) =>
         (current ?? []).map((item) =>
           item.id === device.id ? { ...item, is_signed_in: false } : item,
@@ -57,14 +74,15 @@ export function DevicesCard() {
   if (auth.isBootstrapping || !auth.profile) return <Skeleton className="account-page-skeleton" label={t.security.loading} />
 
   function renderDevice(device: Device) {
-    const generatedName = `${device.browser} on ${device.os}`
-    const hasCustomName = Boolean(device.display_name && device.display_name !== generatedName)
-    const friendlyPlatform = formatPlatform(device.os)
-    const platform = formatPlatformDetail(device.os)
-    const deviceName = hasCustomName ? device.display_name : `${device.browser} · ${friendlyPlatform}`
-    const platformDetail = hasCustomName
-      ? `${device.browser} · ${platform}`
-      : friendlyPlatform === device.os ? '' : platform
+    const browser = device.browser?.trim() ?? ''
+    const os = device.os?.trim() ?? ''
+    const displayName = device.display_name?.trim()
+    const customName = displayName !== `${browser} on ${os}` ? displayName : ''
+    const platform = formatPlatform(os)
+    const deviceName = customName || [browser, platform].filter(Boolean).join(' · ') || unnamedDevice[locale]
+    const platformDetail = [customName ? browser : '', formatPlatformDetail(os)]
+      .filter(value => value && value !== deviceName && (customName || value !== platform))
+      .join(' · ')
     const DeviceIcon = device.device_type === 'mobile'
       ? Smartphone
       : device.device_type === 'tablet'
@@ -74,6 +92,10 @@ export function DevicesCard() {
     return (
       <div
         key={device.id}
+        ref={device.id === signedOutId ? signedOutRow : undefined}
+        tabIndex={-1}
+        role="group"
+        aria-label={deviceName}
         className={`settings-row device-row device-management-row${device.is_current ? ' is-current' : ''}${device.is_signed_in ? '' : ' is-signed-out'}`}
       >
         <span className="device-icon" aria-hidden="true">
@@ -91,14 +113,14 @@ export function DevicesCard() {
           {platformDetail ? <span className="device-platform" title={platformDetail}>{platformDetail}</span> : null}
         </div>
         <div className="device-metadata">
-          <span className="device-metadata-item">
+          {device.last_active_at ? <span className="device-metadata-item">
             <span className="device-metadata-label">{t.security.lastActive}</span>
             <time dateTime={device.last_active_at}>{relativeTime(device.last_active_at, locale)}</time>
-          </span>
-          <span className="device-metadata-item">
+          </span> : null}
+          {device.last_login_at ? <span className="device-metadata-item">
             <span className="device-metadata-label">{t.security.lastSignIn}</span>
             <time dateTime={device.last_login_at}>{relativeTime(device.last_login_at, locale)}</time>
-          </span>
+          </span> : null}
           {device.ip_address ? (
             <span className="device-metadata-item">
               <span className="device-metadata-label">{t.security.ipAddress}</span>
@@ -110,7 +132,7 @@ export function DevicesCard() {
           <AlertDialog
             cancelLabel={t.security.cancel}
             confirmLabel={t.security.signOutDevice}
-            description={t.security.signOutOtherDeviceDescription}
+            description={<span className="device-signout-description">{t.security.signOutOtherDeviceDescription}</span>}
             title={formatMessage(t.security.signOutOtherDeviceTitle, { device: deviceName })}
             trigger={
               <Button

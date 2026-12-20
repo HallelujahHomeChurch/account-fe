@@ -47,6 +47,7 @@ export function productAccountDestinations(
   locale: Locale,
   adminAllowed: boolean,
   hostname = window.location.hostname,
+  transferAllowed = false,
 ): ProductAccountMenuProps['destinations'] | undefined {
   const { nav } = messages[locale]
   const website = churchSiteOrigin(hostname) ??
@@ -60,6 +61,8 @@ export function productAccountDestinations(
     website: { label: nav.churchSite, href: website + '/' + locale },
     account: { label: nav.manageAccount, href: (account ?? '') + '/profile' },
     booking: booking ? { label: nav.booking, href: booking + '/' } : undefined,
+    secureTransfer: site === 'account' && transferAllowed && churchSiteOrigin(hostname)
+      ? { label: nav.secureTransfer, href: website + '/' + locale + '/secure' } : undefined,
     admin: admin ? { label: nav.adminManagement, href: admin + '/' } : undefined,
   }
 }

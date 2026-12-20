@@ -2,7 +2,6 @@ import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
 import { AlertDialog, Button, Card, DatePicker, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
 import { BookUser, UsersRound, UserRound } from 'lucide-react'
 import { familyLinkMessages } from '../i18n/family-links'
 import { relationshipLabel } from '../i18n/family-relationship'
@@ -41,7 +40,7 @@ export type PersonalSlots = {
   validate: () => boolean
   save: () => void
 }
-type GenderFill = { basicBusy?: boolean; fillGender?: (gender: NonNullable<PassportReading["gender"]>) => void }
+type GenderFill = { onSaving?: (value: boolean) => void; basicBusy?: boolean; fillGender?: (gender: NonNullable<PassportReading["gender"]>) => void }
 type Props = Context & GenderFill & { renderBasic: (slots?: PersonalSlots) => ReactNode; photoEnabled: boolean; familyEnabled: boolean }
 
 
@@ -55,7 +54,7 @@ function jumpToCard(event: MouseEvent<HTMLAnchorElement>) {
   target.scrollIntoView?.({block:'start'})
 }
 
-export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty, fillGender, basicBusy, onResult }: Props) {
+export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty, onSaving, fillGender, basicBusy, onResult }: Props) {
   const { locale } = useLocale()
   const t = selfProfileMessages[locale]
   const m = memberDetailsMessages[locale]
@@ -118,14 +117,6 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
   const [familyRevision, setFamilyRevision] = useState(0)
   const refreshFamily = useCallback(() => setFamilyRevision(n => n + 1), [])
   const [pending, setPending] = useState(0)
-  const {hash, key: locationKey} = useLocation()
-  const focusedEntry = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (client && hash === '#family' && !paused && (person || failed) && focusedEntry.current !== locationKey) {
-      focusedEntry.current = locationKey
-      document.getElementById('family')?.focus()
-    }
-  }, [client,hash,paused,person,failed,locationKey])
 
   const familyCard = client && !paused && <FamilyLinks client={client} contacts={contacts} onPendingChange={setPending} onMutation={refreshFamily} />
   const cards = memberCardMessages[locale]
@@ -151,7 +142,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
         {/* Remount on loss of authority so no protected values survive in the fallback. */}
         {person || failed ? <MemberCards key={person?.subjectId ?? 'unavailable'}
           owner={owner} send={send} session={session} person={person} paused={paused}
-          lock={lock} report={report} basicBusy={basicBusy} onResult={onResult} fillGender={fillGender} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
+          lock={lock} report={report} onSaving={onSaving} basicBusy={basicBusy} onResult={onResult} fillGender={fillGender} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
           contacts={contacts} photoEnabled={photoEnabled} retry={retry} /> : <Skeleton label={m.loading} />}
       </div>
     </div>
@@ -202,7 +193,7 @@ function invalidValue(key: string, value: string) {
   return [...value].length > fieldLimits[key] || /\p{Cc}/u.test(value)
 }
 
-function MemberCards({basicBusy, fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
+function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
   renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; retry: () => void; contacts?: FamilyContacts
 }) {
   const {locale} = useLocale()
@@ -214,6 +205,11 @@ function MemberCards({basicBusy, fillGender, renderBasic, familyCard, familyRevi
   const emergency = useSectionEditor(context, 'emergency', contacts, familyRevision)
   const travel = useSectionEditor(context, 'travel')
   const busy = extra.busy || emergency.busy
+  const saving = busy || travel.busy
+  useLayoutEffect(() => {
+    onSaving?.(saving)
+    return () => onSaving?.(false)
+  }, [onSaving, saving])
   function apply(reading:PassportReading) {
     travel.fill(reading)
     if (reading.birth && extra.ready && !extra.busy) extra.fill(reading)
@@ -291,10 +287,12 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   const touched = useRef(new Set<string>())
   const [scanRevision, setScanRevision] = useState(0)
   const clearing = useRef(false)
-  const [draft, setDraft] = useState<{ edits: Record<string,string>; omitted: string[] }>()
+  const [preservedDraft, setDraft] = useState<{ edits: Record<string,string>; omitted: string[] }>()
+  // Offer the preserved changes only after a conflicting read, never during verification.
+  const draft = expectedVersion ? undefined : preservedDraft
   const [values, setValues] = useState<Record<string, string>>({})
   const [phone, setPhone] = useState(splitMobile(null))
-  const [busy, setBusy] = useState(false)
+  const [writing, setWriting] = useState<'patch' | 'reconcile'>()
   const [problem, setProblem] = useState<'failed' | 'uncertain' | 'reread' | 'changed' | 'interrupted' | 'contactFailed' | 'verify'>()
   const [saved, setSaved] = useState(false)
   const [invalid, setInvalid] = useState<string>()
@@ -309,7 +307,9 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   const dirty = !!draft || invalidName || !!Object.keys(changes).length
   const newPassport = section === 'travel' && editor?.etag === null
   const confirmNationality = newPassport && !dirty && passportCountries.every(key => values[key] === undefined)
-  const pending = editor?.client.hasPendingWrite
+  // The client also marks the receipt pending while a normal PUT is in flight.
+  const pending = writing === 'reconcile' || (!writing && editor?.client.hasPendingWrite)
+  const busy = !!writing || (!!expectedVersion && !problem)
   const canSubmit = !paused && !busy
   const notices = { ...s, ...t }
   const m = memberDetailsMessages[locale]
@@ -321,7 +321,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     if (paused) explicitSave.current = false
   }, [paused])
   useEffect(() => {
-    if (!person || paused || editor || problem) return
+    if (!person || paused || (editor && !expectedVersion) || problem) return
     const attempt = new AbortController()
     const client = new MemberSectionClient(send, owner, { purpose: 'member_edit', subjectId: person.subjectId, section }, session)
     void client.read(fields, attempt.signal, null).then(current => {
@@ -334,6 +334,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
         setExpectedVersion(undefined)
         if (current.etag === expectedVersion) {
           if (clearing.current) touched.current.clear()
+          if (current.values.emergencyLinkId) setRefresh(n => n + 1)
           setDraft(undefined)
           setSaved(!explicitSave.current)
           result('saved')
@@ -346,12 +347,21 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
       if (attempt.signal.aborted) return
       if (error instanceof MemberDetailsError && [401, 403].includes(error.status)) lock()
       else {
-        if (expectedVersion) result('uncertain')
+        if (expectedVersion) {
+          resetEditor()
+          result('uncertain')
+        }
         setProblem(expectedVersion ? 'verify' : 'failed')
       }
     })
     return () => attempt.abort()
   }, [paused, person, session, owner, section, send, editor, problem, lock, fields, expectedVersion, result])
+  function resetEditor() {
+    setPreview(undefined)
+    setEditor(undefined)
+    setValues({})
+    setPhone(splitMobile(null))
+  }
   function edit(key: string, next: string) {
     touched.current.add(key)
     update(key, next)
@@ -515,7 +525,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
       if (section === 'travel') setScanRevision(value => value + 1)
     }
     explicitSave.current = !pending && !clear
-    setBusy(true)
+    setWriting(pending ? 'reconcile' : 'patch')
     result('saving')
     setProblem(undefined)
     setSaved(false)
@@ -547,10 +557,8 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
       // already have superseded it by the time we refresh the editor.
       preserveDraft()
       setExpectedVersion('"' + receipt.version + '"')
-      setPreview(undefined)
-      setValues({})
-      setPhone(splitMobile(null))
-      setEditor(undefined)
+      // Keep the submitted fields mounted and locked until the version is verified.
+      if (pending || clear) resetEditor()
     } catch (error) {
       if (signal.aborted) return
       if (editor.client.hasPendingWrite) {
@@ -562,13 +570,11 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
       // changes and require a fresh read plus an explicit merge decision.
       preserveDraft()
       result(error instanceof MemberDetailsError && [409, 412].includes(error.status) ? 'conflict' : 'failed')
-      setEditor(undefined)
-      setValues({})
-      setPhone(splitMobile(null))
+      resetEditor()
       setProblem(pending ? 'reread' : 'changed')
     } finally {
       request.current = null
-      if (!signal.aborted) setBusy(false)
+      if (!signal.aborted) setWriting(undefined)
     }
   }
 
@@ -658,7 +664,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   }
   // Suggested countries can be explicitly confirmed without making a pristine form dirty.
   const canSave = changed || (ready && confirmNationality)
-  return {fill, field, feedback, scanRevision, busy: busy || (!!expectedVersion && !problem), ready, loading: !editor && !problem, changed, canSave, pick:chooseContact, validate, syncCard,
+  return {fill, field, feedback, scanRevision, busy, ready, loading: !editor && !problem, changed, canSave, pick:chooseContact, validate, syncCard,
     hasContact: !!(link || values.emergencyName || values.emergencyMobile || values.emergencyRelationship),
     save: () => { if (canSave) void submit() },
     clear: ready && editor && Object.keys(editor.original).length > 0 &&

@@ -19,6 +19,14 @@ it.each([
   })
 })
 
+it('sends members to the localized public transfer page only on known Account tiers', () => {
+  expect(productAccountDestinations('account', 'zh-Hant', false, 'account.alive.org.tw', true)?.secureTransfer)
+    .toEqual({label:'安全傳遞', href:'https://www.alive.org.tw/zh-Hant/secure'})
+  expect(productAccountDestinations('booking', 'en', true, 'booking.alive.org.tw', true)?.secureTransfer).toBeUndefined()
+  vi.stubEnv('VITE_PUBLIC_SITE_URL', 'https://website.example.test/')
+  expect(productAccountDestinations('account', 'en', true, 'account.example.test', true)?.secureTransfer).toBeUndefined()
+})
+
 it('requires an explicit website on unknown hosts and keeps their own Account profile address', () => {
   const hostname = 'account.example.test'
   vi.stubEnv('VITE_PUBLIC_SITE_URL', '')

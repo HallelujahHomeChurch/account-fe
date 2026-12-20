@@ -22,6 +22,7 @@ import type { LinkedAccount, MfaSetup } from '../lib/api'
 import { authErrorMessage, isStrongPassword } from '../auth/auth-form'
 import { DevicesCard } from '../components/DevicesCard'
 import { SocialIcon } from '../components/SocialIcon'
+import './security-page.css'
 
 type MfaDialog = 'setup' | 'manage' | null
 
@@ -43,6 +44,8 @@ export function SecurityPage() {
   const [enabledProviders, setEnabledProviders] = useState<string[] | null>(null)
   const [mfaSetup, setMfaSetup] = useState<MfaSetup | null>(null)
   const [mfaDialog, setMfaDialog] = useState<MfaDialog>(null)
+  const mfaCard = useRef<HTMLElement>(null)
+  const previousDialog = useRef<MfaDialog>(null)
   const [isMfaSetupVerified, setMfaSetupVerified] = useState(false)
   const [isPasswordDialogOpen, setPasswordDialogOpen] = useState(false)
   const [passwordDialogError, setPasswordDialogError] = useState('')
@@ -62,6 +65,15 @@ export function SecurityPage() {
   const callbackError = callbackResult.linkError
     ? callbackResult.linkError === 'conflict' ? t.security.providerLinkConflict : t.security.providerLinkFailed
     : ''
+
+  // When the action changes, the original modal trigger is no longer available.
+  useEffect(() => {
+    const previous = previousDialog.current
+    previousDialog.current = mfaDialog
+    if (!previous || mfaDialog) return
+    const actionChanged = previous === 'setup' ? mfaEnabled : !mfaEnabled
+    if (actionChanged) mfaCard.current?.focus()
+  }, [mfaDialog, mfaEnabled])
 
   const loadLinkedAccounts = useCallback(async () => {
     if (!auth.api.listLinkedAccounts) {
@@ -197,6 +209,7 @@ export function SecurityPage() {
 
   async function disableMfa() {
     if (!auth.api.disableMfa) return
+    setMfaDialogError('')
     setError('')
     setMessage('')
 
@@ -208,7 +221,7 @@ export function SecurityPage() {
       await auth.refreshProfile().catch(() => undefined)
       setMessage(t.security.mfaDisabledNotice)
     } catch (caught) {
-      setError(authErrorMessage(caught, t.security.mfaDisableFailed, {
+      setMfaDialogError(authErrorMessage(caught, t.security.mfaDisableFailed, {
         ACC_MFA_RECENT_AUTH_REQUIRED: t.security.mfaRecentAuthRequired,
       }))
     }
@@ -254,14 +267,14 @@ export function SecurityPage() {
       {message ? <p className="form-notice" role="status">{message}</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
 
-      <Card id="linked-accounts" tabIndex={-1} aria-label={t.security.signInMethods} className="panel-card settings-card">
+      <Card id="linked-accounts" tabIndex={-1} aria-label={t.security.signInMethods} className="panel-card settings-card security-settings">
         <Card.Header>
           <Card.Title>{t.security.signInMethods}</Card.Title>
         </Card.Header>
         <Card.Content className="settings-list">
           <div id="password" tabIndex={-1} aria-label={t.security.password} className="settings-row">
-            <span className="settings-icon" aria-hidden="true"><KeyRound /></span>
             <div className="settings-row-copy">
+              <span className="settings-icon" aria-hidden="true"><KeyRound /></span>
               <strong>{t.security.password}</strong>
               <span className="settings-row-label">{auth.profile.has_password === false ? t.security.passwordNotSet : t.security.passwordSet}</span>
             </div>
@@ -288,10 +301,10 @@ export function SecurityPage() {
 
               return (
                 <div key={providerID} className="settings-row">
-                  <span className={`settings-icon social-provider-icon social-provider-icon--brand social-provider-icon--${providerID}`} aria-hidden="true">
-                    <SocialIcon provider={providerID} />
-                  </span>
                   <div className="settings-row-copy">
+                    <span className={`settings-icon social-provider-icon social-provider-icon--brand social-provider-icon--${providerID}`} aria-hidden="true">
+                      <SocialIcon provider={providerID} />
+                    </span>
                     <strong>{provider}</strong>
                     <span className="settings-row-label">{isLinked ? t.security.linked : t.security.notLinked}</span>
                   </div>
@@ -299,7 +312,7 @@ export function SecurityPage() {
                     <AlertDialog
                       cancelLabel={t.security.cancel}
                       confirmLabel={t.security.removeProvider}
-                      description={formatMessage(t.security.removeProviderDescription, { provider })}
+                      description={<span className="security-confirm">{formatMessage(t.security.removeProviderDescription, { provider })}</span>}
                       title={formatMessage(t.security.removeProviderTitle, { provider })}
                       trigger={<Button aria-label={formatMessage(t.security.removeProviderLabel, { provider })} variant="ghost">{t.security.removeProvider}</Button>}
                       onConfirm={() => unlink(providerID)}
@@ -309,7 +322,7 @@ export function SecurityPage() {
                       cancelLabel={t.security.cancel}
                       confirmLabel={t.security.continue}
                       confirmVariant="primary"
-                      description={formatMessage(t.security.connectProviderDescription, { provider })}
+                      description={<span className="security-confirm">{formatMessage(t.security.connectProviderDescription, { provider })}</span>}
                       title={formatMessage(t.security.connectProviderTitle, { provider })}
                       trigger={<Button aria-label={formatMessage(t.security.connectProviderLabel, { provider })} variant="secondary">{t.security.connectProvider}</Button>}
                       onConfirm={() => connect(providerID)}
@@ -324,19 +337,22 @@ export function SecurityPage() {
         </Card.Content>
       </Card>
 
-      <Card id="mfa" tabIndex={-1} aria-label={t.security.mfa} className="panel-card settings-card">
+      <Card ref={mfaCard} id="mfa" tabIndex={-1} aria-label={t.security.mfa} className="panel-card settings-card security-settings">
         <Card.Header>
           <Card.Title>{t.security.mfa}</Card.Title>
         </Card.Header>
         <Card.Content className="settings-list">
           <div className="settings-row">
-            <span className="settings-icon" aria-hidden="true"><ShieldCheck /></span>
             <div className="settings-row-copy">
+              <span className="settings-icon" aria-hidden="true"><ShieldCheck /></span>
               <strong>{t.security.authenticatorApp}</strong>
               <span className="settings-row-label">{mfaEnabled ? t.security.mfaEnabled : t.security.mfaNotEnabled}</span>
             </div>
             {mfaEnabled ? (
-              <Button variant="secondary" onPress={() => setMfaDialog('manage')}>
+              <Button variant="secondary" onPress={() => {
+                setMfaDialogError('')
+                setMfaDialog('manage')
+              }}>
                 {t.security.manage}
               </Button>
             ) : (
@@ -451,12 +467,13 @@ function MfaDialogContent({
   onSubmitSetup: (event: FormEvent<HTMLFormElement>) => void
 }) {
   const isSetup = dialog === 'setup'
+  const [confirming, setConfirming] = useState(false)
 
   return (
     <Modal isOpen={Boolean(dialog)} onOpenChange={onOpenChange}>
       <Modal.Backdrop>
         <Modal.Container placement="center">
-          <Modal.Dialog>
+          <Modal.Dialog className="security-mfa-dialog">
             <Modal.Header>
               <Modal.Heading>{labels.mfa}</Modal.Heading>
             </Modal.Header>
@@ -496,7 +513,7 @@ function MfaDialogContent({
             ) : (
               <>
                 <Modal.Body>
-                  {error ? <p className="form-error" role="alert">{error}</p> : null}
+                  {!confirming && error ? <p className="form-error" role="alert">{error}</p> : null}
                   {setupVerified && mfaSetup?.backup_codes?.length ? (
                     <BackupCodes codes={mfaSetup.backup_codes} label={labels.backupCodes} />
                   ) : null}
@@ -511,7 +528,8 @@ function MfaDialogContent({
                   <AlertDialog
                     cancelLabel={labels.cancel}
                     confirmLabel={labels.disableMfa}
-                    description={labels.disableMfaDescription}
+                    description={<span className="security-confirm">{labels.disableMfaDescription}</span>}
+                    onOpenChange={setConfirming}
                     title={labels.disableMfaTitle}
                     trigger={<Button variant="danger">{labels.disableMfa}</Button>}
                     onConfirm={onDisable}

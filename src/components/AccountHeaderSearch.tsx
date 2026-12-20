@@ -1,6 +1,6 @@
 import { Dialog, ExpandableSearchField } from '@hallelujahhomechurch/ui'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useLocale } from '../i18n/locale-context'
 import { findAccountFeatures, type AccountFeatureSearchItem } from '../lib/account-feature-search'
 
@@ -12,6 +12,7 @@ export function AccountHeaderSearch({ value, onChange, items, isDisabled = false
   onExpandedChange?: (expanded: boolean) => void
 }) {
   const { messages: { search: t } } = useLocale()
+  const { pathname } = useLocation()
   const [expanded, setExpanded] = useState(false)
   const [submitted, setSubmitted] = useState<string | null>(null)
   const results = findAccountFeatures(items, submitted ?? '')
@@ -24,7 +25,7 @@ export function AccountHeaderSearch({ value, onChange, items, isDisabled = false
       onSubmit={query => { if (!isDisabled) setSubmitted(query) }} />
     <Dialog isOpen={submitted !== null} title={t.results} closeLabel={t.close} onOpenChange={open => { if (!open) setSubmitted(null) }}>
       {results.length ? <ul className="account-search-results">{results.map(item => <li key={item.id}>
-        <Link to={item.to} onClick={event => {
+        <Link to={item.to} state={{ accountFrom: pathname }} onClick={event => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
           setSubmitted(null)
           onChange('')

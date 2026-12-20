@@ -31,6 +31,34 @@ describe('AccountApi', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['another', null])('does not send a profile edit if the session changes during CSRF lookup (%s)', async next => {
+    let token: string | null = 'original'
+    let release!: (response: Response) => void
+    const csrf = new Promise<Response>(resolve => { release = resolve })
+    const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/csrf-token') ? csrf : jsonResponse({ ok: true }))
+    const api = new AccountApi({ baseUrl: '/api/account/v1', getAccessToken: () => token, fetcher })
+    const result = api.updateProfile({ nickname: 'Edited' })
+    expect(fetcher).toHaveBeenCalledOnce()
+    token = next
+    release(jsonResponse({ csrf_token: 'shared' }))
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+
+  it.each([401, 403])('does not replay a rejected profile edit (%s)', async status => {
+    const refresh = vi.fn().mockResolvedValue('renewed')
+    const write = vi.fn(async () => jsonResponse({ error_code: 'ACC_CSRF_TOKEN_INVALID' }, status))
+    const api = new AccountApi({
+      baseUrl: '/api/account/v1', getAccessToken: () => 'original', refreshAfterUnauthorized: refresh,
+      fetcher: async input => String(input).endsWith('/csrf-token')
+        ? jsonResponse({ csrf_token: 'shared' }) : write(),
+    })
+    await expect(api.updateProfile({ nickname: 'Edited' })).rejects.toMatchObject({ status })
+    expect(write).toHaveBeenCalledOnce()
+    expect(refresh).toHaveBeenCalledTimes(status === 401 ? 1 : 0)
+  })
+
   it('reads the non-rotating account session summary', async () => {
     const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = []
     const api = new AccountApi({

@@ -1,3 +1,5 @@
+import type { OperationsAccessSnapshot } from '@hallelujahhomechurch/operations-client'
+import { hasProductAdminAccess } from './lib/product-account-menu'
 import {webcrypto} from 'node:crypto'
 import { createNavigationPresentation } from '@hallelujahhomechurch/account-client'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
@@ -502,18 +504,79 @@ describe('App layout', () => {
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument()
   })
 
-  it.each([false, true])('always keeps four Account mobile destinations with organization permission %s', async allowed => {
+  it.each([false, true])('keeps three Account mobile destinations with organization permission %s', async allowed => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() })))
-    const operationsApi = { listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue({ churchMembership: {}, responsibilities: allowed ? [{ responsibilityId: 'r1' }] : [] }) }
-    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    const snapshot: OperationsAccessSnapshot = {
+      memberships: [], orgRoles: [], entitlements: [], version: 'fixture', memberDetailsEligible: false,
+      responsibilities: allowed ? [{ responsibilityId: 'r1', orgUnit: { id: 'team', kind: 'family', name: 'Family' } }] : [],
+    }
+    expect(hasProductAdminAccess([], snapshot)).toBe(allowed)
+    const operationsApi = { listMyResources: vi.fn().mockResolvedValue([]), getMyAccess: vi.fn().mockResolvedValue(snapshot) }
+    const account = { ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false,
+      memberDetailsEnabled: false, memberProfileEditEnabled: false, familyLinksEnabled: false, emailCorrectionEnabled: false }) }
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={operationsApi as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     await screen.findByRole('heading', { level: 1 })
     await waitFor(() => expect(operationsApi.getMyAccess).toHaveBeenCalled())
     const nav = screen.getByRole('navigation', { name: 'Account navigation' })
-    await waitFor(() => expect(within(nav).getAllByRole('link').length + within(nav).getAllByRole('button').length).toBe(4))
+    await waitFor(() => expect(within(nav).getAllByRole('button')).toHaveLength(1))
+    expect(within(nav).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/profile', '/security'])
     expect(screen.queryByRole('button', { name: /open navigation/i })).not.toBeInTheDocument()
     expect(document.querySelector('.account-header .hhc-account-menu')).not.toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: 'My account' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: 'Me' })).toBeInTheDocument()
     expect(within(nav).getByText('Me')).toBeVisible()
+  })
+
+  it('recovers profile editing and navigation together after one capability retry', async () => {
+    const getAuthCapabilities = vi.fn().mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue({ providers: [], registrationEnabled: false, emailCorrectionEnabled: true })
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={{...signedInApi, getAuthCapabilities}}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    const retry = within(await screen.findByRole('alert')).getByRole('button')
+    expect(screen.getByRole('button', {name:'Edit name'})).toBeDisabled()
+    expect(getAuthCapabilities).toHaveBeenCalledOnce()
+    await userEvent.click(retry)
+    expect(await screen.findByRole('link', {name:'Data requests'})).toBeVisible()
+    expect(screen.getByRole('button', {name:'Edit name'})).toBeEnabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(getAuthCapabilities).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([false, true])('keeps confirmed items during family access failures with correction=%s', async correction => {
+    vi.stubGlobal('matchMedia', (query:string) => ({ matches:query === '(max-width: 767px)', media:query, addEventListener:vi.fn(), removeEventListener:vi.fn() }))
+    const family = {
+      listMyFamilyRequests:vi.fn(),submitFamilyRequest:vi.fn(),listFamilyRequests:vi.fn(),reviewFamilyRequest:vi.fn(),
+      searchFamily:vi.fn(),listFamilyLinks:vi.fn().mockResolvedValue({items:[],discoverable:true}),changeFamilyLink:vi.fn(),
+    }
+    const account: AuthApi = { ...signedInApi, family, getAuthCapabilities: async () => ({
+      providers: [], registrationEnabled: false, memberDetailsEnabled: false, familyLinksEnabled: true, emailCorrectionEnabled: correction,
+    }) }
+    const getMyAccess = vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue({memberDetailsEligible:true,responsibilities:[]})
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={{getMyAccess} as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    const retry = within(await screen.findByRole('alert')).getByRole('button')
+    const more = () => screen.getByRole('button', {name:'More'})
+    if (correction) {
+      await userEvent.click(more())
+      expect(screen.getByRole('menuitem')).toHaveTextContent('Data requests')
+      await userEvent.keyboard('{Escape}')
+    } else expect(more()).toBeDisabled()
+    await userEvent.click(retry)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await userEvent.click(more())
+    expect(await screen.findByRole('menuitem', {name:'Family members'})).toBeVisible()
+    expect(getMyAccess).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([false, true])('uses verified membership for transfer independently of profile access on mobile=%s', async mobile => {
+    vi.stubGlobal('matchMedia', (query:string) => ({ matches:mobile && query === '(max-width: 767px)', media:query, addEventListener:vi.fn(), removeEventListener:vi.fn() }))
+    const getMyAccess = vi.fn().mockResolvedValueOnce({memberDetailsEligible:false, churchMembership:{membershipId:'member'}})
+      .mockResolvedValue({memberDetailsEligible:true, churchMembership:{membershipId:'  '}})
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={{getMyAccess} as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name:mobile ? 'Me' : 'Account menu' }))
+    expect(await screen.findByRole('menuitem', {name:'Secure transfer'})).toHaveAttribute('href','https://www-test.alive.org.tw/en/secure')
+    expect(screen.getAllByRole('menuitem').map(item=>item.textContent)).toEqual(['Official site','Account','Booking','Secure transfer','Sign out'])
+    fireEvent.focus(window)
+    await waitFor(() => expect(getMyAccess).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('menuitem', {name:'Secure transfer'})).toBeNull())
+    expect(screen.getByRole('menuitem',{name:'Sign out'})).toBeVisible()
   })
 
   it('keeps sidebar positions stable and removes protected links during a focus recheck', async () => {
@@ -553,21 +616,43 @@ describe('App layout', () => {
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     const nav = await screen.findByRole('navigation',{name:'Account navigation'})
     expect(await within(nav).findByText('Member')).toBeVisible()
-    expect(within(nav).queryByRole('link',{name:'Member details'})).toBeNull()
+    expect(within(nav).queryByRole('link',{name:'Member'})).toBeNull()
     await act(async () => allow(new Response(null,{status:200})))
-    expect(await within(nav).findByRole('link',{name:'Member details'})).toHaveAttribute('href','/profile/member-details')
-    expect(screen.queryByRole('button',{name:'Member details'})).toBeNull()
+    expect(await within(nav).findByRole('link',{name:'Member'})).toHaveAttribute('href','/profile/member-details')
+    expect(within(nav).queryByRole('button',{name:'More'})).toBeNull()
+    expect(within(nav).getAllByRole('link')).toHaveLength(3)
   })
 
   it('opens More without changing the current page and navigates to the first available data request item', async () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() })))
-    const account = { ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, emailCorrectionEnabled: true }) }
+    const account = {
+      ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, emailCorrectionEnabled: true }),
+      dataRequests: { capability: vi.fn().mockResolvedValue({dataRequests:{emailCorrection:{enabled:false}}}),
+        current: vi.fn().mockResolvedValue({request:null}) } as unknown as AuthApi['dataRequests'],
+    }
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     await userEvent.click(await screen.findByRole('button', { name: 'More' }))
     expect(screen.getByTestId('route-path')).toHaveTextContent('/profile')
     expect(screen.getAllByRole('menuitem')).toHaveLength(1)
     expect(screen.getByRole('menuitem')).toHaveTextContent('Data requests')
-    expect(within(screen.getByRole('navigation', { name: 'Account navigation' })).getByRole('link', { name: 'Personal info' })).toHaveAttribute('aria-current', 'page')
+    expect(within(screen.getByRole('navigation', { name: 'Account navigation' })).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(screen.getByRole('menuitem'))
+    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/data-requests'))
+    expect(screen.getByRole('button', {name:'More'})).toHaveAttribute('data-active','true')
+  })
+
+  it.each([false, true])('keeps five useful destinations with the member self page enabled=%s', async self => {
+    vi.stubGlobal('matchMedia', (query:string) => ({ matches:query === '(max-width: 767px)', media:query, addEventListener:vi.fn(), removeEventListener:vi.fn() }))
+    const account: AuthApi = { ...signedInApi, getAuthCapabilities: async () => ({
+      providers: [], registrationEnabled: false, memberDetailsEnabled: self, memberProfileSelfEnabled: self,
+      memberProfileEditEnabled: !self, emailCorrectionEnabled: true,
+    }), memberTransportFetch: vi.fn().mockResolvedValue(new Response(null, {status: 200})) }
+    const operations = {listMyResources:vi.fn().mockResolvedValue([]),getMyAccess:vi.fn().mockResolvedValue({memberDetailsEligible:true,responsibilities:[]})}
+    render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account} operationsApi={operations as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
+    const nav = within(await screen.findByRole('navigation',{name:'Account navigation'}))
+    expect(await nav.findByRole('link',{name:'Member'})).toHaveAttribute('href',self ? '/profile/member-details' : '/profile/sections')
+    expect(nav.getAllByRole('link')).toHaveLength(3)
+    expect(nav.getAllByRole('button').map(btn => btn.getAttribute('aria-label'))).toEqual(['More','Me'])
   })
 
   it('localizes the account brand and legal links using canonical public routes', async () => {
