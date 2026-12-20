@@ -135,3 +135,43 @@ body:has(.account-app .hhc-account-menu__trigger[aria-expanded="true"], .account
 @media (max-width: 767px) {
   .family-inbox-notice { bottom: calc(84px + env(safe-area-inset-bottom)); font-size: 14px; }
 }
+
+/* Keep member save feedback clear of the fixed tabs and family invitation. */
+body:has(.member-details-page) .hhc-toast-region { z-index: 42; }
+body:has(.member-details-page) .hhc-toast-region .hhc-toast { padding: 6px 6px 6px 14px; }
+/* Name both saves visually when personal and passport results overlap. */
+.hhc-toast-region:not(:has(> .hhc-toast + .hhc-toast)) .member-save-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+body:has(.member-details-page) .hhc-toast__dismiss { width: 44px; height: 44px; display: grid; place-items: center; }
+@media (max-width: 767px) {
+  body:has(.member-details-page) .hhc-toast-region {
+    inset-inline: 0;
+    margin-inline: auto;
+    width: min(360px, 100vw - 32px);
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+  body:has(:where(.account-app[data-iphone-standalone]) .member-details-page) .hhc-toast-region {
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+body:has(.member-details-page):has(.family-inbox-notice) .hhc-toast-region { top: 88px; bottom: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes memberToastIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  body:has(.member-details-page) .hhc-toast[data-state="visible"] {
+    transition: none;
+    animation: memberToastIn 200ms ease-out both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(.member-details-page) .hhc-toast[data-state] { transition: none; }
+}

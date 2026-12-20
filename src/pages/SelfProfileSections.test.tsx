@@ -69,6 +69,79 @@ async function page({ self = true, photo = true, mfa = true, mixed = false, link
   return { operations, binding, subjects, read, patch, perform, saveBasic, linkId, family:api.family }
 }
 
+it('waits for every changed section to be verified and shows one personal save toast', async () => {
+  const {read, patch, saveBasic} = await page()
+  await set('Given name','Draft')
+  await set('Address','Street')
+  await set('Contact name','Test')
+  let finish!: () => void
+  read.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({etag:'"'+receipt.version+'"',values:{address:'Street'}})
+  }))
+  await save()
+  await waitFor(() => expect(screen.getByRole('list', {name:'Save results'})).toHaveTextContent(/Saved.*Saving.*Saved/))
+  expect(document.querySelector('.hhc-toast')).toBeNull()
+  await act(async () => finish())
+  expect((await screen.findByText('Saved')).closest('[role=status]')).toHaveClass('hhc-toast--success')
+  expect(document.querySelectorAll('.hhc-toast')).toHaveLength(1)
+  expect(screen.queryByRole('list', {name:'Save results'})).toBeNull()
+  expect(screen.queryByText(/Changes saved|Member details saved/)).toBeNull()
+  expect(saveBasic).toHaveBeenCalledOnce()
+  expect(patch).toHaveBeenCalledTimes(2)
+  await set('Address','Other')
+  expect(screen.queryByText('Saved')).toBeNull()
+})
+
+it('keeps a pending save separate from edits in an untouched section', async () => {
+  const {saveBasic, patch} = await page()
+  let finish!: () => void
+  saveBasic.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve('new') }))
+  await set('Given name','Draft')
+  await save()
+  await set('Contact name','Unsaved')
+  await act(async () => finish())
+  expect(await screen.findByText('Saved')).toHaveTextContent('Personal details')
+  expect(screen.getByLabelText('Contact name')).toHaveValue('Unsaved')
+  expect(patch).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', {name:'Save personal details'})).toBeEnabled()
+})
+
+it('keeps an overlapping passport success and personal failure distinguishable', async () => {
+  const {saveBasic} = await page()
+  let fail!: () => void
+  saveBasic.mockImplementationOnce(() => new Promise((_, reject) => {
+    fail = () => reject(new MemberDetailsError('unavailable', 503, false))
+  }))
+  await set('Given name','Draft')
+  await set('Passport number','Draft')
+  await save()
+  await click('Save passport details')
+  expect(await screen.findByText('Saved')).toHaveTextContent('Passport details')
+  await act(async () => fail())
+  expect(await screen.findByText('Save failed')).toHaveTextContent('Personal details')
+  expect(document.querySelectorAll('.hhc-toast')).toHaveLength(2)
+  await set('Passport number','Other')
+  expect(screen.queryByText('Saved')).toBeNull()
+  expect(screen.getByText('Save failed')).toBeVisible()
+})
+
+it('waits for the passport receipt version before showing a separate toast', async () => {
+  const {read, saveBasic} = await page()
+  await set('Given name','Unsaved')
+  await set('Passport number','Draft')
+  let finish!: () => void
+  read.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({etag:'"'+receipt.version+'"',values:{passportNumber:'Draft'}})
+  }))
+  await click('Save passport details')
+  await waitFor(() => expect(finish).toBeDefined())
+  expect(document.querySelector('.hhc-toast')).toBeNull()
+  await act(async () => finish())
+  expect(await screen.findByText('Saved')).toHaveClass('hhc-toast__message')
+  expect(screen.queryByText(/Changes saved/)).toBeNull()
+  expect(saveBasic).not.toHaveBeenCalled()
+})
+
 it('keeps unsaved profile sections masked through a temporary permission outage, then restores after verification', async () => {
   const {operations} = await page()
   await set('Family name','Basic draft')
@@ -139,6 +212,7 @@ it('keeps the other successful result while checking a basic write with no recei
   await set('Address','Street')
   saveBasic.mockRejectedValueOnce(new MemberDetailsError('unavailable',503,true))
   await save()
+  expect(document.querySelector('.hhc-toast')).toBeNull()
   await click('Reload')
   const summary = await screen.findByRole('list', {name:'Save results'})
   expect(summary).toHaveTextContent(/Basic details.*Check the result.*Address.*Saved/i)
@@ -173,6 +247,7 @@ it('reports saved and conflicting parts of one submission together without repea
   const summary = await screen.findByRole('list', {name:'Save results'})
   expect(summary).toHaveTextContent(/Basic details.*Saved/i)
   expect(summary).toHaveTextContent(/Birth date.*Address.*Conflict/i)
+  expect((await screen.findByText('Some changes were not saved')).closest('[role=status]')).toHaveClass('hhc-toast--warning')
   expect(saveBasic).toHaveBeenCalledOnce()
   expect(patch).toHaveBeenCalledOnce()
 })
@@ -273,7 +348,7 @@ it('preserves basic drafts while editing all text sections with the photo featur
   }
   await set('Address','Fixture')
   await save()
-  await screen.findByText(/Changes saved/)
+  await screen.findByText('Saved')
   expect(patch).toHaveBeenLastCalledWith({birthDate:'2020-02-29',address:'Fixture'},'v2',expect.any(AbortSignal),null)
   await set('Contact name','Test')
   await set('Phone','0900000000')
@@ -383,6 +458,7 @@ it('uses only the receipt to reconcile an uncertain write', async () => {
   await click('Check the last save')
   expect(await screen.findByLabelText('Address')).toHaveValue('Draft')
   expect(screen.getByRole('list',{name:'Save results'})).toHaveTextContent(/Birth date.*Saved/)
+  expect(document.querySelector('.hhc-toast')).toBeNull()
   expect(patch).toHaveBeenCalledOnce()
   expect(reconcile).toHaveBeenCalledTimes(2)
   expect(reconcile).toHaveBeenCalledWith(expect.any(AbortSignal),null)
@@ -712,6 +788,7 @@ it('compares the receipt to the reloaded passport version before confirming a sa
   await click('Save passport details')
   expect(await screen.findByRole('button',{name:'Keep my draft'})).toBeVisible()
   expect(screen.queryByText(/Changes saved/)).toBeNull()
+  expect(screen.queryByText('Saved')).toBeNull()
   await click('Use latest details')
   expect(screen.getByLabelText('Passport number')).toHaveValue('Newer')
   expect(patch).toHaveBeenCalledOnce()
@@ -724,9 +801,11 @@ it('checks the original receipt version again on reload after a failed readback'
   await click('Save passport details')
   expect(await screen.findByRole('button',{name:'Reload'})).toBeVisible()
   expect(screen.queryByText(/Changes saved/)).toBeNull()
+  expect(screen.queryByText('Saved')).toBeNull()
   read.mockResolvedValueOnce({etag:'"'+receipt.version+'"',values:{passportNumber:'Draft'}})
   await click('Reload')
   expect(await screen.findByText(/Passport details.*Changes saved/)).toBeVisible()
+  expect(document.querySelector('.hhc-toast')).toBeNull()
   expect(screen.getByLabelText('Passport number')).toHaveValue('Draft')
   expect(patch).toHaveBeenCalledOnce()
 })
@@ -885,7 +964,7 @@ it.each(['save','clear'])('discards a delayed passport scan after the user choos
   else {
     await set('Passport number','NEW')
     await click('Save passport details')
-    await screen.findByText(/Passport details.*Changes saved/)
+    await screen.findByText('Saved')
   }
   await act(async()=>finish())
   expect(screen.getByLabelText('Name on passport')).toHaveValue('')

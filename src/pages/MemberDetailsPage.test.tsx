@@ -1,3 +1,4 @@
+import { ToastProvider } from '@hallelujahhomechurch/ui'
 import {webcrypto} from 'node:crypto'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -17,7 +18,7 @@ function LocaleControl() { const { setLocale } = useLocale(); return <button onC
 function page(registrationEvent?: string) {
  const access = vi.fn().mockResolvedValue({ memberDetailsEligible: true })
  const api: AuthApi = { login: async () => ({ access_token: 'token' }), refreshAccessToken: async () => 'token', me: async () => ({ id: 'owner', email: 'owner@example.test' }), logout: async () => ({}), memberTransportFetch: vi.fn() }
- const router = createMemoryRouter([{ path: '*', element: <LocaleProvider><LocaleControl /><AuthProvider api={api} operationsApi={{ getMyAccess: access } as never}><MemberRoutes /></AuthProvider></LocaleProvider> }], { initialEntries: [{pathname:'/profile/member-details', state:{registrationEvent}}] })
+ const router = createMemoryRouter([{ path: '*', element: <LocaleProvider><LocaleControl /><AuthProvider api={api} operationsApi={{ getMyAccess: access } as never}><ToastProvider dismissLabel="Dismiss"><MemberRoutes /></ToastProvider></AuthProvider></LocaleProvider> }], { initialEntries: [{pathname:'/profile/member-details', state:{registrationEvent}}] })
  const view = render(<RouterProvider router={router} />)
  return { ...view, access }
 }
@@ -60,7 +61,7 @@ describe('private member form', () => {
   transport.save.mockRejectedValue(new MemberDetailsError('unavailable', 503, false))
   page(); const field = await screen.findByLabelText('Family name')
   await userEvent.clear(field); await userEvent.type(field, 'UnsavedPrivate'); await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-  await screen.findByRole('alert'); expect(field).toHaveValue('UnsavedPrivate'); expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  expect((await screen.findByText('Save failed')).closest('[role=alert]')).toHaveClass('hhc-toast--danger'); expect(field).toHaveValue('UnsavedPrivate'); expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
  })
  it('retains a draft but blocks writes until GET reconciles an uncertain result', async () => {
   transport.save.mockRejectedValue(new MemberDetailsError('unavailable', 503, true))
@@ -80,7 +81,7 @@ describe('private member form', () => {
 it('keeps the draft available after a CSRF rejection', async () => {
  transport.save.mockRejectedValue(new MemberDetailsError('ACC_CSRF_TOKEN_INVALID', 403))
  page(); const field = await screen.findByLabelText('Family name'); await userEvent.type(field, 'Draft')
- await userEvent.click(screen.getByRole('button', { name: 'Save changes' })); await screen.findByRole('alert')
+ await userEvent.click(screen.getByRole('button', { name: 'Save changes' })); await screen.findByText('Save failed')
  expect(field).toHaveValue('SyntheticPrivateDraft'); expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
 })
 it('keeps the same editor across locale changes', async () => {
@@ -156,15 +157,31 @@ it('does not mark member data dirty when only searching and dismissing countries
  expect(window.confirm).not.toHaveBeenCalled()
 })
 
+it('dismisses the save toast on navigation and never reports clearing as a save', async () => {
+ page()
+ await screen.findByLabelText('Family name')
+ await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
+ expect(await screen.findByText('Saved')).toBeVisible()
+ await userEvent.click(screen.getByRole('button', { name:'Clear' }))
+ await waitFor(() => expect(transport.remove).toHaveBeenCalledOnce())
+ expect(document.querySelector('.hhc-toast')).toBeNull()
+ await userEvent.type(screen.getByLabelText('Family name'), 'New')
+ await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
+ expect(await screen.findByText('Saved')).toBeVisible()
+ await userEvent.click(screen.getByRole('link', { name:'Back' }))
+ await screen.findByRole('heading', { name:'General profile' })
+ expect(document.querySelector('.hhc-toast')).toBeNull()
+})
+
 it('normalizes full-width Taiwan ID and clears stale success on edit', async () => {
  page()
  const field = await screen.findByLabelText('Taiwan ID number')
  await userEvent.type(field, 'ａ１２３４５６７８９')
  await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
  expect(transport.save).toHaveBeenCalledWith({...initial,identityDocument:'A123456789'}, etag, expect.any(AbortSignal))
- await screen.findByText('Member details saved.')
+ expect(await screen.findByText('Saved')).toHaveClass('hhc-toast__message')
  await userEvent.type(field, '1')
- expect(screen.queryByText('Member details saved.')).toBeNull()
+ expect(screen.queryByText('Saved')).toBeNull()
  await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
  expect(field).toHaveFocus()
  expect(field).toHaveAttribute('aria-invalid','true')

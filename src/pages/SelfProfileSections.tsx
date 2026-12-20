@@ -29,7 +29,7 @@ const passportCountries = ['nationality', 'issuingCountry'] as const
 type TextSection = 'additional' | 'travel' | 'emergency'
 type Section = 'basic' | TextSection | 'photo'
 export type SectionResult = 'unchanged' | 'saving' | 'saved' | 'uncertain' | 'failed' | 'conflict'
-type SectionFeedback = { onResult?: (section: 'additional' | 'emergency', result: SectionResult) => void }
+type SectionFeedback = { onResult?: (section: TextSection, result: SectionResult, explicitSave: boolean) => void }
 type Context = SectionFeedback & { owner: string; send: MemberTransportFetch; session: string; paused: boolean; onDirty: (dirty: boolean) => void }
 export type PersonalSlots = {
   birth: ReactNode
@@ -281,8 +281,10 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   const c = memberCardMessages[locale]
   const s = sectionMessages[locale]
   const t = selfProfileMessages[locale]
+  const explicitSave = useRef(false)
   const result = useCallback((value: SectionResult) => {
-    if (section !== 'travel') onResult?.(section, value)
+    onResult?.(section, value, explicitSave.current)
+    if (value !== 'saving') explicitSave.current = false
   }, [section, onResult])
   const [editor, setEditor] = useState<Editor>()
   const [expectedVersion, setExpectedVersion] = useState<string>()
@@ -315,6 +317,9 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     report(section, dirty || !!pending || !!expectedVersion || busy)
   }, [dirty, pending, expectedVersion, busy, report, section])
   useLayoutEffect(() => () => request.current?.abort(), [])
+  useLayoutEffect(() => {
+    if (paused) explicitSave.current = false
+  }, [paused])
   useEffect(() => {
     if (!person || paused || editor || problem) return
     const attempt = new AbortController()
@@ -330,7 +335,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
         if (current.etag === expectedVersion) {
           if (clearing.current) touched.current.clear()
           setDraft(undefined)
-          setSaved(true)
+          setSaved(!explicitSave.current)
           result('saved')
         } else {
           setProblem('changed')
@@ -509,6 +514,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
       clearing.current = clear
       if (section === 'travel') setScanRevision(value => value + 1)
     }
+    explicitSave.current = !pending && !clear
     setBusy(true)
     result('saving')
     setProblem(undefined)
