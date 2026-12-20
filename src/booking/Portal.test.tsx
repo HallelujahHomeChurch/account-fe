@@ -270,9 +270,9 @@ it('gets fresh consent when a LINE vehicle changes from automatic to manual duri
   const user = userEvent.setup()
   changeTime(await screen.findByLabelText(t.start), from)
   changeTime(screen.getByLabelText(t.end), to)
-  expect(screen.getByLabelText(t.purpose)).toHaveValue('教會用車')
+  expect(screen.getByLabelText(t.purpose)).toHaveValue('Church travel')
   await user.click(screen.getByRole('button', { name: b.en.review }))
-  expect(await screen.findByText('教會用車')).toBeVisible()
+  expect(await screen.findByText('Church travel')).toBeVisible()
   expect(reserve).not.toHaveBeenCalled()
   expect(screen.queryByText(b.en.recipient)).not.toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: b.en.bookNow }))
@@ -633,7 +633,7 @@ it('fills a free interval after a meeting without submitting, then previews the 
     b.en.busySlot,
   )
   await userEvent.click(
-    await screen.findByRole('button', { name: 'Use 12:00–13:00' }),
+    await screen.findByRole('button', { name: 'Use this time slot 12:00–13:00' }),
   )
   expect(screen.queryByText(b.en.busySlot)).not.toBeInTheDocument()
   expect(civilTime(screen.getByLabelText(t.start))).toBe('2033-09-20T12:00')
@@ -757,7 +757,7 @@ it('explains a slot that elapsed on the server before activation without changin
     const start = screen.getByLabelText(t.start)
     changeTime(start, '2033-09-20T10:15')
     changeTime(screen.getByLabelText(t.end), '2033-09-20T11:15')
-    const pick = await screen.findByRole('button', { name: 'Use 10:15–11:15' })
+    const pick = await screen.findByRole('button', { name: 'Use this time slot 10:15–11:15' })
     now.mockReturnValue(Date.parse('2033-09-20T02:15:01Z'))
     fireEvent.click(pick)
     expect(await screen.findByText(b.en.elapsed)).toHaveAttribute(
@@ -766,7 +766,7 @@ it('explains a slot that elapsed on the server before activation without changin
     )
     expect(civilTime(start)).toBe('2033-09-20T10:15')
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Use 10:30–11:30' }),
+      await screen.findByRole('button', { name: 'Use this time slot 10:30–11:30' }),
     )
     expect(civilTime(start)).toBe('2033-09-20T10:30')
     expect(screen.queryByText(b.en.elapsed)).not.toBeInTheDocument()
@@ -1292,10 +1292,10 @@ const hall: Resource = { ...resource, kind: 'venue', approvalMode: 'automatic', 
 const alternate: Resource = { ...hall, key: 'east', id: 'east-id', name: 'East hall', locationLabel: 'East wing' }
 const asOf = '2033-09-01T01:00:00Z'
 async function searchVenue() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Find by time' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Find available times' }))
   changeTime(screen.getByLabelText(t.start), from)
   changeTime(screen.getByLabelText(t.end), to)
-  fireEvent.change(screen.getByLabelText('People'), { target: { value: '20' } })
+  fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '20' } })
   fireEvent.click(screen.getByLabelText('Projector'))
   fireEvent.click(screen.getByRole('button', { name: 'Check availability' }))
 }
@@ -1378,7 +1378,7 @@ it('preserves venue criteria, times and purpose after a competing submission and
   fireEvent.click(screen.getByRole('button', { name: /←/ }))
   await waitFor(() => expect(search).toHaveBeenCalledTimes(3))
   expect(screen.getByLabelText('Projector')).toBeChecked()
-  expect(screen.getByLabelText('People')).toHaveValue(20)
+  expect(screen.getByLabelText('Number of people')).toHaveValue(20)
   expect(location.href).not.toContain('Choir')
 })
 
@@ -1455,7 +1455,7 @@ it('lets Operations decide whether a window has elapsed when the device clock is
     expect(search).toHaveBeenCalledOnce()
     await screen.findByText(b.en.venueMatches)
     fireEvent.click(screen.getByText(hall.name))
-    fireEvent.click(await screen.findByRole('button', { name: 'Use 09:00–10:00' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this time slot 09:00–10:00' }))
     fireEvent.change(screen.getByLabelText(t.purpose), { target: { value: 'Choir' } })
     fireEvent.click(screen.getByText(b.en.review))
     fireEvent.click(await screen.findByText(b.en.bookNow))

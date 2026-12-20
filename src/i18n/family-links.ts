@@ -2,7 +2,7 @@ export const familyLinkMessages = {
   'en': {
     incoming: 'Invitation pending',
     title: 'Link family accounts',
-    hint: 'Family members who register separately for the same event join a group automatically. You can leave for that event.',
+    hint: 'Family members who register separately for the same event automatically join an event group. This does not request a shared room or assign a room. Leaving the group for that event keeps your registration and family links intact.',
     newInvitation: 'New family invitation',
     viewFamily: 'View family',
     choiceExpired: 'This selection may have expired or become unavailable. Search again or enter the full email address.',
@@ -66,7 +66,7 @@ export const familyLinkMessages = {
   'zh-Hant': {
     incoming: '有待確認的邀請',
     title: '家庭關聯',
-    hint: '家人報名同一活動會自動同行，可單場退出。',
+    hint: '家人各自報名同一活動後，會自動加入同一活動群組。加入群組不代表已申請同房或已配房。退出該場活動群組不影響報名或家人連結。',
     newInvitation: '收到新的家人邀請',
     viewFamily: '查看家人',
     choiceExpired: '這次選擇可能已過期或對方目前無法受邀。請重新搜尋選取，或輸入完整 Email。',
@@ -130,7 +130,7 @@ export const familyLinkMessages = {
   'zh-Hans': {
     incoming: '有待确认的邀请',
     title: '家庭关联',
-    hint: '家人各自报名同一活动时会自动同行，可单场退出。',
+    hint: '家人各自报名同一活动后，会自动加入同一个活动群组。加入群组不代表已申请同住或已分配房间。退出该场活动群组不影响报名或家人关联。',
     newInvitation: '收到新的家人邀请',
     viewFamily: '查看家人',
     choiceExpired: '本次选择可能已过期或对方暂时无法受邀。请重新搜索选择，或输入完整邮箱。',
@@ -194,7 +194,7 @@ export const familyLinkMessages = {
   'ja': {
     incoming: '招待が届いています',
     title: '家族の連携',
-    hint: '同じ行事に各自で申し込むと自動で家族と同じグループになります。行事ごとに退出できます。',
+    hint: '家族が同じ行事に個別に申し込むと、自動で同じ行事グループに入ります。同室の申し込みや部屋の割り当ては別です。その行事のグループを退出しても、申し込みと家族の連携は有効です。',
     newInvitation: '家族から新しい招待が届きました',
     viewFamily: '家族を確認',
     choiceExpired: '選択の有効期限が切れたか、現在招待できません。もう一度検索するか、完全なメールアドレスを入力してください。',
@@ -258,7 +258,7 @@ export const familyLinkMessages = {
   'ko': {
     incoming: '받은 초대',
     title: '가족 연결',
-    hint: '가족이 같은 행사에 각자 신청하면 자동으로 한 그룹이 됩니다. 행사별로 그룹을 나갈 수 있습니다.',
+    hint: '가족이 같은 행사에 각자 신청하면 자동으로 같은 행사 그룹에 참여합니다. 같은 방 사용 신청과 객실 배정은 별도입니다. 해당 행사 그룹을 나가도 행사 신청과 가족 연결은 유지됩니다.',
     newInvitation: '새 가족 초대가 도착했습니다',
     viewFamily: '가족 보기',
     choiceExpired: '선택이 만료되었거나 현재 초대할 수 없습니다. 다시 검색하거나 전체 이메일 주소를 입력하세요.',

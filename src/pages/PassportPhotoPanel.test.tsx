@@ -22,7 +22,7 @@ it.each(['new','replacement','interrupted'])('uploads a %s selection once despit
   })
   const client = {perform, get status(){return status}} as unknown as PassportPhotoClient
   render(<LocaleProvider><PassportPhotoPanel client={client} selfService person="Self" apply={vi.fn()} onLocked={vi.fn()} /></LocaleProvider>)
-  expect(screen.getByText(/automatically uploads/)).toBeVisible()
+  expect(screen.getByText(/uploads it immediately/)).toBeVisible()
   await userEvent.upload(screen.getByLabelText('Choose photo'),new File(['source'],'private.jpg',{type:'image/jpeg'}))
   expect(await screen.findByText(/Unable to read/)).toBeVisible()
   await waitFor(()=>expect(perform).toHaveBeenCalledOnce())

@@ -572,7 +572,7 @@ export function Portal({
             changing={changing}
             selectedWindow={changing ? proposed : selectedWindow}
             initialPurpose={draftPurpose || (!changing && client.identity.kind === 'liff' &&
-              client.identity.profile === 'vehicle' ? '教會用車' : '')}
+              client.identity.profile === 'vehicle' ? t.vehiclePurpose : '')}
             rememberPurpose={searchKind ? setDraftPurpose : undefined}
             rememberConflict={searchKind ? rememberConflict : undefined}
             manageProof={proof?.proof}

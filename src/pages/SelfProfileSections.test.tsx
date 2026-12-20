@@ -323,7 +323,7 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
   const nav = within(screen.getByRole('navigation', {name:'Account navigation'}))
   expect(nav.getAllByRole('link').slice(0,3).map(a => a.getAttribute('href')))
     .toEqual(['/profile', '/profile/member-details', '/security'])
-  const memberNav = nav.getByRole('link',{name:mobile ? 'Member' : 'Member details'})
+  const memberNav = nav.getByRole('link',{name:'Member profile'})
   expect(memberNav).toHaveAttribute('aria-current','page')
   await waitFor(()=>expect(memberNav.querySelector('.family-inbox-count')).toHaveTextContent('1'))
   expect(memberNav).toHaveAccessibleDescription('Family members · 1')
@@ -347,7 +347,7 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
   }
   expect(await screen.findByText('Family A')).toBeVisible()
   if (mobile) {
-    expect(nav.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['Me'])
+    expect(nav.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['My account'])
     expect(nav.queryByRole('button', {name:'More'})).toBeNull()
     expect(screen.queryByRole('menuitem')).toBeNull()
   }
@@ -589,6 +589,7 @@ it('uses only the receipt to reconcile an uncertain write', async () => {
 it('uses a retention notice for a lifetime photo instead of exposing an artificial end date', async () => {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version: crypto.randomUUID(), expiresAt: 253402300799})
   await page()
+  expect(await screen.findByText('Photo saved.')).toBeVisible()
   expect(await screen.findByText(/retention policy/)).toBeVisible()
   expect(screen.queryByText(/9999/)).toBeNull()
 })

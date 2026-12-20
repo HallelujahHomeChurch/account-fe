@@ -317,7 +317,7 @@ function LayoutContent() {
         </div>
         {!mobile ? <div className="account-sidebar-footer">{legalLinks}</div> : null}
         <footer className="account-footer">
-          <div className="account-footer-copy"><span>© 2026 哈利路亞家教會. All rights reserved.</span>{mobile ? legalLinks : null}</div>
+          <div className="account-footer-copy"><span>© 2026 {t.login.brandTitle} · {t.login.rightsReserved}</span>{mobile ? legalLinks : null}</div>
         </footer>
       </div>
       {inbox.notify && (!viewingFamily || inbox.ready) && <div className="family-inbox-notice" data-sentry-block data-sentry-mask>

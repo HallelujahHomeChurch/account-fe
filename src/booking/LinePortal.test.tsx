@@ -62,7 +62,7 @@ it('opens the only authorized vehicle calendar without sending a request or star
   sdk.isLoggedIn = () => true
   sdk.getIDToken.mockReturnValue('fixture')
   expect(await screen.findByRole('heading', { name: 'Van' })).toBeVisible()
-  expect(screen.getByDisplayValue('教會用車')).toBeVisible()
+  expect(screen.getByDisplayValue('Church travel')).toBeVisible()
   await waitFor(() => expect(send.mock.calls.some(([url]) => String(url).endsWith('/availability'))).toBe(true))
   expect(document.querySelector('.book-calendar')).toBeVisible()
   for (const [url] of send.mock.calls) expect(String(url)).toMatch(/\/(resources|availability)$/)
