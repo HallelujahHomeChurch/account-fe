@@ -24,12 +24,12 @@ async function save() {
 beforeEach(() => vi.stubGlobal('crypto', webcrypto))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-async function page({ self = true, mobile = null as string | null, photo = true, mfa = true, mixed = false, links = false, synced = false, relationship = '', travel = 'TW', path = '/profile/member-details' } = {}) {
+async function page({ self = true, mobile = null as string | null, photo = true, mfa = true, mixed = false, links = false, discoverable = false as boolean | null, synced = false, relationship = '', travel = 'TW', path = '/profile/member-details' } = {}) {
   const linkId = crypto.randomUUID()
   const api: AuthApi = {
     family: {
       listMyFamilyRequests: vi.fn(), submitFamilyRequest: vi.fn(), listFamilyRequests: vi.fn(), reviewFamilyRequest: vi.fn(),
-      searchFamily: vi.fn(), listFamilyLinks: vi.fn().mockResolvedValue({items:[{state:'linked',linkId,displayName:'Family A',relationship}, {linkId:crypto.randomUUID(),state:'confirm',expiresAt:new Date(Date.now()+30_000).toISOString()}]}),
+      searchFamily: vi.fn(), listFamilyLinks: vi.fn().mockResolvedValue({discoverable: discoverable ?? undefined,items:[{state:'linked',linkId,displayName:'Family A',relationship}, {linkId:crypto.randomUUID(),state:'confirm',expiresAt:new Date(Date.now()+30_000).toISOString()}]}),
       changeFamilyLink: vi.fn(),
     },
     login: async () => ({access_token: 'test'}), refreshAccessToken: async () => 'test', logout: async () => ({}),
@@ -192,7 +192,7 @@ it('waits for the passport receipt version before showing a separate toast', asy
   expect(number).toHaveValue('Draft')
   expect(number).toBeDisabled()
   expect(screen.getByRole('button',{name:'Save passport details'})).toBeDisabled()
-  expect(screen.getByRole('button',{name:'Clear Passport details'})).toBeDisabled()
+  expect(screen.getByRole('button',{name:'Clear passport details'})).toBeDisabled()
   expect(document.querySelector('.hhc-toast')).toBeNull()
   await act(async () => finish())
   expect(await screen.findByText('Saved')).toHaveClass('hhc-toast__message')
@@ -373,9 +373,28 @@ it('opens both cards for a signed-in member without an authenticator or pilot ac
   expect(perform).toHaveBeenCalledWith('status',null,expect.any(AbortSignal))
 })
 
-it.each(['/profile', '/profile/member-details'])('surfaces a pending family request at %s', async path => {
-  await page({links:true, path})
-  expect(await screen.findByRole('link',{ name: path === '/profile' ? /Family members.*Invitation pending/ : /Family members.*1/ })).toHaveAttribute('href',path === '/profile' ? '/profile/member-details#family' : '#family')
+it('keeps pending invitations linked to the family card on the member page', async () => {
+  await page({links:true})
+  expect(await screen.findByRole('link',{name:/Family members.*1/})).toHaveAttribute('href','#family')
+})
+
+it.each([false,true])('retains discovery (%s) without a duplicate family link in personalization', async discoverable => {
+  await page({links:true, path:'/profile', discoverable})
+  const control = await screen.findByRole('switch', {name:'Allow other members to find me'}, {timeout: 3000})
+  expect(control).toBeEnabled()
+  if (discoverable) expect(control).toBeChecked()
+  else expect(control).not.toBeChecked()
+  const card = control.closest('.hhc-card')!
+  expect(within(card as HTMLElement).queryByRole('link', {name:/Family members/})).toBeNull()
+  expect(card.querySelector('.settings-row:empty')).toBeNull()
+})
+
+it('keeps the discovery retry when the privacy setting is missing', async () => {
+  const {family} = await page({links:true, path:'/profile', discoverable:null})
+  expect(await screen.findByText(/Allow other members to find me ·/)).toBeVisible()
+  vi.mocked(family!.listFamilyLinks).mockResolvedValue({items:[],discoverable:true})
+  await click('Reload')
+  expect(await screen.findByRole('switch', {name:'Allow other members to find me'}, {timeout: 3000})).toBeChecked()
 })
 
 it('rejects mixed subjects before reading or uploading additional data', async () => {
@@ -421,10 +440,10 @@ it('preserves basic drafts while editing all text sections with the photo featur
   expect(screen.getByRole('group',{name:'Expiry date'})).toBeVisible()
   expect(screen.getByText('Nationality')).toBeVisible()
   expect(screen.getByText('Issuing country')).toBeVisible()
-  await userEvent.click(within(screen.getByRole('region',{name:'Passport details'})).getByRole('button',{name:'Clear Passport details'}))
-  const dialog = await screen.findByRole('alertdialog')
+  await userEvent.click(within(screen.getByRole('region',{name:'Passport details'})).getByRole('button',{name:'Clear passport details'}))
+  const dialog = await screen.findByRole('dialog', {name:'Clear passport fields?'})
   expect(patch).toHaveBeenCalledTimes(2)
-  await userEvent.click(within(dialog).getByRole('button',{name:'Clear'}))
+  await userEvent.click(within(dialog).getByRole('button',{name:'Clear fields'}))
   expect(patch).toHaveBeenLastCalledWith(Object.fromEntries(selfTravelFields.map(key=>[key,null])),'v3',expect.any(AbortSignal),null)
   expect(subjects).toHaveBeenCalledTimes(1)
   expect(await screen.findByLabelText('Given name')).toHaveValue('Unsaved')
@@ -875,8 +894,8 @@ it('preserves unsaved passport fields when a section clear conflicts', async () 
   await set('Passport number','Unsaved')
   await set('Name on passport','Not yet split')
   patch.mockRejectedValueOnce(new MemberDetailsError('conflict',412))
-  await click('Clear Passport details')
-  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button',{name:'Clear'}))
+  await click('Clear passport details')
+  await userEvent.click(within(await screen.findByRole('dialog', {name:'Clear passport fields?'})).getByRole('button',{name:'Clear fields'}))
   await click('Reload')
   await click('Keep my draft')
   expect(screen.getByLabelText('Passport number')).toHaveValue('Unsaved')
@@ -1032,8 +1051,8 @@ async function passportScanner(travel: string) {
   const scan = vi.spyOn(await import('../lib/passport-scan'),'scanPassport')
   const upload = async (name:string) => userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],name,{type:'image/jpeg'}))
   const clear = async () => {
-    await click('Clear Passport details')
-    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button',{name:'Clear'}))
+    await click('Clear passport details')
+    await userEvent.click(within(await screen.findByRole('dialog', {name:'Clear passport fields?'})).getByRole('button',{name:'Clear fields'}))
     expect(await screen.findByLabelText('Passport number')).toHaveValue('')
   }
   return {scan,upload,clear,patch}
@@ -1094,4 +1113,250 @@ it('finishes a basic clear interrupted before dispatch when there was no basic d
   expect(screen.getByRole('list', {name:'Save results'})).toHaveTextContent(/Not saved.*Address.*Saved/i)
   expect(remove).toHaveBeenCalledOnce()
   expect(patch).toHaveBeenCalledOnce()
+})
+
+async function savedPhotoPage(travel = 'TW', remainingMs?: () => number) {
+  let status: PassportPhotoClient['status'] = {version:'photo-before',expiresAt:253402300799,remainingMs}
+  vi.spyOn(PassportPhotoClient.prototype,'status','get').mockImplementation(() => status)
+  const {perform, patch} = await page({travel})
+  await screen.findByRole('button',{name:'Preview'})
+  perform.mockImplementation(async action => {
+    if (action === 'delete') status = {version:'photo-after'}
+    return undefined
+  })
+  const actions = () => perform.mock.calls.map(([action]) => action)
+  return {patch,perform,actions,changeStatus:(value:PassportPhotoClient['status']) => {status=value}}
+}
+
+it('requires a choice and deletes only the photo, keeping unsaved passport edits', async () => {
+  const {actions, patch} = await savedPhotoPage()
+  expect(screen.queryByRole('button',{name:'Delete photo'})).toBeNull()
+  await set('Passport number','Draft')
+  await click('Clear passport details')
+  const dialog = within(await screen.findByRole('dialog',{name:'Clear passport details'}))
+  expect(dialog.getByRole('button',{name:'Clear'})).toBeDisabled()
+  expect(dialog.getAllByRole('radio').every(input => !(input as HTMLInputElement).checked)).toBe(true)
+  await userEvent.click(dialog.getByRole('radio',{name:/Delete only/}))
+  expect(dialog.getByText(/unsaved changes will be kept/)).toBeVisible()
+  expect(dialog.getByRole('button',{name:'Delete photo'})).toHaveAccessibleDescription(/unsaved changes will be kept/)
+  await userEvent.dblClick(dialog.getByRole('button',{name:'Delete photo'}))
+  expect(await screen.findByText('No current photo.')).toBeVisible()
+  expect(screen.getByLabelText('Passport number')).toHaveValue('Draft')
+  expect(actions()).toEqual(['status','delete'])
+  expect(patch).not.toHaveBeenCalled()
+  await click('Clear passport details')
+  expect(await screen.findByRole('dialog',{name:'Clear passport fields?'})).toHaveTextContent(/unsaved changes/)
+  expect(screen.getByRole('button',{name:'Clear fields'})).toHaveAccessibleDescription(/unsaved changes/)
+})
+
+it('clears only the seven stored fields and keeps the saved photo available', async () => {
+  const {actions, patch} = await savedPhotoPage()
+  await set('Passport number','Draft')
+  await click('Clear passport details')
+  await userEvent.click(await screen.findByRole('radio',{name:/Clear only/}))
+  expect(screen.getByRole('dialog')).toHaveTextContent(/unsaved changes/)
+  await click('Clear fields')
+  await waitFor(() => expect(screen.getByLabelText('Passport number')).toHaveValue(''))
+  expect(patch).toHaveBeenCalledExactlyOnceWith(Object.fromEntries(selfTravelFields.map(key=>[key,null])),'v3',expect.any(AbortSignal),null)
+  expect(screen.getByRole('button',{name:'Preview'})).toBeEnabled()
+  expect(actions()).toEqual(['status'])
+  await click('Clear passport details')
+  expect(await screen.findByRole('dialog',{name:'Delete passport photo?'})).toBeVisible()
+})
+
+it('hides the clear action for default countries and unsaved input, but exposes it for saved nationality alone', async () => {
+  await page({travel:'',photo:false})
+  expect(await screen.findByLabelText('Passport number')).toBeVisible()
+  expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
+  await set('Passport number','draft')
+  expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
+  await set('Passport number','')
+  await click('Save passport details')
+  await screen.findByText('Saved')
+  await click('Clear passport details')
+  expect(await screen.findByRole('dialog',{name:'Clear passport fields?'})).toBeVisible()
+})
+
+it.each(['escape','cancel','background','expired'])('discards the selected deletion without writing on %s', async event => {
+  const {actions, patch, changeStatus} = await savedPhotoPage()
+  await click('Clear passport details')
+  await userEvent.click(await screen.findByRole('radio',{name:/Delete only/}))
+  if (event==='background') {
+    const visibility = vi.spyOn(document,'visibilityState','get').mockReturnValue('hidden')
+    fireEvent(document,new Event('visibilitychange'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    visibility.mockReturnValue('visible')
+    fireEvent(document,new Event('visibilitychange'))
+  } else if (event==='expired') {
+    changeStatus(undefined)
+    await click('Delete photo')
+  } else if (event==='escape') await userEvent.keyboard('{Escape}')
+  else await userEvent.click(within(screen.getByRole('dialog')).getAllByRole('button',{name:'Cancel'}).at(-1)!)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  if (event==='escape' || event==='cancel') {
+    await waitFor(() => expect(screen.getByRole('button',{name:'Clear passport details'})).toHaveFocus())
+  }
+  expect(actions()).toEqual(['status'])
+  expect(patch).not.toHaveBeenCalled()
+})
+
+it.each([412,503])('requires a fresh status after a photo delete fails with %i', async code => {
+  const {actions, patch, perform, changeStatus} = await savedPhotoPage('')
+  perform.mockImplementationOnce(async () => {
+    changeStatus(undefined)
+    throw new MemberDetailsError('unavailable',code)
+  })
+  await click('Clear passport details')
+  await click('Delete photo')
+  expect(await screen.findByRole('button',{name:'Check photo status'})).toBeEnabled()
+  expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
+  changeStatus({version:'reloaded',expiresAt:253402300799})
+  await click('Check photo status')
+  expect(await screen.findByRole('button',{name:'Clear passport details'})).toBeEnabled()
+  expect(actions()).toEqual(['status','delete','status'])
+  expect(patch).not.toHaveBeenCalled()
+})
+
+it('returns focus to the card after deleting the last stored target', async () => {
+  const {actions} = await savedPhotoPage('')
+  await click('Clear passport details')
+  await click('Delete photo')
+  await waitFor(() => expect(document.getElementById('passport')).toHaveFocus())
+  expect(actions()).toEqual(['status','delete'])
+})
+
+it('never replays a photo delete interrupted while in flight', async () => {
+  const {actions, perform, changeStatus} = await savedPhotoPage('')
+  perform.mockImplementationOnce((_action, _code, signal) => new Promise((_, reject) => {
+    changeStatus(undefined)
+    signal.addEventListener('abort',() => reject(signal.reason))
+  }))
+  await click('Clear passport details')
+  await click('Delete photo')
+  expect(screen.getByRole('button',{name:'Clear passport details'})).toBeDisabled()
+  const visibility = vi.spyOn(document,'visibilityState','get').mockReturnValue('hidden')
+  fireEvent(document,new Event('visibilitychange'))
+  visibility.mockReturnValue('visible')
+  fireEvent(document,new Event('visibilitychange'))
+  expect(await screen.findByRole('button',{name:'Check photo status'})).toBeEnabled()
+  expect(actions()).toEqual(['status','delete'])
+})
+
+it('reads back a confirmed clear without resubmitting or dropping a conflicting draft', async () => {
+  const {read, patch} = await page({photo:false})
+  await set('Passport number','Unsaved')
+  read.mockRejectedValueOnce(new MemberDetailsError('unavailable',503))
+  await click('Clear passport details')
+  await click('Clear fields')
+  expect(await screen.findByRole('button',{name:'Reload'})).toBeVisible()
+  expect(document.querySelector('.hhc-toast')).toBeNull()
+  read.mockResolvedValueOnce({etag:'newer',values:{passportNumber:'changed'}})
+  await click('Reload')
+  await click('Keep my draft')
+  expect(screen.getByLabelText('Passport number')).toHaveValue('Unsaved')
+  expect(patch).toHaveBeenCalledOnce()
+})
+
+it('does not apply an OCR result arriving in the dialog after deleting the photo', async () => {
+  const {actions, patch} = await savedPhotoPage('')
+  vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockImplementation(async file => file)
+  let finish!: () => void
+  vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({number:'DELAYED',family:'SYNTHETIC',given:'NAME',expiry:'2030-01-01'})
+  }))
+  await userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],'test.jpg',{type:'image/jpeg'}))
+  await waitFor(() => expect(finish).toBeDefined())
+  await click('Clear passport details')
+  await act(async () => finish())
+  await click('Delete photo')
+  expect(await screen.findByText('No current photo.')).toBeVisible()
+  expect(screen.getByLabelText('Passport number')).toHaveValue('')
+  expect(screen.getByLabelText('Name on passport')).toHaveValue('')
+  expect(actions()).toEqual(['status','upload','delete'])
+  expect(patch).not.toHaveBeenCalled()
+})
+
+it('requires a visible preview before offering to delete a photo after an uncertain replacement', async () => {
+  const {actions, perform, changeStatus} = await savedPhotoPage('')
+  vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockImplementation(async file => file)
+  vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue(undefined)
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = () => 'blob:synthetic'
+    static revokeObjectURL = revoke
+  })
+  perform.mockImplementationOnce(async () => {
+    changeStatus(undefined)
+    throw new Error()
+  })
+  await userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],'test.jpg',{type:'image/jpeg'}))
+  await screen.findByRole('button',{name:'Check photo status'})
+  changeStatus({version:'photo-before',expiresAt:253402300799})
+  await click('Check photo status')
+  expect(await screen.findByText(/Preview it to check/)).toBeVisible()
+  expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
+  perform.mockResolvedValueOnce({preview:new Blob(['fixture']),lifetimeMs:30_000})
+  await click('Preview')
+  fireEvent.load(await screen.findByRole('img',{name:'Passport data page photo'}))
+  await click('Close preview')
+  expect(revoke).toHaveBeenCalledWith('blob:synthetic')
+  await click('Clear passport details')
+  await click('Delete photo')
+  expect(actions()).toEqual(['status','upload','status','preview','delete'])
+})
+
+
+it('recovers focus when the only saved photo expires during confirmation', async () => {
+  let expired = false
+  const {actions,patch} = await savedPhotoPage('', () => expired ? 0 : 100)
+  await click('Clear passport details')
+  await screen.findByRole('dialog')
+  expired = true
+  await waitFor(() => expect(document.getElementById('passport')).toHaveFocus())
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(actions()).toEqual(['status'])
+  expect(patch).not.toHaveBeenCalled()
+})
+
+it('checks the receipt of an interrupted field clear without sending another patch', async () => {
+  const {patch,read} = await page({photo:false})
+  const pending = new WeakSet<MemberSectionClient>()
+  vi.spyOn(MemberSectionClient.prototype,'hasPendingWrite','get').mockImplementation(function(this:MemberSectionClient) {return pending.has(this)})
+  patch.mockImplementationOnce(async function(this:MemberSectionClient) {
+    pending.add(this)
+    throw new MemberDetailsError('unavailable',503,true)
+  })
+  const check = vi.spyOn(MemberSectionClient.prototype,'reconcile').mockImplementationOnce(async function(this:MemberSectionClient) {
+    pending.delete(this)
+    return receipt
+  })
+  await set('Passport number','Unsaved')
+  await click('Clear passport details')
+  await click('Clear fields')
+  read.mockResolvedValueOnce({etag:'newer',values:{passportNumber:'changed'}})
+  await click('Check the last save')
+  await click('Keep my draft')
+  expect(screen.getByLabelText('Passport number')).toHaveValue('Unsaved')
+  expect(patch).toHaveBeenCalledOnce()
+  expect(check).toHaveBeenCalledOnce()
+})
+
+it('never moves a passport draft after focus changes during rotation', async () => {
+  const viewport = Object.assign(new EventTarget(), { width: 402, height: 377, scale: 1 })
+  vi.stubGlobal('visualViewport', viewport)
+  await page()
+  await set('Passport number','Draft')
+  const field = screen.getByLabelText('Passport number')
+  field.scrollIntoView = vi.fn()
+  field.focus()
+  vi.useFakeTimers()
+  viewport.width = 874
+  viewport.height = 80
+  viewport.dispatchEvent(new Event('resize'))
+  const next = screen.getByLabelText('Family name')
+  next.focus()
+  act(() => { vi.advanceTimersByTime(600) })
+  expect(next).toHaveFocus()
+  expect(field.scrollIntoView).not.toHaveBeenCalled()
+  expect(field).toHaveValue('Draft')
 })

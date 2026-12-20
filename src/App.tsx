@@ -286,7 +286,7 @@ function LayoutContent() {
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} capabilities={capabilities} familyPending={inbox.count} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{accessFailed && memberRetry}</>} path="/profile" />
+              <Route element={<><ProfilePage key={owner} capabilities={capabilities} familyEnabled={familyLinks && !!familyClient} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{accessFailed && memberRetry}</>} path="/profile" />
               <Route path="/profile/member-details" element={memberAllowed || (capabilities?.memberDetailsEnabled && (memberStatus === 'checking' || memberStatus === 'unavailable'))
                 ? <MemberDetailsPage key={owner} visibleSession={visibleSession} draft={draft} accessRetry={memberStatus === 'unavailable' ? memberRetry : undefined} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />

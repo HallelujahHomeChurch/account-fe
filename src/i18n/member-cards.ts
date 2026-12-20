@@ -45,3 +45,41 @@ export const memberCardMessages = {
     check:'공유 권한 또는 연락처를 확인할 수 없습니다. 다시 선택하거나 직접 입력하세요.',
   },
 }
+
+export const passportClearMessages = {
+  'zh-Hant': {
+    title:'清除護照資料', photo:'只刪除護照照片', fields:'只清除護照欄位', clear:'清除欄位',
+    deleteTitle:'刪除護照照片？', clearTitle:'清除護照欄位？',
+    keepText:'護照欄位與未儲存的修改會保留。照片刪除後無法復原。',
+    keepPhoto:'清除所有護照欄位後無法復原。照片不受影響。',
+    discard:'清除成功後，未儲存的護照欄位修改也會捨棄。',
+  },
+  'zh-Hans': {
+    title:'清除护照资料', photo:'只删除护照照片', fields:'只清除护照字段', clear:'清除字段',
+    deleteTitle:'删除护照照片？', clearTitle:'清除护照字段？',
+    keepText:'护照字段与未保存的修改会保留。照片删除后无法恢复。',
+    keepPhoto:'清除所有护照字段后无法恢复。照片不受影响。',
+    discard:'清除成功后，未保存的护照字段修改也会丢弃。',
+  },
+  en: {
+    title:'Clear passport details', photo:'Delete only the passport photo', fields:'Clear only the passport fields', clear:'Clear fields',
+    deleteTitle:'Delete passport photo?', clearTitle:'Clear passport fields?',
+    keepText:'The photo will be permanently deleted. Your passport fields and unsaved changes will be kept.',
+    keepPhoto:'All passport fields will be permanently cleared. This will not affect the photo.',
+    discard:'Once cleared, unsaved changes to passport fields will also be discarded.',
+  },
+  ja: {
+    title:'旅券情報を削除', photo:'旅券の写真のみ削除', fields:'旅券の入力内容のみ削除', clear:'入力内容を削除',
+    deleteTitle:'旅券の写真を削除しますか？', clearTitle:'旅券の入力内容を削除しますか？',
+    keepText:'旅券の入力内容と未保存の変更は残ります。写真は削除後に復元できません。',
+    keepPhoto:'旅券の入力内容はすべて削除され、復元できません。写真には影響しません。',
+    discard:'削除が完了すると、旅券の入力欄の未保存の変更も破棄されます。',
+  },
+  ko: {
+    title:'여권 정보 삭제', photo:'여권 사진만 삭제', fields:'여권 입력 내용만 삭제', clear:'입력 내용 삭제',
+    deleteTitle:'여권 사진을 삭제할까요?', clearTitle:'여권 입력 내용을 삭제할까요?',
+    keepText:'여권 입력 내용과 저장하지 않은 변경 사항은 유지됩니다. 삭제한 사진은 복구할 수 없습니다.',
+    keepPhoto:'여권 입력 내용은 모두 삭제되며 복구할 수 없습니다. 사진에는 영향이 없습니다.',
+    discard:'삭제가 완료되면 여권 입력란에 저장하지 않은 변경 사항도 사라집니다.',
+  },
+}

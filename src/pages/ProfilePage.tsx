@@ -1,6 +1,5 @@
 import { FamilyDiscoveryRow } from '../components/FamilyDiscoveryRow'
 import { ChevronRight } from 'lucide-react'
-import { FamilyLinkEntry } from '../components/FamilyLinkEntry'
 import { markProfileSaved } from '../lib/analytics-events'
 import { Button, Card, FieldError, Form, Input, Label, Modal, Skeleton, TextField, useToast } from '@hallelujahhomechurch/ui'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
@@ -29,7 +28,7 @@ const savedRefreshFailed = {
   ko: '저장했지만 최신 정보를 불러오지 못했습니다. 다시 불러오세요.',
 }
 
-export function ProfilePage({ capabilities, familyPending = 0, familyPath, familyEnabled = false, memberDetailsAvailable = false, sectionsAvailable = false }: { capabilities: AuthCapabilities | null; familyPending?: number; familyPath?: string; familyEnabled?: boolean; memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
+export function ProfilePage({ capabilities, familyEnabled = false, memberDetailsAvailable = false, sectionsAvailable = false }: { capabilities: AuthCapabilities | null; familyEnabled?: boolean; memberDetailsAvailable?: boolean; sectionsAvailable?: boolean }) {
   const auth = useAuth()
   const navigate = useNavigate()
   const nicknameEnabled = capabilities?.nicknameWriteEnabled === true
@@ -184,7 +183,6 @@ export function ProfilePage({ capabilities, familyPending = 0, familyPath, famil
               </Button>
             </div>
           ) : null}
-          {familyEnabled && <div className="settings-row"><FamilyLinkEntry pending={familyPending > 0} to={familyPath} /></div>}
           {familyEnabled && auth.api.family && <FamilyDiscoveryRow key={'search-'+profile.id} client={auth.api.family} />}
           <NewsletterPreferenceRow key={profile.id} />
         </Card.Content>
