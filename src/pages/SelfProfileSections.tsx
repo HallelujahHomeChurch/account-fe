@@ -1,6 +1,6 @@
 import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
-import { AlertDialog, Button, Card, DatePicker, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
+import { AlertDialog, Button, Card, DatePicker, Dialog, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { BookUser, UsersRound, UserRound } from 'lucide-react'
 import { familyLinkMessages } from '../i18n/family-links'
@@ -10,7 +10,8 @@ import { FamilyLinks } from './FamilyLinks'
 import { FamilyContactPicker } from '../components/FamilyContactPicker'
 import { PassportCountrySelect } from '../components/PassportCountrySelect'
 import { useAuth } from '../auth/auth-context'
-import { memberCardMessages } from '../i18n/member-cards'
+import { passportPhotoMessages } from '../i18n/passport-photo'
+import { memberCardMessages, passportClearMessages } from '../i18n/member-cards'
 import { familyMessages } from '../i18n/family'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { useLocale } from '../i18n/locale-context'
@@ -22,7 +23,7 @@ import {
   sectionFields, selfEmergencyFields, selfTravelFields, type MemberTransportFetch, type ProfileSubject,
 } from '../lib/member-details'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
-import { PassportPhotoPanel } from './PassportPhotoPanel'
+import { PassportPhotoPanel, type PhotoClearControls, type PhotoClearHandle, type PhotoClearState } from './PassportPhotoPanel'
 
 const passportCountries = ['nationality', 'issuingCountry'] as const
 type TextSection = 'additional' | 'travel' | 'emergency'
@@ -156,7 +157,7 @@ type EditorProps = Omit<Context, 'onDirty'> & {
   report: (section: Section, dirty: boolean) => void
 }
 
-function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, scanDisabled, scanRevision }: EditorProps & {apply: (reading:PassportReading)=>void;scanDisabled:boolean;scanRevision:number}) {
+function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, scanDisabled, scanRevision, clearControls }: EditorProps & {clearControls:PhotoClearControls;apply: (reading:PassportReading)=>void;scanDisabled:boolean;scanRevision:number}) {
   const { locale } = useLocale()
   const [client, setClient] = useState<PassportPhotoClient>()
   const onDirty = useCallback((value: boolean) => report('photo', value), [report])
@@ -174,7 +175,7 @@ function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, 
     return () => request.abort()
   }, [client, send, owner, person, session, paused, lock])
   return client ? <PassportPhotoPanel client={client} person={sectionMessages[locale].self} onLocked={lock}
-    selfService apply={apply} scanRevision={scanRevision} scanDisabled={scanDisabled} paused={paused} onDirty={onDirty} /> : <Skeleton label={memberDetailsMessages[locale].loading} />
+    selfService clearControls={clearControls} apply={apply} scanRevision={scanRevision} scanDisabled={scanDisabled} paused={paused} onDirty={onDirty} /> : <Skeleton label={memberDetailsMessages[locale].loading} />
 }
 
 const fieldLimits: Record<string, number> = {
@@ -193,10 +194,16 @@ function invalidValue(key: string, value: string) {
   return [...value].length > fieldLimits[key] || /\p{Cc}/u.test(value)
 }
 
+type PassportConfirmation = {
+  photo?: string
+  fields?: string
+  target?: 'photo' | 'fields'
+}
+
 function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
   renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; retry: () => void; contacts?: FamilyContacts
 }) {
-  const {locale} = useLocale()
+  const {locale, messages} = useLocale()
   const cards = memberCardMessages[locale]
   const labels = sectionMessages[locale]
   const self = selfProfileMessages[locale]
@@ -206,6 +213,51 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
   const travel = useSectionEditor(context, 'travel')
   const busy = extra.busy || emergency.busy
   const saving = busy || travel.busy
+  const clearCopy = passportClearMessages[locale]
+  const [photoState, setPhotoState] = useState<PhotoClearState>()
+  const photoHandle = useRef<PhotoClearHandle>(null)
+  const [confirmation, setConfirmation] = useState<PassportConfirmation>()
+  const photo = photoEnabled ? photoState?.version : undefined
+  const fields = travel.clearVersion
+  const blocked = context.paused || travel.busy || travel.pending || !!(photoEnabled && photoState?.busy)
+  // MemberCards and its parent are keyed by subject and session. Never
+  // transfer confirmation to the remaining target if either version changes.
+  const valid = confirmation && !blocked && confirmation.photo === photo && confirmation.fields === fields
+  // The trigger may disappear after either a write or natural photo expiry.
+  // Recover only lost focus while the same subject is visible.
+  const returnFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (confirmation && !valid) {
+      returnFocus.current = !context.paused
+      setConfirmation(undefined)
+    }
+  }, [confirmation, valid, context.paused])
+  useEffect(() => {
+    if (context.paused) returnFocus.current = false
+    if (!returnFocus.current || blocked || confirmation) return
+    const frame = requestAnimationFrame(() => {
+      returnFocus.current = false
+      if (document.hidden) return
+      const target = document.getElementById('passport-clear') ?? document.getElementById('passport')
+      if (!target || (document.activeElement !== document.body && document.activeElement !== target)) return
+      target.focus({preventScroll:true})
+      // Rotation can switch the scroll container while the dialog is open.
+      target.scrollIntoView?.({block:'nearest', inline:'nearest'})
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [blocked, confirmation, context.paused])
+  function cancelClear() {
+    returnFocus.current = !document.hidden
+    setConfirmation(undefined)
+  }
+  function confirmClear() {
+    if (!valid || !confirmation.target) return
+    setConfirmation(undefined)
+    returnFocus.current = !document.hidden
+    if (document.hidden || (photo && !photoHandle.current?.matches(photo))) return
+    if (confirmation.target === 'photo' && photo) photoHandle.current?.remove()
+    if (confirmation.target === 'fields' && fields) travel.clearFields()
+  }
   useLayoutEffect(() => {
     onSaving?.(saving)
     return () => onSaving?.(false)
@@ -245,8 +297,9 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
     <Card id="passport" tabIndex={-1} className="panel-card settings-card">
       <Card.Header><Card.Title className="member-card-title"><BookUser/>{cards.documents}</Card.Title></Card.Header>
       <Card.Content className="grid min-w-0 gap-4">
-        {photoEnabled && context.person && <section className="member-subsection">
-          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} scanRevision={travel.scanRevision} scanDisabled={!travel.ready || travel.busy || extra.loading || busy || !!basicBusy} />
+        {photoEnabled && context.person && <section className="grid gap-4">
+          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} clearControls={{onPhotoState:setPhotoState, handle:photoHandle}}
+            scanRevision={travel.scanRevision} scanDisabled={!!confirmation || !travel.ready || travel.busy || extra.loading || busy || !!basicBusy} />
         </section>}
         <section className="grid gap-4" aria-label={self.travel}>
           <p>{cards.help}</p>
@@ -257,7 +310,33 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
           {travel.feedback}
           <div className="member-details-actions">
             {!context.person && <Button variant="secondary" onPress={retry}>{memberDetailsMessages[locale].retry}</Button>}
-            {travel.clear}
+            {(photo || fields) && <Button id="passport-clear" variant="ghost" isDisabled={blocked}
+              aria-label={clearCopy.title} onPress={() => setConfirmation({
+                fields, photo, target: fields && photo ? undefined : photo ? 'photo' : 'fields',
+              })}>{memberDetailsMessages[locale].remove}…</Button>}
+            {valid && <Dialog isOpen isDismissable={false} closeLabel={messages.security.cancel}
+              onOpenChange={open => { if (!open) cancelClear() }}
+              title={photo && fields ? clearCopy.title : photo ? clearCopy.deleteTitle : clearCopy.clearTitle}>
+              {photo && fields && <fieldset className="grid" aria-label={clearCopy.title}>
+                {(['photo','fields'] as const).map(target =>
+                  <label key={target} className="flex min-h-11 items-center gap-2">
+                    <input type="radio" name="passport-clear" checked={confirmation.target === target}
+                      onChange={() => setConfirmation({...confirmation, target})} />
+                    {clearCopy[target]}
+                  </label>)}
+              </fieldset>}
+              <div id="passport-clear-effect" aria-live="polite">
+                {confirmation.target === 'photo' && <p>{clearCopy.keepText}</p>}
+                {confirmation.target === 'fields' && <p>{clearCopy.keepPhoto}{travel.changed && ' ' + clearCopy.discard}</p>}
+              </div>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button autoFocus variant="secondary" onPress={cancelClear}>{messages.security.cancel}</Button>
+                <Button variant="danger" aria-describedby="passport-clear-effect" isDisabled={!confirmation.target} onPress={confirmClear}>
+                  {confirmation.target === 'photo' ? passportPhotoMessages[locale].remove :
+                    confirmation.target === 'fields' ? clearCopy.clear : memberDetailsMessages[locale].remove}
+                </Button>
+              </div>
+            </Dialog>}
             {travel.ready && <Button isDisabled={travel.busy || !travel.canSave} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
           </div>
         </section>
@@ -664,10 +743,12 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   }
   // Suggested countries can be explicitly confirmed without making a pristine form dirty.
   const canSave = changed || (ready && confirmNationality)
-  return {fill, field, feedback, scanRevision, busy, ready, loading: !editor && !problem, changed, canSave, pick:chooseContact, validate, syncCard,
+  return {fill, field, feedback, scanRevision, busy, pending, ready, loading: !editor && !problem, changed, canSave, pick:chooseContact, validate, syncCard,
     hasContact: !!(link || values.emergencyName || values.emergencyMobile || values.emergencyRelationship),
     save: () => { if (canSave) void submit() },
-    clear: ready && editor && Object.keys(editor.original).length > 0 &&
+    clearVersion: ready && editor && Object.keys(editor.original).length ? editor.etag ?? undefined : undefined,
+    clearFields: () => { if (ready) void submit(true) },
+    clear: section === 'emergency' && ready && editor && Object.keys(editor.original).length > 0 &&
       <AlertDialog title={title} description={t.confirmSection}
         trigger={<Button variant="ghost" aria-label={m.remove + " " + title} isDisabled={!canSubmit}>{m.remove}</Button>}
         closeLabel={messages.security.cancel} cancelLabel={messages.security.cancel}

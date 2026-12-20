@@ -218,7 +218,11 @@ orientation and creates a JPEG up to 2400 pixels per side and 2 MiB, without
 the original filename or EXIF. Check status first. The upload allows 35 seconds
 for processing. Interruptions, timeouts or conflicts require a new status check
 before making another change. Previews close on backgrounding or after at most
-30 seconds. Members can delete the photo independently of their text details.
+30 seconds. One Clear button in the passport card handles both operations.
+When both are stored, members must choose either the photo or the passport
+fields. Deleting a photo preserves unsaved text. Clearing fields discards
+passport edits only after verifying the resulting version. A photo found
+after an uncertain replacement needs a preview before it can be deleted.
 
 ### Family
 
@@ -260,6 +264,8 @@ background polling, push connection or automatic write retries.
 The optional nickname or email fragment lookup shows
 eligible members who have not disabled search and a masked email. The
 family-only setting lives in Personalization above email notifications.
+Family management stays on the member card or separate family route, without
+a duplicate link in Personalization.
 Read the saved value from Account, including after a change. A selection submits an opaque
 token. Changing the recipient clears relationship and contact sharing.
 Full email invitations remain available without search permission. Resending does not extend a pending invitation. New invitations normally trigger an email linking to the family list. A late match after the original receipt's 15-minute notification window appears in the account only. The link does not grant consent. Confirming

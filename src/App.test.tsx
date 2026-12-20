@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App, { PostLoginContinuation } from './App'
+import { correctionCatalog } from './features/email-correction/catalog'
 import { AuthProvider, type AuthApi } from './auth/auth-context'
 import { LocaleProvider } from './i18n/locale-context'
 import { MemberDetailsClient } from './lib/member-details'
@@ -627,8 +628,15 @@ describe('App layout', () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() })))
     const account = {
       ...signedInApi, getAuthCapabilities: async () => ({ providers: [], registrationEnabled: false, emailCorrectionEnabled: true }),
-      dataRequests: { capability: vi.fn().mockResolvedValue({dataRequests:{emailCorrection:{enabled:false}}}),
-        current: vi.fn().mockResolvedValue({request:null}) } as unknown as AuthApi['dataRequests'],
+      // A disabled correction capability with no request redirects back to the profile.
+      dataRequests: {
+        capability: vi.fn().mockResolvedValue({dataRequests:{emailCorrection:{enabled:true}}}),
+        current: vi.fn().mockResolvedValue({request:null}),
+        catalog: vi.fn().mockResolvedValue({
+          currentEmail:'ray@example.com', serverTime:new Date().toISOString(), items:correctionCatalog,
+          eligibility:{status:'ineligible',errorCode:'ACC_CORRECTION_EMAIL_UNVERIFIED'}, allowedActions:[],
+        }),
+      } as unknown as AuthApi['dataRequests'],
     }
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={account}><NavigationProbe /><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     await userEvent.click(await screen.findByRole('button', { name: 'More' }))
@@ -637,7 +645,8 @@ describe('App layout', () => {
     expect(screen.getByRole('menuitem')).toHaveTextContent('Data requests')
     expect(within(screen.getByRole('navigation', { name: 'Account navigation' })).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page')
     await userEvent.click(screen.getByRole('menuitem'))
-    await waitFor(() => expect(screen.getByTestId('route-path')).toHaveTextContent('/data-requests'))
+    await waitFor(() => expect(screen.getByRole('heading', {name:'Data requests'})).not.toHaveAttribute('data-step-loading'))
+    expect(screen.getByTestId('route-path')).toHaveTextContent('/data-requests')
     expect(screen.getByRole('button', {name:'More'})).toHaveAttribute('data-active','true')
   })
 

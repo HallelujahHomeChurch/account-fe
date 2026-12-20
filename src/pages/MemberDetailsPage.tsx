@@ -95,6 +95,53 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   const [latest, setLatest] = useState<Latest>()
   const [revision, setRevision] = useState(0)
   const page = useRef<HTMLElement>(null)
+  // Safari may leave less than a single input row between the tab strip
+  // and the keyboard after rotating. Only intervene on a width change.
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    let width = viewport.width
+    let anchor: HTMLElement | undefined
+    let timer: number | undefined
+    const reset = () => {
+      anchor = undefined
+      window.clearTimeout(timer)
+    }
+    const resize = () => {
+      const changed = width !== viewport.width
+      width = viewport.width
+      if (!changed || viewport.scale !== 1) return
+      const field = anchor ?? document.activeElement
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+          || !page.current?.contains(field) || !field.matches('input:not([type]), input:is([type=text],[type=search],[type=tel],[type=email],[type=url],[type=number]), textarea')) return
+      const reveal = () => {
+        if (field.isConnected && !document.hidden && viewport.scale === 1 &&
+            (document.activeElement === field || (anchor === field && document.activeElement === document.body))) {
+          field.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        }
+      }
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (document.hidden || viewport.scale !== 1) return
+        if (viewport.height < 120 && document.activeElement === field) {
+          field.blur()
+          anchor = field
+          // Wait for Safari to finish restoring the layout viewport.
+          timer = window.setTimeout(reveal, 350)
+        } else if (anchor || window.innerHeight - viewport.height > 120) reveal()
+      }, 300)
+    }
+    viewport.addEventListener('resize', resize)
+    document.addEventListener('pointerdown', reset, true)
+    document.addEventListener('focusin', reset)
+    return () => {
+      viewport.removeEventListener('resize', resize)
+      document.removeEventListener('pointerdown', reset, true)
+      document.removeEventListener('focusin', reset)
+      reset()
+    }
+  }, [])
+
   // useMemberAccess compares the verifier by identity after a focus check.
   // Starting or finishing a write must not invalidate a check already in flight.
   const canVerifySession = state === 'ready' || state === 'busy'

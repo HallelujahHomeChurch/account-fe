@@ -3,7 +3,7 @@ import { scanCopy } from '../i18n/passport-scan'
 import { PassportScan } from '../components/PassportScan'
 import type { PassportReading } from '../lib/passport-mrz'
 import { AlertDialog, Button, Dialog, FileUploadField, Input, Label, TextField } from '@hallelujahhomechurch/ui'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { useLocale } from '../i18n/locale-context'
 import { selfProfileMessages } from '../i18n/self-profile'
 import { preparePassportPhoto } from '../lib/prepare-passport-photo'
@@ -11,7 +11,15 @@ import { passportPhotoMessages } from '../i18n/passport-photo'
 import { sectionMessages } from '../i18n/sections'
 import { MemberDetailsError, validPhotoFile, type PassportPhotoClient, type PhotoAction } from '../lib/member-details'
 
+export type PhotoClearState = { version?: string; busy: boolean }
+export type PhotoClearHandle = { matches: (version: string) => boolean; remove: () => void }
+export type PhotoClearControls = {
+  onPhotoState: (state: PhotoClearState) => void
+  handle: Ref<PhotoClearHandle>
+}
+
 type PhotoPanelProps = {
+  clearControls?: PhotoClearControls
   client: PassportPhotoClient
   person: string
   onLocked: () => void
@@ -24,7 +32,7 @@ type PhotoPanelProps = {
 }
 type Problem = 'failed' | 'changed' | 'invalid' | 'unknown' | 'interrupted'
 
-export function PassportPhotoPanel({ client, person, onLocked, selfService, paused, onDirty, apply, scanDisabled, scanRevision = 0 }: PhotoPanelProps) {
+export function PassportPhotoPanel({ clearControls, client, person, onLocked, selfService, paused, onDirty, apply, scanDisabled, scanRevision = 0 }: PhotoPanelProps) {
   const { locale, messages } = useLocale()
   const cards = memberCardMessages[locale]
   const base = passportPhotoMessages[locale]
@@ -36,6 +44,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   const [file, setFile] = useState<File>()
   const [unconfirmedUpload, setUnconfirmedUpload] = useState(false)
   const [scanFile, setScanFile] = useState<File>()
+  const [previewedVersion, setPreviewedVersion] = useState<string>()
   const selectionRevision = useRef(scanRevision)
   // A decision to save or clear text retires only the preceding scan. The
   // photo upload, including a camera selection still being prepared, is independent.
@@ -50,6 +59,24 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
   const [resizing, setResizing] = useState(false)
   const canSubmit = !paused && !resizing && !busy && (selfService || /^\d{6}$/.test(code))
   const expiresAt = status?.expiresAt
+
+  // Expose metadata only. The panel retains the session-bound client and
+  // checks the live version again at the instant of deletion.
+  const photoBusy = !!file || resizing || busy
+  const removable = expiresAt && (!unconfirmedUpload || previewedVersion === status.version) ? status.version : undefined
+  const onPhotoState = clearControls?.onPhotoState
+  useLayoutEffect(() => {
+    onPhotoState?.({version: removable, busy: photoBusy})
+  }, [onPhotoState, removable, photoBusy])
+  useImperativeHandle(clearControls?.handle, () => ({
+    matches: version => !!selfService && !photoBusy && canSubmit && !request.current &&
+      removable === version && client.status?.version === version,
+    remove: () => {
+      setScanFile(undefined)
+      setPreview(undefined)
+      void submit('delete')
+    },
+  }))
 
   // Keep the native file input mounted across a camera handoff. The parent
   // masks this editor and drops it on session change or after 90 seconds.
@@ -143,6 +170,7 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
     const attempt = new AbortController()
     request.current = attempt
     if (selfService && action === 'upload') {
+      setPreviewedVersion(undefined)
       setUnconfirmedUpload(true)
       if (selectionRevision.current === scanRevision) setScanFile(file)
     }
@@ -208,15 +236,15 @@ export function PassportPhotoPanel({ client, person, onLocked, selfService, paus
       {!selfService && file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{t.upload}</Button>}
       {expiresAt && !(selfService && file) && <>
         {!file && <Button isDisabled={!canSubmit} onPress={() => void submit('preview')}>{selfService ? cards.preview : t.preview}</Button>}
-        <AlertDialog closeLabel={messages.security.cancel} title={file ? t.replace : t.remove} description={person + ' · ' + (file ? t.replaceHint : t.removeHint)}
+        {!selfService && <AlertDialog closeLabel={messages.security.cancel} title={file ? t.replace : t.remove} description={person + ' · ' + (file ? t.replaceHint : t.removeHint)}
           confirmLabel={file ? t.replace : t.remove} cancelLabel={messages.security.cancel}
           trigger={<Button variant={file ? 'primary' : 'secondary'} isDisabled={!canSubmit}>{file ? t.replace : t.remove}</Button>}
-          onConfirm={() => submit(file ? 'upload' : 'delete')} />
+          onConfirm={() => submit(file ? 'upload' : 'delete')} />}
       </>}
       {preview && <Dialog isOpen title={t.preview} closeLabel={t.close} onOpenChange={open => { if (!open) setPreview(undefined) }}>
         <div data-sentry-block data-sentry-mask className="grid gap-3">
           <img ref={image} className="max-h-[60dvh] w-full object-contain" draggable={false}
-            alt={t.title} onError={() => { setPreview(undefined); setProblem('failed') }} />
+            alt={t.title} onLoad={() => setPreviewedVersion(status?.version)} onError={() => { setPreview(undefined); setProblem('failed') }} />
         </div>
       </Dialog>}
     </>}
