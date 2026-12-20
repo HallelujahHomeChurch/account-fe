@@ -682,7 +682,7 @@ const messageCatalog = {
       security: 'Security',
       devices: 'Devices',
       notificationSettings: 'Notifications',
-      booking: 'Booking',
+      booking: 'Reserve',
       secureTransfer: 'Secure transfer',
       manageAccount: 'Account',
       resourceReservations: 'Room and vehicle booking',

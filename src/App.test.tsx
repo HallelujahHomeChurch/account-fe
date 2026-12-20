@@ -361,7 +361,7 @@ describe('App layout', () => {
     expect(productLinks.map((item) => item.textContent)).toEqual([
       'Official site',
       'Account',
-      'Booking',
+      'Reserve',
       'Sign out',
     ])
     expect(productLinks[0]).toHaveAttribute('href', 'https://www-test.alive.org.tw/en')
@@ -441,7 +441,7 @@ describe('App layout', () => {
     expect(productLinks.map((item) => item.textContent)).toEqual([
       'Official site',
       'Account',
-      'Booking',
+      'Reserve',
       'Admin',
       'Sign out',
     ])
@@ -573,7 +573,7 @@ describe('App layout', () => {
     render(<MemoryRouter initialEntries={['/profile']}><LocaleProvider><AuthProvider api={signedInApi} operationsApi={{getMyAccess} as never}><App /></AuthProvider></LocaleProvider></MemoryRouter>)
     await userEvent.click(await screen.findByRole('button', { name:mobile ? 'Me' : 'Account menu' }))
     expect(await screen.findByRole('menuitem', {name:'Secure transfer'})).toHaveAttribute('href','https://www-test.alive.org.tw/en/secure')
-    expect(screen.getAllByRole('menuitem').map(item=>item.textContent)).toEqual(['Official site','Account','Booking','Secure transfer','Sign out'])
+    expect(screen.getAllByRole('menuitem').map(item=>item.textContent)).toEqual(['Official site','Account','Reserve','Secure transfer','Sign out'])
     fireEvent.focus(window)
     await waitFor(() => expect(getMyAccess).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('menuitem', {name:'Secure transfer'})).toBeNull())
@@ -824,7 +824,7 @@ it.each(['resource_manager', 'reservation_approver'])('refreshes %s access on a 
     await act(() => requests[0].resolve(scoped))
     expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument()
     await act(() => requests[1].reject(new Error('Operations unavailable')))
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Official site', 'Account', 'Booking', 'Sign out'])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Official site', 'Account', 'Reserve', 'Sign out'])
   } finally {
     visibility.mockRestore()
   }
