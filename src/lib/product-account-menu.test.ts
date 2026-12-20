@@ -33,8 +33,8 @@ it('requires an explicit website on unknown hosts and keeps their own Account pr
   expect(productAccountDestinations('account', 'en', true, hostname)).toBeUndefined()
   vi.stubEnv('VITE_PUBLIC_SITE_URL', 'https://website.example.test/')
   expect(productAccountDestinations('account', 'en', true, hostname)).toEqual({
-    website: { label: 'Official site', href: 'https://website.example.test/en' },
-    account: { label: 'Account', href: '/profile' },
+    website: { label: 'Church website', href: 'https://website.example.test/en' },
+    account: { label: 'My account', href: '/profile' },
   })
   expect(productAccountDestinations('booking', 'en', true, 'booking.example.test')).toBeUndefined()
 })

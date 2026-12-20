@@ -1,7 +1,7 @@
 export const familyMessages = {
   en: {
-    members: 'Family members', title: 'Family requests', intro: 'For a child or elder without an account, request staff verification of your relationship. To claim your own record, use the reference from staff. Staff must verify your identity and resolve any conflicting records before transfer.',
-    child: 'Child', elder: 'Elder', claim: 'Claim my record', reference: 'Record reference', pending: 'Pending verification', approved: 'Approved', rejected: 'Declined', withdrawn: 'Withdrawn',
+    members: 'Family members', title: 'Family requests', intro: 'For a child or older family member without an account, request staff verification of your relationship. To link your existing record, use the reference from staff. Staff must verify your identity and resolve any conflicting records before transfer.',
+    child: 'Child', elder: 'Older family member', claim: 'Link my existing record', reference: 'Record reference', pending: 'Pending verification', approved: 'Approved', rejected: 'Declined', withdrawn: 'Withdrawn',
     confirm: 'Confirm request', cancel: 'Back', withdraw: 'Withdraw request', retry: 'Reload', empty: 'No requests yet.', unavailable: 'Family requests are unavailable.', retryOriginal: 'Retry original request', unknown: 'The result is unknown.',
   },
   'zh-Hant': {
@@ -16,12 +16,12 @@ export const familyMessages = {
   },
   ja: {
     members: '家族', title: '家族の申請', intro: 'アカウントのないお子様や高齢のご家族との関係をスタッフが確認します。ご自身の記録を引き継ぐ場合は、スタッフから受け取ったコードを入力してください。本人確認と記録の照合後に移管されます。',
-    child: '子ども', elder: '高齢の家族', claim: '本人記録の引き継ぎ', reference: '記録コード', pending: '確認待ち', approved: '承認済み', rejected: '却下', withdrawn: '取り下げ済み',
+    child: '子ども', elder: '年上の家族', claim: '本人記録の引き継ぎ', reference: '記録コード', pending: '確認待ち', approved: '承認済み', rejected: '却下', withdrawn: '取り下げ済み',
     confirm: '申請を確定', cancel: '戻る', withdraw: '申請を取り下げる', retry: '再読み込み', empty: '申請はありません。', unavailable: '現在は利用できません。', retryOriginal: '元の申請を再試行', unknown: '結果が不明です。',
   },
   ko: {
-    members: '가족 구성원', title: '가족 신청', intro: '계정이 없는 자녀나 어르신과의 관계를 담당자가 확인합니다. 본인 기록을 이관하려면 담당자가 제공한 코드를 입력하세요. 본인 확인 후 기록의 충돌을 해결하고 이관합니다.',
-    child: '자녀', elder: '어르신', claim: '본인 기록 이관', reference: '기록 코드', pending: '확인 대기', approved: '승인됨', rejected: '거절됨', withdrawn: '철회됨',
+    members: '가족 구성원', title: '가족 신청', intro: '계정이 없는 자녀나 연장자인 가족과의 관계를 담당자가 확인합니다. 본인 기록을 이관하려면 담당자가 제공한 코드를 입력하세요. 본인 확인 후 기록의 충돌을 해결하고 이관합니다.',
+    child: '자녀', elder: '연장자인 가족', claim: '본인 기록 이관', reference: '기록 코드', pending: '확인 대기', approved: '승인됨', rejected: '거절됨', withdrawn: '철회됨',
     confirm: '신청 확인', cancel: '뒤로', withdraw: '신청 철회', retry: '새로고침', empty: '신청 내역이 없습니다.', unavailable: '현재 이용할 수 없습니다.', retryOriginal: '기존 신청 다시 시도', unknown: '처리 결과를 확인할 수 없습니다.',
   },
 }

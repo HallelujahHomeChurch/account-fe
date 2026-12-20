@@ -39,8 +39,8 @@ function nameEditorApi(overrides: Partial<AuthApi>): AuthApi {
 
 describe('ProfilePage', () => {
   it.each([
-    ['ja', 'プロフィール', 'メールアドレス確認済み'],
-    ['ko', '개인 정보', '이메일 인증 완료'],
+    ['ja', '設定', 'メールアドレス確認済み'],
+    ['ko', '환경 설정', '이메일 인증 완료'],
   ])('renders authenticated profile in %s', async (locale, heading, verified) => {
     document.cookie = `hhc_locale=${locale}; Path=/`
     const api: AuthApi = {
@@ -111,7 +111,7 @@ describe('ProfilePage', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByRole('heading', { name: /personal info/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /preferences/i })).toBeInTheDocument()
     expect(screen.queryByText(/account state/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/roles/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/active/i)).not.toBeInTheDocument()

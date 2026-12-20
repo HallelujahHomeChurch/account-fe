@@ -32,7 +32,7 @@ it.each([['hr', '00', '23', 24], ['min', '00', '45', 4]] as const)(
 it('selects a Taipei civil day from the shared calendar without changing the clock', async () => {
   render(<Form />)
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: /Start · Booking calendar/i }))
+  await user.click(screen.getByRole('button', { name: /Start · Reservation calendar/i }))
   const nextDay = screen.getAllByRole('button').find(button =>
     button.classList.contains('hhc-calendar__cell') && button.textContent === '21',
   )

@@ -222,7 +222,7 @@ it('clear response lost checks server and never repeats DELETE',async()=>{
  await userEvent.click(screen.getByRole('button',{name:'Clear'}))
  transport.load.mockResolvedValue({details:null,etag:null})
  await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
- await screen.findByText('Your details are already empty.')
+ await screen.findByText('There are no saved details to clear.')
  expect(transport.remove).toHaveBeenCalledTimes(1)
  expect(screen.getByRole('button',{name:'Clear'})).toBeDisabled()
 })
