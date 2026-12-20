@@ -1,13 +1,14 @@
-import { MemberSaveResults, type SaveResults, type PersonalSection } from './MemberSaveResults'
+import { MemberSaveResults } from './MemberSaveResults'
 import { memberSaveMessages } from '../i18n/member-save'
-import { SelfProfileSections, type SectionResult, type PersonalSlots } from './SelfProfileSections'
+import { useMemberSaveFeedback } from './useMemberSaveFeedback'
+import { SelfProfileSections, type PersonalSlots } from './SelfProfileSections'
 import { selfProfileMessages } from '../i18n/self-profile'
 import { memberCardMessages } from '../i18n/member-cards'
 import { MemberGenderSelect } from '../components/MemberGenderSelect'
 import { DirtyNavigationGuard } from '../components/DirtyNavigationGuard'
 import { MemberDraft, type Draft } from '../auth/member-draft'
 import { AlertDialog, Button, Card, Form, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
-import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, type RefObject, type ReactNode, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, type RefObject, type ReactNode, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
@@ -79,10 +80,6 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
         : null,
     [owner, auth.api, supported],
   )
-  const [results, setResults] = useState<SaveResults>({})
-  const onResult = useCallback((section: PersonalSection, result: SectionResult) => {
-    setResults(old => old[section] === result ? old : { ...old, [section]: result })
-  }, [])
   const [expired, setExpired] = useState(false)
   const [editor, setEditor] = useState<Draft>()
   const [dirty, setDirty] = useState(false)
@@ -106,6 +103,8 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   // A transient access failure must mask the editor without throwing away
   // a same-session draft. Never extend its deadline on a failed retry.
   const pausedAt = useRef<number | undefined>(undefined)
+  const paused = suspended || state === 'failed' || state === 'loading'
+  const { results, setResults, beginPersonal, onResult, showBreakdown } = useMemberSaveFeedback(paused || state === 'denied')
   const expireDraft = useEffectEvent(() => {
     if (unsaved) setExpired(true)
     store.clear()
@@ -115,7 +114,6 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
     setResults({})
     setNotice('')
   })
-  const paused = suspended || state === 'failed' || state === 'loading'
   const reconcileInterruptedWrite = useEffectEvent(() => {
     // No dispatch marker means that the interrupted write never left the browser.
     if (results.basic === 'saving') {
@@ -274,7 +272,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       request.current?.abort()
       request.current = null
     }
-  }, [client, owner, store, revision, suspended, selfEnabled, onResult])
+  }, [client, owner, store, revision, suspended, selfEnabled, onResult, setResults])
 
   function edit(next: Draft) {
     setExpired(false)
@@ -317,7 +315,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
     if (!client || !editor || state !== 'ready' || (!input && !editor.etag)) return
     const controller = new AbortController()
     request.current = controller
-    onResult('basic','saving')
+    onResult('basic', 'saving', !!input)
     setState('busy')
     setNotice('')
     setError('')
@@ -332,8 +330,8 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       store.clear()
       setDirty(false)
       setState('ready')
-      onResult('basic','saved')
-      setNotice(input ? 'saved' : 'deleted')
+      onResult('basic', 'saved', !!input)
+      if (!input) setNotice('deleted')
       setEditor({
         ...editor,
         etag,
@@ -354,7 +352,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
         if (caught.uncertain || [409, 412].includes(caught.status)) {
           markPending(caught.uncertain || caught.status === 409)
           setState('recover')
-          onResult('basic',caught.uncertain ? 'uncertain' : 'conflict')
+          onResult('basic', caught.uncertain ? 'uncertain' : 'conflict', !!input)
           setError(caught.uncertain ? 'uncertain' : 'conflict')
           return
         }
@@ -362,7 +360,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       if (dirty) store.save(editor)
       else store.clear()
       setState('ready')
-      onResult('basic','failed')
+      onResult('basic', 'failed', !!input)
       setError('notSent')
     } finally {
       client.onDispatch = undefined
@@ -370,7 +368,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   }
   function submit(event: FormEvent<HTMLFormElement>, slots?: PersonalSlots) {
     event.preventDefault()
-    if (!editor || state !== 'ready') return
+    if (!editor || state !== 'ready' || slots?.busy || (slots && !dirty && !slots.dirty)) return
     const input = normalized(editor)
     if (input.mobile !== editor.original.mobile && !isPossibleMobile(input.mobile)) {
       setInvalid('mobile')
@@ -387,7 +385,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       return
     }
     setExpired(false)
-    setResults({})
+    beginPersonal()
     if (!slots || dirty) void write(input)
     slots?.save()
   }
@@ -482,7 +480,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
               {t[invalid]} · {t.invalid}
             </p>
           )}
-          {slots && <MemberSaveResults results={results} />}
+          {slots && showBreakdown && <MemberSaveResults results={results} />}
           {unsaved && <p className="text-sm text-[var(--color-muted)]">{memberSaveMessages[locale].timeout}</p>}
           <div className="member-details-actions">
             {slots ? <>
