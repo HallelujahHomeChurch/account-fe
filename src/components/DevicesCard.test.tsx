@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -167,6 +167,49 @@ describe('DevicesCard', () => {
     expect(await screen.findByText('Chrome · iPhone')).toBeInTheDocument()
     expect(screen.getByText('iOS 26.5.2')).toBeInTheDocument()
     expect(screen.queryByText('Chrome · CPU iPhone OS 26_5_2 like Mac OS X')).not.toBeInTheDocument()
+  })
+
+  it('distinguishes similar devices through confirmation and restores focus after reordering', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    const prefix = 'StudioNotebook'.repeat(4)
+    const device = {
+      device_type: 'desktop', browser: 'Chrome', os: 'macOS', ip_address: '',
+      first_seen_at: '', last_login_at: '', last_active_at: '2026-07-03T00:00:00Z',
+      is_current: false, is_signed_in: true,
+    }
+    const api = deviceApi({
+      listDevices: async () => [
+        { ...device, id: 'first', display_name: prefix + '-09' },
+        { ...device, id: 'second', display_name: prefix + '-10' },
+        { ...device, id: 'third', display_name: '', browser: '', os: 'Android' },
+        { ...device, id: 'fourth', display_name: '', browser: '', os: '' },
+      ].map(item => ({...item, is_signed_in: !calls.includes(item.id)})),
+      logoutDevice: async id => { calls.push(id) },
+    })
+    const view = <MemoryRouter><AuthProvider api={api}><DevicesCard /></AuthProvider></MemoryRouter>
+    const { unmount } = render(view)
+    const first = await screen.findByRole('button', { name: 'Sign out ' + prefix + '-09' })
+    expect(screen.getByRole('button', { name: 'Sign out Android' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out Unnamed device' })).toBeInTheDocument()
+    expect(screen.queryByText('Last sign-in')).not.toBeInTheDocument()
+    expect(screen.queryByText('IP address')).not.toBeInTheDocument()
+    await user.click(first)
+    const dialog = screen.getByRole('alertdialog', { name: 'Sign out ' + prefix + '-09?' })
+    await user.click(within(dialog).getByRole('button', {name: 'Cancel'}))
+    expect(calls).toEqual([])
+    await waitFor(() => expect(first).toHaveFocus())
+
+    await user.click(first)
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(calls).toEqual(['first'])
+    await waitFor(() => expect(screen.getByRole('group', { name: prefix + '-09' })).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Sign out ' + prefix + '-10' })).toBeEnabled()
+    unmount()
+    render(view)
+    expect(await screen.findByText('Signed out')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign out ' + prefix + '-09' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out ' + prefix + '-10' })).toBeEnabled()
   })
 
   it('revokes a remote device and keeps its activity row', async () => {

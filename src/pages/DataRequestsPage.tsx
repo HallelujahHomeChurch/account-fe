@@ -1,6 +1,7 @@
 import { Button, Card, FieldError, Form, Input, Label, Modal, OTP, REGEXP_ONLY_DIGITS, Select, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { CorrectionCatalog, EmailCorrectionRequest } from '@hallelujahhomechurch/account-client'
+import { whenDestinationReady } from '../components/account-destination'
 import { correctionCatalog } from '../features/email-correction/catalog'
 import { useRetryCooldown } from '../features/email-correction/useRetryCooldown'
 import { emailCorrectionMessages, type EmailCorrectionLocale } from '../features/email-correction/messages'
@@ -38,10 +39,19 @@ export function DataRequestsPage({ locale, view, currentEmail, newEmail, expires
   const [emailError, setEmailError] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const previousView = useRef(view)
+  const stepFocus = ['form', 'reauth', 'mfa'].includes(view)
+  // Keep the first step's focus with this page. Stop waiting if the user
+  // has already moved on while the initial reads were in flight.
   useEffect(() => {
-    if (previousView.current !== view && ['form', 'reauth', 'mfa'].includes(view)) heading.current?.focus()
+    if (previousView.current !== 'loading') return
+    return whenDestinationReady(() => heading.current?.hasAttribute('data-step-loading') ? null : heading.current, target => {
+      if (target.hasAttribute('data-step-focus')) target.focus({ preventScroll: true })
+    })
+  }, [])
+  useEffect(() => {
+    if (previousView.current !== 'loading' && previousView.current !== view && stepFocus) heading.current?.focus()
     previousView.current = view
-  }, [view])
+  }, [view, stepFocus])
   const definitions = catalog ? catalog.items.map(item => ({ ...correctionCatalog.find(definition => definition.kind === item.kind)!, ...item })) : correctionCatalog
   const item = definitions[0]
   const requestItem = item ?? correctionCatalog[0]
@@ -75,10 +85,11 @@ export function DataRequestsPage({ locale, view, currentEmail, newEmail, expires
   }
 
   return <section className="account-document email-correction" aria-labelledby="correction-title">
-    <div className="page-heading"><h1 id="correction-title" ref={heading} tabIndex={-1}>{t.title}</h1><p>{t.intro}</p></div>
+    <div className="page-heading"><h1 id="correction-title" ref={heading} tabIndex={-1}
+      data-step-loading={view === 'loading' || undefined} data-step-focus={stepFocus || undefined}>{t.title}</h1><p>{t.intro}</p></div>
     {coolingDown && retryAt ? <p className="form-notice">{t.retryAvailableAt.replace('{time}', new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'long' }).format(new Date(retryAt)))}</p> : null}
-    {!enabled ? <p className="form-notice" role="status">{t.paused}</p> : null}
-    {errorText ? <div role="alert"><p className="form-error">{errorText}</p>{error === 'unavailable' || error === 'conflict' ? <Button variant="secondary" isDisabled={coolingDown || busy} onPress={() => onAction('retry')}>{t.retry}</Button> : null}</div> : null}
+    {!enabled && view !== 'loading' && view !== 'load_error' ? <p className="form-notice" role="status">{t.paused}</p> : null}
+    {view !== 'load_error' && errorText ? <div role="alert"><p className="form-error">{errorText}</p>{error === 'unavailable' || error === 'conflict' ? <Button variant="secondary" isDisabled={coolingDown || busy} onPress={() => onAction('retry')}>{t.retry}</Button> : null}</div> : null}
     {notice ? <p className="form-notice" role="status">{t.queued}</p> : null}
     {view === 'loading' ? <Skeleton className="account-page-skeleton" label={t.loading} /> : null}
     {view === 'load_error' ? <div role="alert"><p className="form-error">{t.loadError}</p><Button isDisabled={coolingDown || busy} onPress={() => onAction('retry')}>{t.retry}</Button></div> : null}

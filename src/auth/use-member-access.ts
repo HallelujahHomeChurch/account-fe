@@ -9,6 +9,8 @@ type Access = { owner: string; eligible: boolean; scopedAdmin: boolean; failed?:
 export function useMemberAccess(owner: string | undefined, enabled: boolean, memberRoute: boolean) {
   const { api, operationsApi } = useAuth()
   const { capabilities, error, retry: reload } = useAuthCapabilitiesState(enabled, true)
+  // Sending requires current membership, independently of editor and staff roles.
+  const [transferOwner, setTransferOwner] = useState<string>()
   const [attempt, setAttempt] = useState(0)
   const [access, setAccess] = useState<Access | null>(null)
   const [key, setKey] = useState<{ access: Access; status: Status } | null>(null)
@@ -21,7 +23,11 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
 
   useEffect(() => {
     setAccess(null)
+    setTransferOwner(undefined)
     if (!enabled || !owner || !operationsApi.getMyAccess) return
+    function updateMembership(id: string | undefined) {
+      setTransferOwner(typeof id === 'string' && id.trim() ? owner : undefined)
+    }
     let request: AbortController | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     function stop() {
@@ -33,12 +39,13 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
       request = controller
       void memberDeadline(controller.signal, (signal) => operationsApi.getMyAccess(signal))
         .then((snapshot) => {
-          if (!controller.signal.aborted)
-            setAccess({
-              owner,
-              eligible: snapshot.memberDetailsEligible === true,
-              scopedAdmin: hasProductAdminAccess([], snapshot),
-            })
+          if (controller.signal.aborted) return
+          updateMembership(snapshot.churchMembership?.membershipId)
+          setAccess({
+            owner,
+            eligible: snapshot.memberDetailsEligible === true,
+            scopedAdmin: hasProductAdminAccess([], snapshot),
+          })
         })
         .catch(() => {
           if (!controller.signal.aborted) setAccess({ owner, eligible: false, scopedAdmin: false, failed: true })
@@ -46,6 +53,7 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
     }
     const suspend = () => {
       stop()
+      setTransferOwner(undefined)
       setAccess(null)
     }
     const refresh = (reason: 'focus' | 'resume') => {
@@ -55,12 +63,15 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
       const verify = editor?.verify
       if (verify && editor) {
         stop()
+        setTransferOwner(undefined)
         const controller = new AbortController()
         request = controller
         void memberDeadline(controller.signal, async signal => {
           const access = await operationsApi.getMyAccess(signal)
-          return access.memberDetailsEligible === true &&
+          const valid = access.memberDetailsEligible === true &&
             hasProductAdminAccess([], access) === editor.scopedAdmin && await verify(signal)
+          if (valid && !signal.aborted) updateMembership(access.churchMembership?.membershipId)
+          return valid
         }).catch(() => false).then(valid => {
           if (controller.signal.aborted) return
           if (!valid || visibleSession.current !== verify) refresh('resume')
@@ -125,6 +136,7 @@ export function useMemberAccess(owner: string | undefined, enabled: boolean, mem
   const status = resolveStatus()
   return {
     capabilities,
+    transferAllowed: !!current && !current.failed && owner === transferOwner,
     visibleSession,
     status,
     current,

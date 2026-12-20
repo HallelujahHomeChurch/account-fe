@@ -84,6 +84,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   const [editor, setEditor] = useState<Draft>()
   const [dirty, setDirty] = useState(false)
   const [sectionDirty, setSectionDirty] = useState(false)
+  const [sectionSaving, setSectionSaving] = useState(false)
   const unsaved = dirty || sectionDirty
   const [state, setState] = useState<'loading' | 'ready' | 'busy' | 'recover' | 'compare' | 'failed' | 'denied'>(
     'loading',
@@ -94,16 +95,20 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   const [latest, setLatest] = useState<Latest>()
   const [revision, setRevision] = useState(0)
   const page = useRef<HTMLElement>(null)
+  // useMemberAccess compares the verifier by identity after a focus check.
+  // Starting or finishing a write must not invalidate a check already in flight.
+  const canVerifySession = state === 'ready' || state === 'busy'
   useLayoutEffect(() => {
-    if (!visibleSession || !selfEnabled || suspended || !client || !editor?.session || state !== 'ready') return
+    if (!visibleSession || !selfEnabled || suspended || !client || !editor?.session || !canVerifySession) return
     visibleSession.current = signal => client.binding === editor.session ? client.sameSession(signal) : Promise.resolve(false)
     return () => { visibleSession.current = null }
-  }, [visibleSession, selfEnabled, suspended, client, editor?.session, state])
+  }, [visibleSession, selfEnabled, suspended, client, editor?.session, canVerifySession])
 
   // A transient access failure must mask the editor without throwing away
   // a same-session draft. Never extend its deadline on a failed retry.
   const pausedAt = useRef<number | undefined>(undefined)
   const paused = suspended || state === 'failed' || state === 'loading'
+  const saving = state === 'busy' || sectionSaving
   const { results, setResults, beginPersonal, onResult, showBreakdown } = useMemberSaveFeedback(paused || state === 'denied')
   const expireDraft = useEffectEvent(() => {
     if (unsaved) setExpired(true)
@@ -171,14 +176,14 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   useProfileUpdate(state === 'ready' && !unsaved && !suspended && !editor?.pending)
   const request = useRef<AbortController | null>(null)
   useEffect(() => {
-    if (!unsaved) return
+    if (!unsaved && !saving) return
     const leave = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', leave)
     return () => window.removeEventListener('beforeunload', leave)
-  }, [unsaved])
+  }, [unsaved, saving])
 
   useEffect(() => {
     if (suspended) {
@@ -481,10 +486,13 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
             </p>
           )}
           {slots && showBreakdown && <MemberSaveResults results={results} />}
-          {unsaved && <p className="text-sm text-[var(--color-muted)]">{memberSaveMessages[locale].timeout}</p>}
+          {/* Keep the submit button in place when the draft warning disappears. */}
+          <p className="text-sm text-[var(--color-muted)]" style={{ visibility: unsaved ? 'visible' : 'hidden' }}>
+            {memberSaveMessages[locale].timeout}
+          </p>
           <div className="member-details-actions">
             {slots ? <>
-              <Button type="submit" isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
+              <Button type="submit" aria-busy={state === 'busy' || slots.busy} isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
             </> : <>
             <Button type="submit" isDisabled={disabled}>
               {t.save}
@@ -506,7 +514,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   }
   return (
     <section ref={page} className="account-document member-details-page" data-sentry-block data-sentry-mask>
-      {dataRouter ? <DirtyNavigationGuard dirty={unsaved} message={t.leave} /> : null}
+      {dataRouter ? <DirtyNavigationGuard dirty={unsaved} saving={saving} message={t.leave} /> : null}
       <div className="page-heading member-heading">
         <h1>{t.title}</h1>
         {!selfEnabled && <Link to="/profile">{t.back}</Link>}
@@ -524,7 +532,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
           fillGender={gender => {
             if (state === 'ready' && editor.fields.gender === null && !editor.genderEdited) edit({...editor, fields:{...editor.fields, gender}})
           }}
-          send={send} onDirty={setSectionDirty} familyEnabled={familyEnabled} renderBasic={basic} />
+          send={send} onDirty={setSectionDirty} onSaving={setSectionSaving} familyEnabled={familyEnabled} renderBasic={basic} />
       ) : suspended ? <Skeleton className="account-page-skeleton" label={t.loading} /> :
         <Card className="panel-card settings-card"><Card.Header><Card.Title>{t.title}</Card.Title></Card.Header>
           <Card.Content>{basic()}</Card.Content>

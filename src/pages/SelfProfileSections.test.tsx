@@ -24,7 +24,7 @@ async function save() {
 beforeEach(() => vi.stubGlobal('crypto', webcrypto))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-async function page({ self = true, photo = true, mfa = true, mixed = false, links = false, synced = false, relationship = '', travel = 'TW', path = '/profile/member-details' } = {}) {
+async function page({ self = true, mobile = null as string | null, photo = true, mfa = true, mixed = false, links = false, synced = false, relationship = '', travel = 'TW', path = '/profile/member-details' } = {}) {
   const linkId = crypto.randomUUID()
   const api: AuthApi = {
     family: {
@@ -41,7 +41,7 @@ async function page({ self = true, photo = true, mfa = true, mixed = false, link
   const operations = { getMyAccess: vi.fn().mockResolvedValue({ memberDetailsEligible: true, responsibilities: [] }), listMyResources: vi.fn().mockResolvedValue([]) }
   const binding = vi.spyOn(MemberDetailsClient.prototype, 'binding', 'get').mockReturnValue(session)
   vi.spyOn(MemberDetailsClient.prototype, 'load').mockResolvedValue({
-    details: { familyName: 'Synthetic', givenName: null, identityDocument: null, mobile: null, gender: null }, etag: 'v1',
+    details: { familyName: 'Synthetic', givenName: null, identityDocument: null, mobile, gender: null }, etag: 'v1',
   })
   vi.spyOn(MemberSubjectClient.prototype, 'binding', 'get').mockReturnValue(session)
   const subjects = vi.spyOn(MemberSubjectClient.prototype, 'subjects').mockResolvedValue(mixed ? [person,{kind:'child',subjectId:crypto.randomUUID()}] : [person])
@@ -92,6 +92,44 @@ it('waits for every changed section to be verified and shows one personal save t
   expect(screen.queryByText('Saved')).toBeNull()
 })
 
+it('keeps personal fields mounted and locked while verifying both section receipts', async () => {
+  const {read, patch} = await page({links:true})
+  await set('Address','Street')
+  await set('Contact name','Test')
+  await set('Phone','0900000001')
+  const address = screen.getByLabelText('Address')
+  const birth = screen.getByRole('group',{name:'Birth date'})
+  const contact = screen.getByLabelText('Contact name')
+  const phone = screen.getByLabelText('Phone')
+  const finish: Array<() => void> = []
+  read.mockImplementation(fields => new Promise(resolve => {
+    const values: Record<string,string> = fields === sectionFields.additional ? {address:'Street'} :
+      {emergencyName:'Test',emergencyMobile:'+886900000001'}
+    finish.push(() => resolve({etag:'"'+receipt.version+'"',values}))
+  }))
+  await save()
+  await waitFor(() => expect(finish).toHaveLength(2))
+  for (const field of [address, contact, phone]) {
+    expect(field).toBeVisible()
+    expect(field).toBeDisabled()
+  }
+  expect(address).toHaveValue('Street')
+  expect(contact).toHaveValue('Test')
+  expect(phone).toHaveValue('0900000001')
+  expect(birth).toBeVisible()
+  expect(screen.getByRole('button',{name:'Choose family member'})).toBeDisabled()
+  expect(screen.getByRole('button',{name:'Save personal details'})).toBeDisabled()
+  fireEvent.submit(address.closest('form')!)
+  expect(document.querySelector('.hhc-toast')).toBeNull()
+  await act(async () => finish.forEach(resolve => resolve()))
+  await screen.findByText('Saved')
+  expect(screen.getByLabelText('Address')).toBe(address)
+  expect(screen.getByRole('group',{name:'Birth date'})).toBe(birth)
+  expect(screen.getByLabelText('Contact name')).toBe(contact)
+  expect(screen.getByLabelText('Phone')).toBe(phone)
+  expect(patch).toHaveBeenCalledTimes(2)
+})
+
 it('keeps a pending save separate from edits in an untouched section', async () => {
   const {saveBasic, patch} = await page()
   let finish!: () => void
@@ -126,18 +164,41 @@ it('keeps an overlapping passport success and personal failure distinguishable',
 })
 
 it('waits for the passport receipt version before showing a separate toast', async () => {
-  const {read, saveBasic} = await page()
+  const {read, patch, saveBasic} = await page()
   await set('Given name','Unsaved')
   await set('Passport number','Draft')
   let finish!: () => void
   read.mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({etag:'"'+receipt.version+'"',values:{passportNumber:'Draft'}})
   }))
+  const number = screen.getByLabelText('Passport number')
+  const pending = new WeakSet<MemberSectionClient>()
+  vi.spyOn(MemberSectionClient.prototype,'hasPendingWrite','get').mockImplementation(function(this:MemberSectionClient) {return pending.has(this)})
+  let acknowledge!: () => void
+  patch.mockImplementationOnce(function(this:MemberSectionClient) {
+    pending.add(this)
+    return new Promise(resolve => {
+      acknowledge = () => { pending.delete(this); resolve(receipt) }
+    })
+  })
   await click('Save passport details')
+  await set('Given name','Updated while saving')
+  expect(number).toBeVisible()
+  expect(number).toBeDisabled()
+  expect(screen.queryByRole('button',{name:'Check the last save'})).toBeNull()
+  await act(async () => acknowledge())
   await waitFor(() => expect(finish).toBeDefined())
+  expect(number).toBeVisible()
+  expect(number).toHaveValue('Draft')
+  expect(number).toBeDisabled()
+  expect(screen.getByRole('button',{name:'Save passport details'})).toBeDisabled()
+  expect(screen.getByRole('button',{name:'Clear Passport details'})).toBeDisabled()
   expect(document.querySelector('.hhc-toast')).toBeNull()
   await act(async () => finish())
   expect(await screen.findByText('Saved')).toHaveClass('hhc-toast__message')
+  expect(screen.getByLabelText('Passport number')).toBe(number)
+  expect(number).toBeEnabled()
+  expect(patch).toHaveBeenCalledOnce()
   expect(screen.queryByText(/Changes saved/)).toBeNull()
   expect(saveBasic).not.toHaveBeenCalled()
 })
@@ -262,8 +323,8 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
   const nav = within(screen.getByRole('navigation', {name:'Account navigation'}))
   expect(nav.getAllByRole('link').slice(0,3).map(a => a.getAttribute('href')))
     .toEqual(['/profile', '/profile/member-details', '/security'])
-  expect(nav.getByRole('link', {name:'Member details'})).toHaveAttribute('aria-current','page')
-  const memberNav = nav.getByRole('link',{name:'Member details'})
+  const memberNav = nav.getByRole('link',{name:mobile ? 'Member' : 'Member details'})
+  expect(memberNav).toHaveAttribute('aria-current','page')
   await waitFor(()=>expect(memberNav.querySelector('.family-inbox-count')).toHaveTextContent('1'))
   expect(memberNav).toHaveAccessibleDescription('Family members · 1')
   for (const anchor of ['personal', 'family', 'passport']) {
@@ -286,11 +347,8 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
   }
   expect(await screen.findByText('Family A')).toBeVisible()
   if (mobile) {
-    expect(nav.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['More','My account'])
-    // Family is embedded and this account has no other optional actions.
-    const more = nav.getByRole('button', {name:'More'})
-    expect(more).toBeDisabled()
-    expect(more).toHaveAccessibleDescription(/.+/)
+    expect(nav.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['Me'])
+    expect(nav.queryByRole('button', {name:'More'})).toBeNull()
     expect(screen.queryByRole('menuitem')).toBeNull()
   }
 })
@@ -372,6 +430,47 @@ it('preserves basic drafts while editing all text sections with the photo featur
   expect(await screen.findByLabelText('Given name')).toHaveValue('Unsaved')
 })
 
+it.each(['before submit', 'during write', 'across acknowledgment', 'changed session'])(
+  'checks visible focus %s without replaying a phone edit', async timing => {
+    const { saveBasic } = await page({ mobile: '+886934058626' })
+    let verify!: (valid: boolean) => void
+    let acknowledge!: (etag: string) => void
+    const check = vi.spyOn(MemberDetailsClient.prototype, 'sameSession')
+      .mockImplementation(() => new Promise<boolean>(resolve => { verify = resolve }))
+    saveBasic.mockImplementationOnce(function(this: MemberDetailsClient) {
+      this.onDispatch?.()
+      return new Promise<string>(resolve => { acknowledge = resolve })
+    })
+    const input = await screen.findByLabelText<HTMLInputElement>('Mobile number')
+    const edited = input.value.slice(0, -1) + '7'
+    fireEvent.change(input, { target: { value: edited } })
+    const focus = async () => {
+      fireEvent(window, new Event('focus'))
+      await waitFor(() => expect(check).toHaveBeenCalledOnce())
+    }
+    if (timing === 'before submit') await focus()
+    await save()
+    const [body, , signal] = saveBasic.mock.calls[0]
+    expect(body.mobile).toBe('+886934058627')
+    if (timing !== 'before submit') await focus()
+    if (timing === 'across acknowledgment') await act(async () => acknowledge('v2'))
+    await act(async () => verify(timing !== 'changed session'))
+    if (timing !== 'across acknowledgment') await act(async () => acknowledge('v2'))
+    expect(saveBasic).toHaveBeenCalledOnce()
+    if (timing === 'changed session') {
+      expect(signal.aborted).toBe(true)
+      expect(input).not.toBeInTheDocument()
+      expect(screen.queryByText('Saved')).toBeNull()
+      return
+    }
+    expect(signal.aborted).toBe(false)
+    expect(await screen.findByText('Saved')).toHaveClass('hhc-toast__message')
+    expect(screen.getByLabelText('Mobile number')).toBe(input)
+    expect(input).toHaveValue(edited)
+    expect(MemberDetailsClient.prototype.load).toHaveBeenCalledOnce()
+  },
+)
+
 it('keeps the focused draft mounted during a visible recheck and hides it on lost eligibility', async () => {
   const {operations} = await page({links:true})
   const check = vi.spyOn(MemberDetailsClient.prototype,'sameSession').mockResolvedValue(true)
@@ -438,9 +537,10 @@ it('reapplies only user changes after a conflict and an explicit choice', async 
 
 it('uses only the receipt to reconcile an uncertain write', async () => {
   const {patch,read} = await page()
+  let finish!: () => void
   const reconcile = vi.spyOn(MemberSectionClient.prototype,'reconcile')
     .mockRejectedValueOnce(new MemberDetailsError('unavailable',503))
-    .mockResolvedValueOnce(receipt)
+    .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(receipt) }))
   await set('Address','Draft')
   const pending = new WeakSet<MemberSectionClient>()
   vi.spyOn(MemberSectionClient.prototype,'hasPendingWrite','get').mockImplementation(function(this:MemberSectionClient) {return pending.has(this)})
@@ -456,6 +556,9 @@ it('uses only the receipt to reconcile an uncertain write', async () => {
   expect(read).not.toHaveBeenCalled()
   read.mockResolvedValueOnce({etag:'"'+receipt.version+'"',values:{address:'Draft'}})
   await click('Check the last save')
+  expect(screen.queryByLabelText('Address')).toBeNull()
+  expect(screen.getByRole('button',{name:'Check the last save'})).toBeDisabled()
+  await act(async () => finish())
   expect(await screen.findByLabelText('Address')).toHaveValue('Draft')
   expect(screen.getByRole('list',{name:'Save results'})).toHaveTextContent(/Birth date.*Saved/)
   expect(document.querySelector('.hhc-toast')).toBeNull()

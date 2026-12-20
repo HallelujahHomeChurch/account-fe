@@ -8,7 +8,7 @@ import { CorrectionRoute } from './features/email-correction/CorrectionRoute'
 import { emailCorrectionMessages } from './features/email-correction/messages'
 import { BrandLoadingScreen, Button, Menu, ProductAccountMenu, Skeleton, Toast, ToastProvider } from '@hallelujahhomechurch/ui'
 import { Ellipsis, IdCard, ShieldCheck, SlidersHorizontal, UserRound, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from './auth/auth-context'
@@ -28,6 +28,7 @@ import { useMobileLayout } from './components/useMobileLayout'
 import { useScrollChrome } from './components/useScrollChrome'
 import { memberDetailsMessages } from './i18n/member-details'
 import type { AccountFeatureSearchItem } from './lib/account-feature-search'
+import { AccountNavigationFocus } from './components/AccountNavigationFocus'
 import { AccountSectionFocus } from './components/AccountSectionFocus'
 import { AnalyticsBoundary } from './components/AnalyticsBoundary'
 import { LegalReviewPage } from './pages/LegalReviewPage'
@@ -46,6 +47,35 @@ import { useMemberSlots } from './auth/use-member-slots'
 import { useMemberAccess } from './auth/use-member-access'
 import { MemberDraft } from './auth/member-draft'
 
+// Safari can blur a field without focusing the tapped link. If a draft
+// blocks the route, keep a usable focus target without moving the page.
+function focusNavigationSource(event: MouseEvent<HTMLAnchorElement>) {
+  if (document.activeElement === document.body && event.button === 0 &&
+      !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    event.currentTarget.focus({ preventScroll: true })
+  }
+}
+
+// Menus and toasts are portalled outside the account shell. Publish the full
+// border box, including safe-area padding, only while the mobile bar exists.
+function measureMobileBar(bar: HTMLElement | null) {
+  if (!bar) return
+  const root = bar.ownerDocument.documentElement
+  const measure = () => {
+    if (!bar.isConnected) return
+    const height = bar.getBoundingClientRect().height
+    if (height) root.style.setProperty('--account-bar-height', height + 'px')
+    else root.style.removeProperty('--account-bar-height')
+  }
+  measure()
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : undefined
+  observer?.observe(bar, { box: 'border-box' })
+  return () => {
+    observer?.disconnect()
+    root.style.removeProperty('--account-bar-height')
+  }
+}
+
 function LayoutContent() {
   const auth = useAuth()
   const verified = auth.status === 'authenticated' && auth.profile !== null && !auth.isBootstrapping
@@ -55,7 +85,7 @@ function LayoutContent() {
   const isAuthRoute = isAuthRoutePath(location.pathname)
   const publicSiteUrl = readRuntimeConfig().publicSiteUrl
   const owner = verified ? auth.profile?.id : undefined
-  const {capabilities,status:memberStatus,current:currentMemberAccess,visibleSession,retry}=useMemberAccess(owner,!isAuthRoute,['/profile/member-details','/family','/profile/sections'].includes(location.pathname))
+  const {capabilities,status:memberStatus,current:currentMemberAccess,transferAllowed,visibleSession,retry}=useMemberAccess(owner,!isAuthRoute,['/profile/member-details','/family','/profile/sections'].includes(location.pathname))
   const editorTransport = capabilities?.memberProfileEditEnabled && !capabilities.memberDetailsEnabled && owner && auth.api.memberTransportFetch
   const sections = currentMemberAccess?.eligible && editorTransport
   const familyLinks = capabilities?.familyLinksEnabled === true
@@ -68,6 +98,9 @@ function LayoutContent() {
   const familyPath = embeddedFamily ? '/profile/member-details#family' : '/family'
   const [draft]=useState(()=>new MemberDraft())
   const memberText=memberDetailsMessages[locale]
+  // Family access can fail independently when the member editor is disabled.
+  const familyFailed = (familyLinks || familyReview) && currentMemberAccess?.failed
+  const accessFailed = memberStatus === 'unavailable' || familyFailed || (editorTransport && currentMemberAccess?.failed)
   const memberRetry=<div role="alert"><p>{memberText.failed}</p><Button onPress={retry}>{memberText.retry}</Button></div>
   useEffect(()=>{
     if(location.pathname!=='/profile/member-details'||auth.status==='anonymous'||auth.status==='mfa'||memberStatus==='denied'||(owner && memberStatus==='signedOut'))draft.clear()
@@ -111,12 +144,16 @@ function LayoutContent() {
     { icon: ShieldCheck, mobileLabel: t.nav.mobile.security, label: t.nav.security, path: '/security' },
   ]
   const moreItems = [
-    ...(capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
+    ...(verified && capabilities?.emailCorrectionEnabled ? [{ icon: UserRound, label: emailCorrectionMessages[locale].title, path: '/data-requests' }] : []),
     ...(slots.family ? [{ icon: UserRound, label: slots.family === 'review' ? familyMessages[locale].title : familyTitle, path: '/family' }] : []),
   ]
 
   const navigation = [...primaryItems, ...moreItems]
   const mobileMore = moreItems.filter(item => !pendingSlot(item.path))
+  const morePending = !verified || (!capabilities && memberStatus === 'checking') ||
+    (checkingMember && (familyLinks || familyReview))
+  const moreFailed = verified && ((!capabilities && memberStatus === 'unavailable') || familyFailed)
+  const navState = { accountFrom: location.pathname }
   const mobile = useMobileLayout()
   const scopeKey = `${owner ?? ''}:${verified}:${location.pathname}:${locale}`
   const [searchState, setSearchState] = useState({ key: '', value: '' })
@@ -195,18 +232,19 @@ function LayoutContent() {
 
   const adminAllowed = auth.staffPermissions !== null
     && (currentMemberAccess?.scopedAdmin === true || hasProductAdminAccess(auth.staffPermissions))
-  const destinations = productAccountDestinations('account', locale, adminAllowed)
+  const destinations = productAccountDestinations('account', locale, adminAllowed, window.location.hostname,
+    auth.staffPermissions !== null && transferAllowed)
   let accountMenu = null
   if (verified && auth.profile) {
     const name = accountGreetingName(auth.profile, t.profile.fallbackName)
     accountMenu = destinations ? (
-      <ProductAccountMenu
-        labels={{ greeting: name, menu: mobile ? t.nav.my : t.nav.accountMenu, signOut: t.nav.signOut }}
+      <ProductAccountMenu key={owner}
+        labels={{ greeting: name, menu: mobile ? t.nav.mobile.my : t.nav.accountMenu, signOut: t.nav.signOut }}
         destinations={destinations}
         user={{ avatarUrl: auth.profile.avatar_url, email: auth.profile.email, name }}
         onSignOut={() => void auth.logout()}
       />
-    ) : <Button variant="ghost" onPress={() => void auth.logout()}>{t.nav.signOut}</Button>
+    ) : <Button variant="ghost" data-account-signout="true" onPress={() => void auth.logout()}>{t.nav.signOut}</Button>
   } else if (cachedShell) {
     accountMenu = <img className="account-avatar-placeholder" src="/assets/brand/account-placeholder.svg" alt="" />
   }
@@ -221,7 +259,7 @@ function LayoutContent() {
     <div className="app-shell account-app" data-iphone-standalone={standalone || undefined}>
       <div className="account-topbar" data-mobile-hidden={!chromeVisible}>
         <header className="account-header" data-search-open={searchOpen}>
-          <Link className="mobile-shell-brand" to="/profile">
+          <Link className="mobile-shell-brand" to="/profile" state={navState} onClick={focusNavigationSource}>
             <img className="brand-mark" src="/assets/brand/logo.png" alt="" />
             <span>{t.site.accountName}</span>
           </Link>
@@ -238,16 +276,17 @@ function LayoutContent() {
           <nav className="nav-links" aria-label={t.nav.accountNavigation}>
             {navigation.map(({ icon: Icon, label, path }) => pendingSlot(path)
               ? <span key={path} className="member-tab-pending" aria-current={active(path) ? 'page' : undefined} aria-busy="true"><Icon size={17} />{label}</span>
-              : <Link key={path} aria-current={active(path) ? 'page' : undefined} to={path} aria-label={label} aria-description={badgeDescription(path)}><Icon size={17} />{label}{badge(path)}</Link>)}
+              : <Link key={path} aria-current={active(path) ? 'page' : undefined} to={path} state={navState} onClick={focusNavigationSource} aria-label={label} aria-description={badgeDescription(path)}><Icon size={17} />{label}{badge(path)}</Link>)}
           </nav>
         </aside> : null}
         <div className="account-content">
-          <main className="main-panel">
+          <main className="main-panel" tabIndex={-1}>
+            <AccountNavigationFocus mobile={mobile} morePaths={mobileMore.map(item => item.path)} />
             <AccountSectionFocus />
             {!verified ? <><Skeleton className="account-page-skeleton" label={t.profile.loading} />
               {auth.status === 'unavailable' ? <div role="alert"><p className="form-error">{auth.bootstrapError}</p><Button onPress={() => void auth.retrySession()}>{t.security.retry}</Button></div> : null}
             </> : hasPostLoginReturnTo() ? <PostLoginContinuation /> : <Routes>
-              <Route element={<><ProfilePage key={owner} familyPending={inbox.count} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{memberStatus==='unavailable' && memberRetry}</>} path="/profile" />
+              <Route element={<><ProfilePage key={owner} capabilities={capabilities} familyPending={inbox.count} familyEnabled={familyLinks && !!familyClient} familyPath={familyPath} memberDetailsAvailable={memberAllowed && !selfEnabled} sectionsAvailable={!!sections} />{accessFailed && memberRetry}</>} path="/profile" />
               <Route path="/profile/member-details" element={memberAllowed || (capabilities?.memberDetailsEnabled && (memberStatus === 'checking' || memberStatus === 'unavailable'))
                 ? <MemberDetailsPage key={owner} visibleSession={visibleSession} draft={draft} accessRetry={memberStatus === 'unavailable' ? memberRetry : undefined} selfEnabled={selfEnabled} familyEnabled={familyLinks && !!familyClient}
                     photoEnabled={selfEnabled && capabilities?.memberPassportPhotoEnabled === true} suspended={!memberAllowed} />
@@ -286,14 +325,28 @@ function LayoutContent() {
         <Button variant="secondary" onPress={viewInvitation}>{familyText.viewFamily}</Button>
         <Button variant="ghost" aria-label={t.site.dismissNotification} onPress={inbox.dismiss}><X size={18} aria-hidden /></Button>
       </div>}
-      {mobile ? <nav className="account-mobile-tabs" aria-label={t.nav.accountNavigation} data-mobile-hidden={!chromeVisible}>
+      {mobile ? <nav ref={measureMobileBar} className="account-mobile-tabs" aria-label={t.nav.accountNavigation}
+        data-mobile-hidden={Boolean(standalone && !chromeVisible)}>
         {primaryItems.map(({ icon: Icon, label, mobileLabel, path }) => pendingSlot(path)
-          ? <span key={path} className="account-mobile-tab member-tab-pending" data-active={active(path) || undefined} aria-busy="true"><Icon aria-hidden="true" /><span>{mobileLabel}</span></span>
-          : <Link key={path} to={path} aria-label={label} aria-description={badgeDescription(path)} aria-current={active(path) ? 'page' : undefined} className="account-mobile-tab" data-active={active(path) || undefined}><Icon aria-hidden="true" /><span>{mobileLabel}</span>{badge(path)}</Link>)}
-        {mobileMore.length ? <Menu label={t.search.more} items={mobileMore.map(item => ({ id: item.path, label: item.label }))}
-          onAction={id => { if (mobileMore.some(item => item.path === id)) navigate(id) }}
-          trigger={<Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} data-active={mobileMore.some(item => active(item.path)) || undefined}><Ellipsis aria-hidden="true" /><span>{t.search.more}</span></Button>} /> :
-          <Button variant="ghost" className="account-mobile-tab" aria-label={t.search.more} aria-describedby="account-more-unavailable" isDisabled><Ellipsis aria-hidden="true" /><span>{t.search.more}</span><span className="sr-only" id="account-more-unavailable">{t.search.emptyMore}</span></Button>}
+          ? <span key={path} className="account-mobile-tab member-tab-pending" data-active={active(path) || undefined} aria-busy="true">
+              <Icon aria-hidden="true" /><span>{mobileLabel}</span>
+            </span>
+          : <Link key={path} to={path} state={navState} onClick={focusNavigationSource} aria-label={mobileLabel}
+              aria-description={badgeDescription(path) ?? (label !== mobileLabel ? label : undefined)}
+              aria-current={active(path) ? 'page' : undefined} className="account-mobile-tab" data-active={active(path) || undefined}>
+              <Icon aria-hidden="true" /><span>{mobileLabel}</span>{badge(path)}
+            </Link>)}
+        {mobileMore.length ? <Menu key={owner} label={t.search.more} popoverClassName="account-more-popover"
+          items={mobileMore.map(item => ({ id: item.path, label: item.label }))}
+          onAction={id => { if (mobileMore.some(item => item.path === id)) navigate(id, { state: navState }) }}
+          trigger={<Button variant="ghost" className="account-mobile-tab" data-account-more="true"
+            aria-label={t.search.more} data-active={mobileMore.some(item => active(item.path)) || undefined}>
+            <Ellipsis aria-hidden="true" /><span>{t.search.more}</span>
+          </Button>} />
+          : morePending || moreFailed ? <Button variant="ghost" className="account-mobile-tab" isDisabled
+              aria-label={t.search.more} aria-busy={morePending} aria-description={moreFailed ? memberText.failed : t.profile.loading}>
+              <Ellipsis aria-hidden="true" /><span>{t.search.more}</span>
+            </Button> : null}
         <div className="account-mobile-avatar">{accountMenu}{verified && destinations && <span aria-hidden="true">{t.nav.mobile.my}</span>}</div>
       </nav> : null}
     </div>

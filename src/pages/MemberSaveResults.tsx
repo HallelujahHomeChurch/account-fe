@@ -33,7 +33,10 @@ export function MemberSaveResults({ results }: { results: SaveResults }) {
   const labels = { ...selfProfileMessages[locale], emergency: sectionMessages[locale].emergency }
   const sections = (['basic','additional','emergency'] as const).filter(key => results[key] && results[key] !== 'unchanged')
   if (sections.length < 2) return null
-  return <div className="member-wide" role="status" aria-atomic="true">
+  // Announce progress without pushing the save button down. Keep issues visible.
+  const progressing = sections.some(key => results[key] === 'saving') &&
+    sections.every(key => results[key] === 'saving' || results[key] === 'saved')
+  return <div className={progressing ? 'hhc-sr-only' : 'member-wide'} role="status" aria-atomic="true">
     <ul aria-label={t.heading}>
       {sections.map(key => {
         const state = results[key]

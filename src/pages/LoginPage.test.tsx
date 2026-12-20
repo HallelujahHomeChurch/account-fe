@@ -121,11 +121,19 @@ describe('LoginPage', () => {
         expires_at: new Date(Date.now() + 300).toISOString(),
       }),
     }
-    render(<MemoryRouter initialEntries={['/login?auth_request_id=req-1']}><LocaleProvider><AuthProvider api={api} restoreSession={false}><LoginPage /></AuthProvider></LocaleProvider></MemoryRouter>)
-
-    expect(await screen.findByLabelText('Password')).toBeInTheDocument()
-    expect(await screen.findByRole('alert')).toHaveTextContent('This sign-in request has expired or was already used')
-    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      await act(async () => {
+        render(<MemoryRouter initialEntries={['/login?auth_request_id=req-1']}><LocaleProvider><AuthProvider api={api} restoreSession={false}><LoginPage /></AuthProvider></LocaleProvider></MemoryRouter>)
+      })
+      await act(() => vi.advanceTimersByTimeAsync(299))
+      expect(screen.getByLabelText('Password')).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(screen.getByRole('alert')).toHaveTextContent('This sign-in request has expired or was already used')
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each([
@@ -809,7 +817,7 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register')
   })
 
-  it('preserves an encoded auth_request_id in the create account link', async () => {
+  it('preserves an encoded auth_request_id in both sign-in help links', async () => {
     const api: AuthApi = {
       login: async () => ({ access_token: 'token' }),
       me: async () => ({ id: 'u1', email: 'user@example.com' }),
@@ -831,6 +839,10 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('link', { name: 'Create account' })).toHaveAttribute(
       'href',
       '/register?auth_request_id=req%2F%3F%23+%2B%26',
+    )
+    expect(screen.getByRole('link', { name: 'Forgot password' })).toHaveAttribute(
+      'href',
+      '/forgot-password?auth_request_id=req%2F%3F%23+%2B%26',
     )
   })
 

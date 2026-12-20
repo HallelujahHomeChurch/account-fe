@@ -101,6 +101,22 @@ it('blocks navigation and browser close with an unsaved draft, then allows confi
  await screen.findByRole('heading', { name: 'General profile' })
 })
 
+it('blocks navigation without offering to discard an in-flight save', async () => {
+ let finish!: (value:string) => void
+ transport.save.mockImplementationOnce(() => new Promise<string>(resolve => {finish = resolve}))
+ page()
+ await userEvent.type(await screen.findByLabelText('Family name'), 'Draft')
+ await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
+ await waitFor(() => expect(transport.save).toHaveBeenCalledOnce())
+ await userEvent.click(screen.getByRole('link', { name: 'Back' }))
+ expect(window.confirm).not.toHaveBeenCalled()
+ expect(screen.getByLabelText('Family name')).toHaveValue('SyntheticPrivateDraft')
+ finish(etag)
+ expect(await screen.findByText('Saved')).toBeVisible()
+ await userEvent.click(screen.getByRole('link', { name: 'Back' }))
+ expect(await screen.findByRole('heading', { name:'General profile' })).toBeVisible()
+})
+
 it('guards unsaved changes made only to the calling code', async () => {
  page(); await screen.findByLabelText('Family name')
  await userEvent.click(screen.getByRole('button', { name: /Country code/ }))

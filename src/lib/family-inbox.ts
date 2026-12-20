@@ -119,7 +119,9 @@ export function useFamilyInbox(owner: string | undefined, client: AccountApi['fa
   const openCard = () => {
     dismiss()
     reader?.()
-    document.getElementById('family')?.scrollIntoView?.({block:'start'})
+    const card = document.getElementById('family')
+    card?.scrollIntoView?.({block:'start'})
+    card?.focus({preventScroll:true})
   }
   return {
     count: current?.active.size ?? 0, notify: !!current?.unread.size,

@@ -332,12 +332,14 @@ export class AccountApi {
     return snapshot
   }
 
-  me() {
-    return this.request<Profile>('/me')
+  me(signal?: AbortSignal) {
+    return this.request<Profile>('/me', { signal })
   }
 
-  updateProfile(body: AccountNameUpdate) {
-    return this.request<{ message?: string }>('/profile', { method: 'PUT', body })
+  updateProfile(body: AccountNameUpdate, signal?: AbortSignal) {
+    return this.request<{ message?: string }>('/profile', {
+      method: 'PUT', body, signal, bindSession: true, retry: false, csrfRetry: false, recoverWithoutReplay: true,
+    })
   }
 
   uploadAvatar(avatar: Blob) {

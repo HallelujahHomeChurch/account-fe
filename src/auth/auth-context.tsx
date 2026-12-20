@@ -55,7 +55,7 @@ export type AuthApi = {
   getSession?: () => Promise<AccountSession>
   issueAccessToken?: () => Promise<string>
   login: (request: LoginRequest) => Promise<LoginResponse>
-  me: () => Promise<Profile>
+  me: (signal?: AbortSignal) => Promise<Profile>
   refreshAccessToken: () => Promise<string | null>
   logout: () => Promise<unknown>
   exchangeCode?: (
@@ -83,7 +83,7 @@ type AuthContextValue = {
   verifyMfa: (code: string, signal?: AbortSignal) => Promise<LoginResponse>
   completeOAuthCallback: (code: string, state: string, isActive?: () => boolean) => Promise<string>
   startAuthorization: (returnTo: string) => Promise<void>
-  refreshProfile: () => Promise<Profile>
+  refreshProfile: (signal?: AbortSignal) => Promise<Profile>
   logout: () => Promise<void>
   retrySession: () => Promise<void>
   clearLocalSession: (redirectTo?: string) => void
@@ -254,9 +254,10 @@ export function AuthProvider({
     }
     return new OperationsApi(createOperationsClient(options))
   }, [config.operationsApiBaseUrl, injectedOperationsApi, refreshOperationsToken])
-  const refreshProfile = useCallback(async () => {
+  const refreshProfile = useCallback(async (signal?: AbortSignal) => {
     const revision = authRevisionRef.current
-    const nextProfile = await api.me()
+    const nextProfile = await api.me(signal)
+    signal?.throwIfAborted()
     if (revision === authRevisionRef.current) {
       patchState({
         status: 'authenticated',

@@ -92,6 +92,14 @@ Account unknown-route behavior. Resources, reservations and member-details
 eligibility keep their existing Operations access.
 Release Gateway's WWW allowlist and WWW before this Account UI removal.
 
+## Account menu
+
+Enable the public site's localized `/{locale}/secure` page before releasing its
+avatar link. On known Account hosts, the shared menu offers Secure transfer
+only with confirmed session permissions and a current Operations church
+membership. The public site and API enforce access. Neither staff inbox
+permissions nor member editor eligibility grant this link. Booking is unchanged.
+
 ## Source-map publication
 
 Production compilation only generates hidden maps and injects debug IDs locally.

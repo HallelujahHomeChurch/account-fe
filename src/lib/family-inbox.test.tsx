@@ -206,6 +206,7 @@ it('keeps the reminder until a delayed member card can handle the review', async
   fireEvent.click(screen.getByText('View family'))
   await tick()
   expect(scroll).toHaveBeenCalledOnce()
+  expect(card).toHaveFocus()
   expect(screen.queryByText('View family')).toBeNull()
 })
 
@@ -233,6 +234,7 @@ it('reviews an invitation without navigating away from a draft or exposing a leg
   fireEvent.click(screen.getByText('View family'))
   await tick()
   expect(scroll).toHaveBeenCalledOnce()
+  expect(card).toHaveFocus()
   expect(confirm).not.toHaveBeenCalled()
   expect(screen.getByLabelText('Family name')).toHaveValue('Draft')
   expect(router.state.location).toBe(initialLocation)

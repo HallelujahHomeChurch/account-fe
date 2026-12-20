@@ -1,32 +1,28 @@
-import { useEffect } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { useLocation, useNavigationType } from 'react-router-dom'
+import { whenDestinationReady } from './account-destination'
 
 const destinations: Record<string, readonly string[]> = {
   '/profile': ['avatar', 'nickname', 'language', 'appearance', 'email-notifications'],
   '/security': ['password', 'linked-accounts', 'mfa', 'devices'],
+  '/profile/member-details': ['family'],
 }
 
 export function AccountSectionFocus() {
-  const location = useLocation()
+  const { key, pathname, hash, state } = useLocation()
+  const navigation = useNavigationType()
+  const previous = useRef(key)
   useEffect(() => {
-    const id = location.hash.slice(1)
-    if (!destinations[location.pathname]?.includes(id)) return
-    let frame = 0
-    const focus = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        const target = document.getElementById(id)
-        if (!target || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-        target.scrollIntoView?.({ block: 'start', behavior: 'instant' })
-        target.focus({ preventScroll: true })
-        observer.disconnect()
-      })
-    }
-    // Dialog portals can finish closing after the destination has rendered.
-    const observer = new MutationObserver(focus)
-    observer.observe(document.body, { childList: true, subtree: true })
-    focus()
-    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
-  }, [location.key, location.pathname, location.hash])
+    const historyTraversal = navigation === 'POP' && previous.current !== key
+    previous.current = key
+    if (historyTraversal) return
+    const invitation = pathname === '/family' && navigation !== 'POP' && state?.reviewInvitation
+    const id = invitation ? 'family' : hash.slice(1)
+    if (!invitation && !destinations[pathname]?.includes(id)) return
+    return whenDestinationReady(() => document.getElementById(id), target => {
+      target.scrollIntoView?.({ block: 'start', behavior: 'instant' })
+      target.focus({ preventScroll: true })
+    })
+  }, [key, pathname, hash, navigation, state])
   return null
 }

@@ -1,0 +1,75 @@
+.security-settings {
+  overflow-wrap: anywhere;
+}
+
+.security-settings .settings-row {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.security-settings .settings-row-copy {
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: 14px;
+  max-width: 100%;
+}
+
+.security-settings .settings-icon {
+  grid-row: span 2;
+  align-self: center;
+}
+
+.security-settings .settings-row strong {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+.security-settings .settings-row > .hhc-button {
+  margin-inline-start: auto;
+}
+
+/* AlertDialog renders in its own portal. Scope it by its description. */
+.security-mfa-dialog,
+.hhc-dialog:has(.security-confirm) {
+  container: security-dialog / inline-size;
+  overflow-wrap: anywhere;
+}
+
+.security-settings .hhc-button,
+.security-mfa-dialog .hhc-button,
+.hhc-dialog:has(.security-confirm) .hhc-button {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hhc-dialog:has(.security-confirm) .hhc-dialog__close {
+  flex: none;
+}
+
+.security-mfa-dialog .hhc-otp__slots {
+  width: 100%;
+  max-width: 304px;
+  gap: 4px;
+}
+
+.security-mfa-dialog .hhc-otp__slot {
+  min-width: 0;
+  min-height: 44px;
+}
+
+@container security-dialog (max-width: 288px) {
+  .backup-codes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container security-dialog (max-width: 33rem) {
+  .hhc-dialog__header h2 { hyphens: auto; }
+  .hhc-dialog__footer,
+  .hhc-dialog__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

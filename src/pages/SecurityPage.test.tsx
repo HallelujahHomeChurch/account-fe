@@ -1,6 +1,6 @@
 import { ToastProvider } from '@hallelujahhomechurch/ui'
 import { MemoryRouter } from 'react-router-dom'
-import { render as testingRender, screen, waitFor } from '@testing-library/react'
+import { render as testingRender, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -154,6 +154,9 @@ describe('SecurityPage', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Current password is incorrect')
     expect(alert.closest('[role="dialog"]')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('keeps MFA setup fields in a dialog flow', async () => {
@@ -204,6 +207,8 @@ describe('SecurityPage', () => {
     expect(calls).toContain('setup')
     expect(calls).toContain('verify:123456')
     expect(await screen.findByText('11111111')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(document.getElementById('mfa')).toHaveFocus())
   })
 
   it('sends an email setup link for an OAuth-only account', async () => {
@@ -285,30 +290,80 @@ describe('SecurityPage', () => {
     expect(screen.queryByText('verification service leaked')).not.toBeInTheDocument()
   })
 
-  it('does not expose backup-code or MFA disable API errors', async () => {
+  it('keeps only the latest MFA error in the active dialog and restores focus across both layers', async () => {
+    const user = userEvent.setup()
+    const disableMfa = vi.fn()
+      .mockRejectedValueOnce(new ApiError(500, 'mfa database leaked'))
+      .mockRejectedValueOnce(new ApiError(403, 'internal', 'ACC_MFA_RECENT_AUTH_REQUIRED'))
+      .mockResolvedValueOnce({})
     const api: AuthApi = {
-      login: async () => ({ access_token: 'token' }),
-      refreshAccessToken: async () => 'token',
-      me: async () => ({ id: 'u1', email: 'ray@example.com', mfa: { enabled: true } }),
-      logout: async () => ({}),
-      listLinkedAccounts: async () => [],
+      login: async () => ({ access_token: 'token' }), refreshAccessToken: async () => 'token',
+      me: async () => ({ id: 'u1', email: 'member@example.invalid', mfa: { enabled: true } }),
+      logout: async () => ({}), listLinkedAccounts: async () => [],
       regenerateBackupCodes: async () => { throw new ApiError(500, 'backup codes leaked') },
-      disableMfa: async () => { throw new ApiError(500, 'mfa database leaked') },
+      disableMfa,
     }
 
     render(<MemoryRouter><AuthProvider api={api}><SecurityPage /></AuthProvider></MemoryRouter>)
 
-    await userEvent.click(await screen.findByRole('button', { name: /manage/i }))
-    await userEvent.click(screen.getByRole('button', { name: /regenerate backup codes/i }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Unable to regenerate backup codes. Try again.',
-    )
+    const manage = await screen.findByRole('button', { name: 'Manage' })
+    await user.click(manage)
+    const dialog = within(screen.getByRole('dialog'))
+    const disable = dialog.getByRole('button', { name: 'Disable MFA' })
+    expect(dialog.getAllByRole('button').map(button => button.textContent))
+      .toEqual(['Cancel', 'Regenerate backup codes', 'Disable MFA'])
+    await user.click(dialog.getByRole('button', { name: 'Regenerate backup codes' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Unable to regenerate backup codes. Try again.')
     expect(screen.queryByText('backup codes leaked')).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: /disable MFA/i }))
-    await userEvent.click(screen.getByRole('button', { name: /disable MFA/i }))
-    expect(await screen.findByText('Unable to disable multi-factor authentication. Try again.')).toBeInTheDocument()
-    expect(screen.queryByText('mfa database leaked')).not.toBeInTheDocument()
+    await user.click(disable)
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(disable).toHaveFocus())
+    expect(disableMfa).not.toHaveBeenCalled()
+
+    for (const message of ['Unable to disable multi-factor authentication. Try again.', 'For your security, sign in again before trying that.']) {
+      await user.click(disable)
+      await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disable MFA' }))
+      await waitFor(() => expect(disable).toHaveFocus())
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(dialog.getByRole('alert')).toHaveTextContent(message)
+      expect(screen.getAllByRole('alert', { hidden: true })).toHaveLength(1)
+      expect(screen.queryByText('mfa database leaked')).not.toBeInTheDocument()
+    }
+
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(manage).toHaveFocus())
+    await user.click(manage)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Disable MFA' }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disable MFA' }))
+    await waitFor(() => expect(document.getElementById('mfa')).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Set up' })).toBeInTheDocument()
+    expect(disableMfa).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the password row available through provider loading, failure and an empty retry', async () => {
+    let failLoading!: (error: Error) => void
+    const loading = new Promise<never>((_, reject) => { failLoading = reject })
+    const listLinkedAccounts = vi.fn()
+      .mockReturnValueOnce(loading)
+      .mockResolvedValueOnce([])
+    const api: AuthApi = {
+      login: async () => ({ access_token: 'token' }), refreshAccessToken: async () => 'token',
+      me: async () => ({ id: 'u1', email: 'member@example.invalid', has_password: true }),
+      logout: async () => ({}), listLinkedAccounts,
+    }
+    render(<MemoryRouter><AuthProvider api={api}><SecurityPage /></AuthProvider></MemoryRouter>)
+    const signIn = await screen.findByRole('region', { name: 'Sign-in methods' })
+    expect(within(signIn).getByRole('status', { name: 'Loading security...' })).toBeInTheDocument()
+    const change = within(signIn).getByRole('button', { name: 'Change' })
+    expect(change.closest('#password')).toHaveTextContent('Set')
+    failLoading(new Error('unavailable'))
+    expect(await within(signIn).findByText('Unable to load social sign-in methods.')).toBeInTheDocument()
+    await userEvent.click(within(signIn).getByRole('button', { name: 'Retry' }))
+    expect(await within(signIn).findByText('No linked social sign-in methods.')).toBeInTheDocument()
+    expect(change).toBeInTheDocument()
+    expect(listLinkedAccounts).toHaveBeenCalledTimes(2)
   })
 
   it('uses the localized provider fallback when unlinking fails', async () => {
@@ -396,7 +451,12 @@ describe('SecurityPage', () => {
     expect(await screen.findByText('Google')).toBeInTheDocument()
     expect(screen.getAllByText('Not linked')).toHaveLength(2)
 
-    await userEvent.click(screen.getByRole('button', { name: /connect microsoft/i }))
+    const connect = screen.getByRole('button', { name: /connect microsoft/i })
+    await userEvent.click(connect)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(connect).toHaveFocus())
+    expect(calls).toEqual([])
+    await userEvent.click(connect)
     expect(screen.getByRole('alertdialog', { name: /connect microsoft/i })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^continue$/i }))
 

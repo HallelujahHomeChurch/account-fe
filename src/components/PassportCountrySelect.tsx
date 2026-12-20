@@ -36,11 +36,17 @@ export function PassportCountrySelect({label,value,disabled,onChange}: {
   const unset = {id:'unset',label:m.unspecified}
   const items = !open ? [selected ?? unset] : term
     ? rows.filter(row => row.search.includes(term)) : [unset, ...rows]
-  if (disabled) return <Select isDisabled label={label} items={[]} placeholder={selected?.label || value || t.choose}/>
-  return <><SearchableSelect onOpenChange={setOpen} label={label} items={items} selectedKey={selected?.id ?? null}
-    selectedLabel={selected?.label || value || undefined} placeholder={t.choose}
-    inputValue={query} onInputChange={setQuery} emptyText={m.noCountries} loadingText={m.loading}
-    onSelectionChange={id => onChange(id === 'unset' ? '' : id)} />
+  return <>
+    <div className="member-country-picker">
+      {disabled ? (
+        <Select isDisabled label={label} items={[]} placeholder={selected?.label || value || t.choose}/>
+      ) : (
+        <SearchableSelect onOpenChange={setOpen} label={label} items={items} selectedKey={selected?.id ?? null}
+          selectedLabel={selected?.label || value || undefined} placeholder={t.choose}
+          inputValue={query} onInputChange={setQuery} emptyText={m.noCountries} loadingText={m.loading}
+          onSelectionChange={id => onChange(id === 'unset' ? '' : id)} />
+      )}
+    </div>
     {selected && locale !== 'en' && <span lang="en" className="text-sm text-[var(--color-muted)]">{selected.english}</span>}
   </>
 }
