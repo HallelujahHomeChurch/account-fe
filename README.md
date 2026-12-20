@@ -95,7 +95,7 @@ Release Gateway's WWW allowlist and WWW before this Account UI removal.
 ## Account menu
 
 Enable the public site's localized `/{locale}/secure` page before releasing its
-avatar link. On known Account hosts, the shared menu offers Secure transfer
+avatar link. On known Account hosts, the shared menu offers Encrypted messages
 only with confirmed session permissions and a current Operations church
 membership. The public site and API enforce access. Neither staff inbox
 permissions nor member editor eligibility grant this link. Booking is unchanged.
