@@ -215,6 +215,7 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
     <p className="font-semibold" role="status">{selfService && file && busy ? labels.uploading : busy || resizing ? messages.profile.loading : status && (expiresAt
       ? selfService ? (unconfirmedUpload || problem ? null : labels.retained) : t.until + ' ' + new Date(expiresAt * 1000).toLocaleString(locale)
       : t.empty)}</p>
+    {selfService && status && !!expiresAt && !unconfirmedUpload && !problem && !busy && !resizing && <p>{labels.retentionPolicy}</p>}
     {unconfirmedUpload && expiresAt && !busy && <p role="alert">{labels.unverifiedPhoto}</p>}
     {problem && <p role="alert">{t[problem]}</p>}
     {status && <>

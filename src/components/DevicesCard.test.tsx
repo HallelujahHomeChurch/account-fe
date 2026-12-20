@@ -105,8 +105,8 @@ describe('DevicesCard', () => {
     expect(screen.getAllByText('Last active')).toHaveLength(3)
     expect(screen.getAllByText('Last sign-in')).toHaveLength(3)
     expect(screen.getAllByText('IP address')).toHaveLength(3)
-    expect(screen.queryByRole('button', { name: /sign out this mac/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /sign out work mac/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sign out of this mac/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sign out of work mac/i })).toBeInTheDocument()
   })
 
   it('does not repeat the generated browser and operating system name', async () => {
@@ -189,13 +189,13 @@ describe('DevicesCard', () => {
     })
     const view = <MemoryRouter><AuthProvider api={api}><DevicesCard /></AuthProvider></MemoryRouter>
     const { unmount } = render(view)
-    const first = await screen.findByRole('button', { name: 'Sign out ' + prefix + '-09' })
-    expect(screen.getByRole('button', { name: 'Sign out Android' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sign out Unnamed device' })).toBeInTheDocument()
+    const first = await screen.findByRole('button', { name: 'Sign out of ' + prefix + '-09' })
+    expect(screen.getByRole('button', { name: 'Sign out of Android' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out of Unnamed device' })).toBeInTheDocument()
     expect(screen.queryByText('Last sign-in')).not.toBeInTheDocument()
     expect(screen.queryByText('IP address')).not.toBeInTheDocument()
     await user.click(first)
-    const dialog = screen.getByRole('alertdialog', { name: 'Sign out ' + prefix + '-09?' })
+    const dialog = screen.getByRole('alertdialog', { name: 'Sign out of ' + prefix + '-09?' })
     await user.click(within(dialog).getByRole('button', {name: 'Cancel'}))
     expect(calls).toEqual([])
     await waitFor(() => expect(first).toHaveFocus())
@@ -204,12 +204,12 @@ describe('DevicesCard', () => {
     await user.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(calls).toEqual(['first'])
     await waitFor(() => expect(screen.getByRole('group', { name: prefix + '-09' })).toHaveFocus())
-    expect(screen.getByRole('button', { name: 'Sign out ' + prefix + '-10' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Sign out of ' + prefix + '-10' })).toBeEnabled()
     unmount()
     render(view)
     expect(await screen.findByText('Signed out')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Sign out ' + prefix + '-09' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sign out ' + prefix + '-10' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Sign out of ' + prefix + '-09' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out of ' + prefix + '-10' })).toBeEnabled()
   })
 
   it('revokes a remote device and keeps its activity row', async () => {
@@ -239,8 +239,8 @@ describe('DevicesCard', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: /sign out personal mac/i }))
-    expect(screen.getByRole('alertdialog', { name: 'Sign out Personal Mac?' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: /sign out of personal mac/i }))
+    expect(screen.getByRole('alertdialog', { name: 'Sign out of Personal Mac?' })).toBeInTheDocument()
     expect(screen.getByText('This device will need to sign in again to use your HHC account.')).toBeInTheDocument()
     expect(calls).toEqual([])
     await userEvent.click(screen.getByRole('button', { name: /^sign out$/i }))
@@ -276,16 +276,16 @@ describe('DevicesCard', () => {
     )
 
     expect(await screen.findByText('This Mac')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /sign out this mac/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sign out of this mac/i })).not.toBeInTheDocument()
   })
 })
 
 it('exposes logout failures after closing confirmation and preserves the signed-in device for retry', async () => {
  render(<MemoryRouter><AuthProvider api={deviceApi({listDevices: async () => [{id:'remote',display_name:'Remote Mac',device_type:'desktop',browser:'Chrome',os:'macOS',ip_address:'203.0.113.10',first_seen_at:'2026-07-01T00:00:00Z',last_login_at:'2026-07-11T00:00:00Z',last_active_at:'2026-07-12T00:00:00Z',is_current:false,is_signed_in:true}],logoutDevice: async () => {throw new Error('offline')}})}><DevicesCard/></AuthProvider></MemoryRouter>);
- await userEvent.click(await screen.findByRole('button',{name:/sign out remote mac/i}));
+ await userEvent.click(await screen.findByRole('button',{name:/sign out of remote mac/i}));
  await userEvent.click(screen.getByRole('button',{name:/^sign out$/i}));
  await waitFor(()=>expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
  expect(screen.getByRole('alert')).toHaveTextContent('Unable to sign out this device');
- expect(screen.getByRole('button',{name:/sign out remote mac/i})).toBeEnabled();
+ expect(screen.getByRole('button',{name:/sign out of remote mac/i})).toBeEnabled();
  expect(screen.queryByText('Signed out')).not.toBeInTheDocument();
 });
