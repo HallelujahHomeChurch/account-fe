@@ -37,7 +37,9 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
   const nameSupported = category === 'dependent_basic' && directory.supportsSingleName
   const fields = nameSupported ? [...sectionFields.dependent_basic, 'singleName'] : category ? sectionFields[category] : []
   const single = nameSupported && values.singleName != null
-  const invalidName = single && (!values.singleName.trim() || [...values.singleName.trim()].length > 128)
+  const needsSplit = !single && !!editor?.original.singleName
+  const invalidName = single ? !values.singleName.trim() || [...values.singleName.trim()].length > 128
+    : needsSplit && (!values.familyName?.trim() || !values.givenName?.trim())
   const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
 
@@ -197,7 +199,8 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
             ? <MemberGenderSelect key={key} isDisabled={busy} value={values.gender || null}
                 onChange={gender => setValues(previous => ({ ...previous, gender: gender ?? '' }))} />
             : <TextField key={key} isDisabled={busy || (key === 'singleName' && !directory.singleNameEnabled)}
-              isInvalid={key === 'singleName' && invalidName} value={values[key] ?? ''}
+              isInvalid={key === 'singleName' ? invalidName : needsSplit && ['familyName','givenName'].includes(key) && !values[key]?.trim()}
+              isRequired={key === 'singleName' || (needsSplit && ['familyName','givenName'].includes(key))} value={values[key] ?? ''}
             onChange={value => setValues(previous => ({ ...previous, [key]: value }))}>
             <Label>{names[key]}</Label>
             <Input autoComplete="off" />

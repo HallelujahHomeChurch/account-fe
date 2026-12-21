@@ -355,7 +355,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       if (switched || (local.singleName != null && local.singleName !== editor.original.singleName)) {
         Object.assign(merged, {singleName:local.singleName ?? null, familyName:local.familyName, givenName:local.givenName})
       } else if (fields.singleName != null && (local.familyName !== editor.original.familyName || local.givenName !== editor.original.givenName)) {
-        merged.singleName = null
+        Object.assign(merged, {singleName:null, familyName:local.familyName, givenName:local.givenName})
       }
       for (const key of Object.keys(empty) as Field[]) {
         if (local[key] !== editor.original[key]) Object.assign(merged, { [key]: editor.fields[key] })
@@ -436,6 +436,13 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
     const input = normalized(editor)
     if (!singleEnabled && (input.singleName ?? null) !== (editor.original.singleName ?? null)) {
       setError('conflict')
+      return
+    }
+    if (editor.original.singleName && input.singleName == null && (!input.familyName || !input.givenName)) {
+      const missing = input.familyName ? 'givenName' : 'familyName'
+      setInvalid(missing)
+      setError('invalid')
+      event.currentTarget.querySelector<HTMLInputElement>('input[name="' + missing + '"]')?.focus()
       return
     }
     if (input.mobile !== editor.original.mobile && !isPossibleMobile(input.mobile)) {

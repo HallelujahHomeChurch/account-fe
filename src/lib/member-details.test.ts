@@ -110,12 +110,22 @@ function fixture(scenario = '', serverOffset?: number) {
     if (request.method === 'PUT' && scenario === 'csrf') return Response.json({ error_code: 'ACC_CSRF_TOKEN_INVALID', message: 'invalid CSRF' }, { status: 403 })
     if (request.method === 'PUT' && ['expiry-boundary', 'late-response'].includes(scenario)) vi.setSystemTime((request.expiresAt + (scenario === 'late-response' ? 1 : 0)) * 1000)
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
-    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
+    const nameHeader: Record<string,string> = scenario.startsWith('name-mode-')
+      ? { 'X-HHC-Single-Name': scenario.slice('name-mode-'.length) } : {}
+    return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { ...nameHeader, 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
 }
 
 describe('member transport', () => {
+  it.each([['1',true,true],['0',true,false],['unknown',false,false]] as const)(
+    'honors the name capability header %s after a verified read', async (mode, readable, writable) => {
+      const { client } = fixture('name-mode-' + mode)
+      const loaded = await client.load(new AbortController().signal)
+      expect(client.supportsSingleName).toBe(readable)
+      expect(!!loaded.singleNameEnabled).toBe(writable)
+    })
+
   it('encrypts normal owner actions with a new key/message per call', async () => {
     const { client, calls, requests } = fixture()
     const signal = new AbortController().signal

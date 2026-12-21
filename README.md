@@ -326,3 +326,18 @@ before selection. Only the server response confirms storage. There is no
 automatic retry after an interrupted write. The separate pilot still requires
 explicit confirmation and verification. Users save text sections separately. Manual entry stays available on timeout, invalid image or
 unsupported browsers. Test with generated examples only.
+
+### International numbers and member names
+
+For a local mobile or emergency number, select a calling region. A pasted
+international number starting with + takes precedence. The shared UI previews
+the value sent at save. Unrecognized stored numbers remain unchanged on
+unrelated edits. The Taiwan ID field is optional and only accepts Taiwan IDs.
+
+Deploy the Account dual reader before this client. A verified Account response
+with X-HHC-Single-Name set to 1 enables explicit single-name editing. A value
+of 0 retains read access to single names and allows unrelated corrections.
+Without a recognized header the delegated reader requests only legacy fields.
+An existing single name can be replaced by a surname and given name together.
+Contact the office about single-name passport bookings. Enabling member name
+editing does not confirm ticketing support or submit a registration.

@@ -359,3 +359,32 @@ it('preserves a stored single name while single name editing is off', async () =
  await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
  expect(transport.save).toHaveBeenCalledWith({...details,mobile:'+819012345678'}, etag, expect.any(AbortSignal))
 })
+
+it('requires both parts before replacing an existing single name', async () => {
+ const details = {...initial,familyName:null,singleName:'海 空'}
+ transport.load.mockResolvedValue({ details, etag, singleNameEnabled:true })
+ page()
+ await userEvent.click(await screen.findByLabelText('I have a single name'))
+ await userEvent.type(screen.getByLabelText('Family name'), '山')
+ const save = screen.getByRole('button',{name:'Save changes'})
+ await userEvent.click(save)
+ expect(transport.save).not.toHaveBeenCalled()
+ expect(screen.getByLabelText('Given name')).toHaveFocus()
+ await userEvent.type(screen.getByLabelText('Given name'), '川')
+ await userEvent.click(save)
+ expect(transport.save).toHaveBeenCalledWith({...details,singleName:null,familyName:'山',givenName:'川'}, etag, expect.any(AbortSignal))
+})
+
+it('retains the latest single name when replaying only a phone correction after conflict', async () => {
+ transport.save.mockRejectedValueOnce(new MemberDetailsError('conflict',412))
+ page()
+ await userEvent.type(await screen.findByLabelText('Mobile number'),'+819012345678')
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ const details = {...initial,familyName:null,singleName:'海 空'}
+ transport.load.mockResolvedValue({details,etag:'next'})
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await userEvent.click(await screen.findByRole('button',{name:'Keep my draft'}))
+ expect(screen.getByLabelText('Single name')).toHaveValue('海 空')
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ expect(transport.save).toHaveBeenLastCalledWith({...details,mobile:'+819012345678'},'next',expect.any(AbortSignal))
+})
