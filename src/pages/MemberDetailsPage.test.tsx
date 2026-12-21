@@ -6,7 +6,7 @@ import { createMemoryRouter, RouterProvider, Route, Routes } from 'react-router-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, type AuthApi } from '../auth/auth-context'
 import { LocaleProvider, useLocale } from '../i18n/locale-context'
-import { MemberDetailsError } from '../lib/member-details'
+import { MemberDetailsError, isMemberDetails } from '../lib/member-details'
 import { MemberDetailsPage } from './MemberDetailsPage'
 
 const transport = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), remove: vi.fn() }))
@@ -322,4 +322,36 @@ it('explains the optional Taiwan ID and clears a rejected document without sendi
  await userEvent.clear(id)
  await userEvent.click(save)
  expect(transport.save).toHaveBeenCalledWith(initial, etag, expect.any(AbortSignal))
+})
+
+it('reads both name shapes and rejects ambiguous or malformed names', () => {
+ const single = { ...initial, familyName:null, singleName:'海 空' }
+ expect(isMemberDetails(initial)).toBe(true)
+ expect(isMemberDetails(single)).toBe(true)
+ for (const extra of [{givenName:'X'}, {familyName:'Y'}, {singleName:' '}, {singleName:'山'.repeat(129)}, {extension:null}]) {
+   expect(isMemberDetails({...single,...extra})).toBe(false)
+ }
+})
+
+it('only saves an explicitly chosen single name and never splits on spaces', async () => {
+ transport.load.mockResolvedValue({ details:initial, etag, singleNameEnabled:true })
+ page()
+ await userEvent.click(await screen.findByLabelText('I have a single name'))
+ expect(screen.queryByLabelText('Family name')).toBeNull()
+ const save = screen.getByRole('button',{name:'Save changes'})
+ await userEvent.click(save)
+ expect(transport.save).not.toHaveBeenCalled()
+ await userEvent.type(screen.getByLabelText('Single name'), '海 空')
+ await userEvent.click(save)
+ expect(transport.save).toHaveBeenCalledWith({...initial,familyName:null,singleName:'海 空'}, etag, expect.any(AbortSignal))
+})
+
+it('preserves a stored single name while single name editing is off', async () => {
+ const details = {...initial,familyName:null,singleName:'海 空'}
+ transport.load.mockResolvedValue({ details, etag })
+ page()
+ expect(await screen.findByLabelText('Single name')).toBeDisabled()
+ await userEvent.type(screen.getByLabelText('Mobile number'), '+819012345678')
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ expect(transport.save).toHaveBeenCalledWith({...details,mobile:'+819012345678'}, etag, expect.any(AbortSignal))
 })

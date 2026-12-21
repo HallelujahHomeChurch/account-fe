@@ -10,7 +10,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const etagPattern = /^"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"$/
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
-export type MemberDetails = { familyName: string | null; givenName: string | null; gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null; identityDocument: string | null; mobile: string | null }
+export type MemberDetails = { singleName?: string | null; familyName: string | null; givenName: string | null; gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null; identityDocument: string | null; mobile: string | null }
 export type PrivateTransportPath = Endpoint | '/member-details/transport-key'
 export type MemberTransportFetch = (path: PrivateTransportPath, init: RequestInit, beforeSend?: () => void) => Promise<Response>
 export class MemberDetailsError extends Error {
@@ -54,7 +54,10 @@ export async function memberCsrfFailure(response: Response): Promise<string | un
   } catch { /* Malformed errors never authorize a retry. */ }
 }
 export function isMemberDetails(value: unknown): value is MemberDetails {
-  if (!exact(value, ['familyName', 'givenName', 'gender', 'identityDocument', 'mobile'])) return false
+  const keys = ['familyName', 'givenName', 'gender', 'identityDocument', 'mobile']
+  if (!exact(value, keys) && !exact(value, [...keys, 'singleName'])) return false
+  if (value.singleName != null && (typeof value.singleName !== 'string' || !value.singleName.trim() ||
+      [...value.singleName].length > 128 || value.familyName !== null || value.givenName !== null)) return false
   return Object.values(value).every(item => item === null || typeof item === 'string') && (value.gender === null || ['male', 'female', 'other', 'prefer_not_to_say'].includes(String(value.gender))) && [value.familyName, value.givenName].every(item => item === null || [...String(item)].length <= 128) && (value.identityDocument === null || /^[A-Z][12][0-9]{8}$/.test(String(value.identityDocument))) && (value.mobile === null || /^\+[1-9][0-9]{1,14}$/.test(String(value.mobile)))
 }
 
@@ -89,6 +92,9 @@ class MemberTransport {
   private readonly subject: string
   protected sessionId: string | null = null
   onDispatch?:()=>void
+  private nameHeader: string | null = null
+  get supportsSingleName() { return this.nameHeader === '1' || this.nameHeader === '0' }
+  get singleNameEnabled() { return this.nameHeader === '1' }
   get binding() { return this.sessionId }
 
   async sameSession(signal: AbortSignal) {
@@ -174,6 +180,7 @@ class MemberTransport {
       }
       const version = response.headers.get('ETag')
       if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, write)
+      this.nameHeader = response.headers.get('X-HHC-Single-Name')
       return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse, remainingMs: clock.remainingMs, status: response.status }
     } catch (error) {
       if (signal.aborted) throw signal.reason
@@ -184,12 +191,12 @@ class MemberTransport {
 }
 
 export class MemberDetailsClient extends MemberTransport {
-  async load(signal: AbortSignal): Promise<{ details: MemberDetails | null; etag: string | null }> {
+  async load(signal: AbortSignal): Promise<{ singleNameEnabled?: boolean; details: MemberDetails | null; etag: string | null }> {
     const result = await this.request('GET', null, null, signal)
     if (!exact(result.payload, ['details']) || (result.payload.details !== null && !isMemberDetails(result.payload.details)) || (result.payload.details === null ? result.etag !== null : result.etag === null)) throw new MemberDetailsError('invalid_response')
     signal.throwIfAborted()
     this.sessionId = result.sessionId
-    return { details: result.payload.details as MemberDetails | null, etag: result.etag }
+    return { ...(this.singleNameEnabled ? {singleNameEnabled:true} : {}), details: result.payload.details as MemberDetails | null, etag: result.etag }
   }
   async save(details: MemberDetails, etag: string | null, signal: AbortSignal) {
     if (!isMemberDetails(details)) throw new MemberDetailsError('ACC_MEMBER_DETAILS_INVALID', 400)
@@ -281,7 +288,7 @@ export class MemberSectionClient extends MemberTransport {
   async read(fields: readonly string[], signal: AbortSignal, code?: string | null) {
     const keys = [...fields]
     if (this.busy || this.pending || !keys.length || new Set(keys).size !== keys.length ||
-      !keys.every(k => sectionFields[this.scope.section].includes(k) ||
+      !keys.every(k => (k === 'singleName' && this.scope.section === 'dependent_basic') || sectionFields[this.scope.section].includes(k) ||
         (this.scope.section === 'emergency' && k === 'emergencyLinkId') ||
         (this.scope.section === 'travel' && selfTravelFields.includes(k)))) throw new MemberDetailsError('invalid_read')
     this.loaded = undefined
