@@ -777,7 +777,7 @@ it('offers only matching countries while searching, including TWN and foreign pa
   await userEvent.click(await screen.findByRole('button',{name:/Issuing country/}))
   const input = await screen.findByRole('searchbox',{name:'Issuing country'})
   fireEvent.change(input,{target:{value:'TWN'}})
-  expect(await screen.findByRole('option',{name:'Republic of China (Taiwan)'})).toBeVisible()
+  expect(await screen.findByRole('option',{name:'Republic of China'})).toBeVisible()
   fireEvent.change(input,{target:{value:'Japan'}})
   expect(screen.getAllByRole('option')).toHaveLength(1)
   await userEvent.click(screen.getByRole('option',{name:'Japan'}))
@@ -936,7 +936,7 @@ it('checks the original receipt version again on reload after a failed readback'
 it('saves explicitly selected Taiwan nationality without an issuer', async () => {
   const {patch} = await page({travel:''})
   await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
-  await userEvent.click(await screen.findByRole('option',{name:'Republic of China (Taiwan)'}))
+  await userEvent.click(await screen.findByRole('option',{name:'Republic of China'}))
   await click('Save passport details')
   expect(patch).toHaveBeenCalledWith({nationality:'TW'},null,expect.any(AbortSignal),null)
 })

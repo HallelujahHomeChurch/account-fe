@@ -13,7 +13,7 @@ it('sorts all passport countries by locale and supports ISO alpha-3 and regional
   const labels = screen.getAllByRole('option').slice(1).map(option => option.textContent ?? '')
   expect(labels).toHaveLength(249)
   expect(labels).toEqual([...labels].sort((a,b) => a.localeCompare(b,'en')))
-  for (const [code,name] of [['JPN','Japan'], ['mys','Malaysia'], ['臺灣','Republic of China (Taiwan)']]) {
+  for (const [code,name] of [['JPN','Japan'], ['mys','Malaysia'], ['臺灣','Republic of China']]) {
     fireEvent.change(input,{target:{value:code}})
     expect(await screen.findByRole('option',{name})).toBeVisible()
   }
