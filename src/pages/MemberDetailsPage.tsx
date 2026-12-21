@@ -47,7 +47,7 @@ function normalized(editor: Draft) {
     familyName: fields.familyName?.trim() || null,
     givenName: fields.givenName?.trim() || null,
     identityDocument: normalizeID(fields.identityDocument),
-    mobile: normalizeMobile(phone.number, phone.country),
+    mobile: normalizeMobile(phone.raw, phone.region),
   }
 }
 
@@ -557,7 +557,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
             {slots && <div className="member-wide">{slots.address}</div>}
           </fieldset>
           {slots?.emergency}
-          {invalid && (
+          {invalid && invalid !== 'mobile' && (
             <p role="alert" className="form-error">
               {t[invalid]} · {t.invalid}
             </p>
