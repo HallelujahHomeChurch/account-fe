@@ -388,3 +388,28 @@ it('retains the latest single name when replaying only a phone correction after 
  await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
  expect(transport.save).toHaveBeenLastCalledWith({...details,mobile:'+819012345678'},'next',expect.any(AbortSignal))
 })
+
+it('keeps an untouched international trunk prefix when saving a gender edit', async () => {
+ const details = {...initial, mobile:'+8860912345678'}
+ transport.load.mockResolvedValue({details,etag})
+ page()
+ expect(await screen.findByLabelText('Mobile number')).toHaveValue(details.mobile)
+ await userEvent.click(screen.getByRole('button',{name:/Gender/}))
+ await userEvent.click((await screen.findAllByRole('option'))[2])
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ expect(transport.save).toHaveBeenCalledWith({...details,gender:'female'},etag,expect.any(AbortSignal))
+})
+
+it('retains the newer server mobile after conflict on a draft with a legacy trunk prefix', async () => {
+ transport.load.mockResolvedValue({details:{...initial,mobile:'+8860912345678'},etag})
+ transport.save.mockRejectedValueOnce(new MemberDetailsError('conflict',412))
+ page()
+ await userEvent.type(await screen.findByLabelText('Given name'),'Draft')
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ const details = {...initial,mobile:'+819012345678'}
+ transport.load.mockResolvedValue({details,etag:'next'})
+ await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
+ await userEvent.click(await screen.findByRole('button',{name:'Keep my draft'}))
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ expect(transport.save).toHaveBeenLastCalledWith({...details,givenName:'Draft'},'next',expect.any(AbortSignal))
+})

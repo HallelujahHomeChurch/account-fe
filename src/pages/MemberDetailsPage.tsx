@@ -40,14 +40,17 @@ function normalizeID(value: string | null) {
 }
 
 function normalized(editor: Draft) {
-  const { fields, phone } = editor
+  const { fields, phone, original } = editor
+  // Some accepted legacy values lose a trunk prefix when parsed a second time.
+  const stored = splitMobile(original.mobile)
+  const unchanged = phone.raw === stored.raw && phone.region === stored.region
   return {
     ...fields,
     ...(fields.singleName != null ? { singleName: fields.singleName.trim() } : {}),
     familyName: fields.familyName?.trim() || null,
     givenName: fields.givenName?.trim() || null,
     identityDocument: normalizeID(fields.identityDocument),
-    mobile: normalizeMobile(phone.raw, phone.region),
+    mobile: unchanged ? original.mobile : normalizeMobile(phone.raw, phone.region),
   }
 }
 
