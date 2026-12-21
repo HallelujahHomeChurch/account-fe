@@ -1,3 +1,4 @@
+import { validMemberName, validBirthday } from '../lib/member-quality'
 import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
 import { AlertDialog, Button, Card, DatePicker, Dialog, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
@@ -185,7 +186,9 @@ const fieldLimits: Record<string, number> = {
 function invalidValue(key: string, value: string) {
   if (!value) return false
   if (key === 'emergencyMobile') return !isPossibleMobile(value)
-  if (key === 'birthDate' || key === 'passportExpiry') {
+  if (key === 'birthDate') return !validBirthday(value)
+  if (key === 'emergencyName') return !validMemberName(value)
+  if (key === 'passportExpiry') {
     const date = new Date(value)
     return !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) ||
       date.getUTCFullYear() < 1 || date.toISOString().slice(0, 10) !== value

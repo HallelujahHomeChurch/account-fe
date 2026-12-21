@@ -1,3 +1,4 @@
+import { validMemberName, validTaiwanID } from '../lib/member-quality'
 import { SingleNameChoice } from '../components/SingleNameChoice'
 import { MemberSaveResults } from './MemberSaveResults'
 import { memberSaveMessages } from '../i18n/member-save'
@@ -452,6 +453,18 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       setInvalid('mobile')
       setError('invalid')
       event.currentTarget.querySelector<HTMLInputElement>('input[name="mobile"]')?.focus()
+      return
+    }
+    const issue = detailFields.find(key => {
+      const value = input[key]
+      if (!value || value === editor.original[key]) return false
+      if (key === 'identityDocument') return !validTaiwanID(value)
+      return ['familyName','givenName','singleName'].includes(key) && !validMemberName(value)
+    })
+    if (issue) {
+      setInvalid(issue)
+      setError('invalid')
+      event.currentTarget.querySelector<HTMLInputElement>('input[name="' + issue + '"]')?.focus()
       return
     }
     if (slots && !slots.validate()) return
