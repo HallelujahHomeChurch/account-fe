@@ -23,7 +23,7 @@
     "@hallelujahhomechurch/account-client": "1.1.79",
     "@hallelujahhomechurch/operations-client": "1.1.79",
     "@hallelujahhomechurch/preferences": "1.0.47",
-    "@hallelujahhomechurch/ui": "1.1.88",
+    "@hallelujahhomechurch/ui": "1.1.89",
     "@sentry/react": "10.69.0",
     "i18n-iso-countries": "7.14.0",
     "jose": "6.2.1",
