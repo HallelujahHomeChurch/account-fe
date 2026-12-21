@@ -507,7 +507,10 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
                   autoComplete="off"
                 >
                   <Label>{t[field]}</Label>
-                  <Input aria-describedby={invalid === field ? 'member-field-help' : undefined} />
+                  <Input aria-describedby={field === 'identityDocument'
+                    ? invalid === field ? 'member-id-hint member-field-help' : 'member-id-hint'
+                    : invalid === field ? 'member-field-help' : undefined} />
+                  {field === 'identityDocument' && <span id="member-id-hint" className="text-sm text-[var(--color-muted)]">{t.idHint}</span>}
                   {invalid === field && (
                     <span id="member-field-help" className="form-error">
                       {field === 'identityDocument' ? t.idFormat : t.invalid}

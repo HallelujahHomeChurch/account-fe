@@ -191,7 +191,7 @@ it('dismisses the save toast on navigation and never reports clearing as a save'
 
 it('normalizes full-width Taiwan ID and clears stale success on edit', async () => {
  page()
- const field = await screen.findByLabelText('Taiwan ID number')
+ const field = await screen.findByLabelText('Taiwan ID number (optional)')
  await userEvent.type(field, 'ａ１２３４５６７８９')
  await userEvent.click(screen.getByRole('button', { name:'Save changes' }))
  expect(transport.save).toHaveBeenCalledWith({...initial,identityDocument:'A123456789'}, etag, expect.any(AbortSignal))
@@ -232,7 +232,7 @@ it('compares edited mobile after 412 and preserves latest changes to unedited fi
  page()
  await userEvent.type(await screen.findByLabelText('Mobile number'),'0934058627')
  await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
- transport.load.mockResolvedValue({details:{...initial,givenName:'Latest'},etag:'next'})
+ transport.load.mockResolvedValue({details:{...initial,givenName:'Latest',identityDocument:'A123456789'},etag:'next'})
  await userEvent.click(await screen.findByRole('button',{name:'Reload'}))
  await screen.findByRole('button',{name:'Keep my draft'})
  expect(screen.getByRole('list')).toHaveTextContent('Mobile number')
@@ -240,7 +240,7 @@ it('compares edited mobile after 412 and preserves latest changes to unedited fi
  expect(screen.getByLabelText('Given name')).toHaveValue('Latest')
  expect(transport.save).toHaveBeenCalledTimes(1)
  await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
- expect(transport.save).toHaveBeenLastCalledWith({...initial,givenName:'Latest',mobile:'+886934058627'},'next',expect.any(AbortSignal))
+ expect(transport.save).toHaveBeenLastCalledWith({...initial,givenName:'Latest',identityDocument:'A123456789',mobile:'+886934058627'},'next',expect.any(AbortSignal))
 })
 
 it('keeps a pending save locked while readback still shows the original ETag',async()=>{
@@ -307,4 +307,19 @@ it('does not block a name correction on a legacy unrecognized country prefix', a
  await userEvent.type(await screen.findByLabelText('Given name'), 'Draft')
  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
  expect(transport.save).toHaveBeenCalledWith({...initial, mobile:'+999123456789', givenName:'Draft'},etag,expect.any(AbortSignal))
+})
+
+it('explains the optional Taiwan ID and clears a rejected document without sending it', async () => {
+ transport.load.mockResolvedValue({ details: { ...initial, identityDocument: 'A123456789' }, etag })
+ page()
+ const id = await screen.findByLabelText('Taiwan ID number (optional)')
+ expect(id).toHaveAccessibleDescription(/Leave blank.*passport/)
+ await userEvent.clear(id)
+ await userEvent.type(id, 'AB123')
+ const save = screen.getByRole('button',{name:'Save changes'})
+ await userEvent.click(save)
+ expect(transport.save).not.toHaveBeenCalled()
+ await userEvent.clear(id)
+ await userEvent.click(save)
+ expect(transport.save).toHaveBeenCalledWith(initial, etag, expect.any(AbortSignal))
 })
