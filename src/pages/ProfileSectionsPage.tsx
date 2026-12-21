@@ -1,3 +1,4 @@
+import { validMemberName, validBirthday } from '../lib/member-quality'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { SingleNameChoice } from '../components/SingleNameChoice'
@@ -43,6 +44,12 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
   const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
 
+  const invalidField = Object.keys(changes).find(key => {
+    const value = changes[key]
+    if (!value) return false
+    if (key === 'birthDate') return !validBirthday(value)
+    return ['familyName','givenName','singleName','emergencyName'].includes(key) && !validMemberName(value)
+  })
   const phoneKey = category === 'emergency' ? 'emergencyMobile' : 'mobile'
   const invalidPhone = phoneKey in changes && !isPossibleMobile(changes[phoneKey])
   if (single && !editor?.original.singleName) {
@@ -106,7 +113,7 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
   }, [directory])
 
   async function submit() {
-    if (invalidPhone || invalidName || document.hidden || !allowed || controller.current || !/^\d{6}$/.test(code)) return
+    if (invalidPhone || !!invalidField || invalidName || document.hidden || !allowed || controller.current || !/^\d{6}$/.test(code)) return
     const request = new AbortController()
     controller.current = request
     const { signal } = request
@@ -199,11 +206,12 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
             ? <MemberGenderSelect key={key} isDisabled={busy} value={values.gender || null}
                 onChange={gender => setValues(previous => ({ ...previous, gender: gender ?? '' }))} />
             : <TextField key={key} isDisabled={busy || (key === 'singleName' && !directory.singleNameEnabled)}
-              isInvalid={key === 'singleName' ? invalidName : needsSplit && ['familyName','givenName'].includes(key) && !values[key]?.trim()}
+              isInvalid={invalidField === key || (key === 'singleName' ? invalidName : needsSplit && ['familyName','givenName'].includes(key) && !values[key]?.trim())}
               isRequired={key === 'singleName' || (needsSplit && ['familyName','givenName'].includes(key))} value={values[key] ?? ''}
             onChange={value => setValues(previous => ({ ...previous, [key]: value }))}>
             <Label>{names[key]}</Label>
             <Input autoComplete="off" />
+            {invalidField === key && <span role="alert">{memberDetailsMessages[locale].invalid}</span>}
           </TextField>)}
         </>}
         {(!people.length || category) && <>
@@ -211,7 +219,7 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
             <Label>{t.code}</Label>
             <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} />
           </TextField>
-          <Button isDisabled={busy || invalidPhone || invalidName || !/^\d{6}$/.test(code) || (!!editor && !Object.keys(changes).length)} onPress={() => void submit()}>{action}</Button>
+          <Button isDisabled={busy || invalidPhone || !!invalidField || invalidName || !/^\d{6}$/.test(code) || (!!editor && !Object.keys(changes).length)} onPress={() => void submit()}>{action}</Button>
         </>}
         {(!!people.length || pending) && <Button variant="secondary" isDisabled={busy} onPress={reset}>{f.cancel}</Button>}
       </Card.Content>
