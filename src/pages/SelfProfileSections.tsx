@@ -25,7 +25,6 @@ import {
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { PassportPhotoPanel, type PhotoClearControls, type PhotoClearHandle, type PhotoClearState } from './PassportPhotoPanel'
 
-const passportCountries = ['nationality', 'issuingCountry'] as const
 type TextSection = 'additional' | 'travel' | 'emergency'
 type Section = 'basic' | TextSection | 'photo'
 export type SectionResult = 'unchanged' | 'saving' | 'saved' | 'uncertain' | 'failed' | 'conflict'
@@ -337,7 +336,7 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
                 </Button>
               </div>
             </Dialog>}
-            {travel.ready && <Button isDisabled={travel.busy || !travel.canSave} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
+            {travel.ready && <Button isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
           </div>
         </section>
       </Card.Content>
@@ -366,7 +365,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   const touched = useRef(new Set<string>())
   const [scanRevision, setScanRevision] = useState(0)
   const clearing = useRef(false)
-  const [preservedDraft, setDraft] = useState<{ edits: Record<string,string>; omitted: string[] }>()
+  const [preservedDraft, setDraft] = useState<Record<string,string>>()
   // Offer the preserved changes only after a conflicting read, never during verification.
   const draft = expectedVersion ? undefined : preservedDraft
   const [values, setValues] = useState<Record<string, string>>({})
@@ -384,8 +383,6 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
   const dirty = !!draft || invalidName || !!Object.keys(changes).length
-  const newPassport = section === 'travel' && editor?.etag === null
-  const confirmNationality = newPassport && !dirty && passportCountries.every(key => values[key] === undefined)
   // The client also marks the receipt pending while a normal PUT is in flight.
   const pending = writing === 'reconcile' || (!writing && editor?.client.hasPendingWrite)
   const busy = !!writing || (!!expectedVersion && !problem)
@@ -458,14 +455,12 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     setProblem(undefined)
     result('unchanged')
     setPreview(undefined)
-    const next = keep ? { ...editor.original, ...draft.edits } : editor.original
+    const next = keep ? { ...editor.original, ...draft } : editor.original
     if (keep && section === 'emergency') {
-      if (draft.edits.emergencyLinkId) {
+      if (draft.emergencyLinkId) {
         for (const key of sectionFields.emergency) next[key] = ''
       } else next.emergencyLinkId = ''
     }
-    // Suppress defaults again on a new record, never clear a concurrently saved value.
-    if (keep && !editor.etag) for (const key of draft.omitted) next[key] = ''
     setValues(next)
     setPhone(splitMobile(next.emergencyMobile ?? null))
     setDraft(undefined)
@@ -590,9 +585,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     if (!editor || !dirty) return
     const edits = Object.fromEntries(Object.keys(changes).map(key => [key, values[key]]))
     if (invalidName) edits.passportName = passportName
-    const omitted = section === 'travel' && !editor.etag
-      ? passportCountries.filter(key => values[key] === '') : []
-    setDraft({edits, omitted})
+    setDraft(edits)
   }
   async function submit(clear = false) {
     if (!editor || paused || document.hidden || request.current || !canSubmit) return
@@ -620,17 +613,9 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
           return
         }
       }
-      // Defaults belong only to the first write. Never replay them over a concurrent edit.
-      const patch = {...changes}
-      if (confirmNationality) patch.nationality = 'TW'
-      else if (newPassport && Object.keys(changes).some(key => key !== 'nationality' && key !== 'issuingCountry')) {
-        for (const key of passportCountries) {
-          if (values[key] === undefined) patch[key] = 'TW'
-        }
-      }
       const receipt = pending
         ? await editor.client.reconcile(signal, null)
-        : await editor.client.patch(clear ? Object.fromEntries(fields.map(k => [k, null])) : patch, editor.etag, signal, null)
+        : await editor.client.patch(clear ? Object.fromEntries(fields.map(k => [k, null])) : changes, editor.etag, signal, null)
       signal.throwIfAborted()
       // A receipt acknowledges a particular revision. A concurrent edit may
       // already have superseded it by the time we refresh the editor.
@@ -662,17 +647,17 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   // A manual draft may now replace a family source added on another device.
   // Name that change before offering the choice and again before the write.
   const savedFamilyContact = section === 'emergency' && !!editor?.original.emergencyLinkId
-  const manualConflict = savedFamilyContact && !!draft && !draft.edits.emergencyLinkId
+  const manualConflict = savedFamilyContact && !!draft && !draft.emergencyLinkId
   const feedback = !person ? <p className="text-sm">{title} · {t.failed}</p> : !editor ? problem ? <div role="alert"><p>{title} · {notices[problem]}</p>
     <Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div> : <Skeleton label={m.loading} />
     : draft ? <>
       <p role="alert">{manualConflict ? t.familySourceConflict : m.conflict}</p>
-      <ul>{Object.keys(draft.edits).map(key => <li key={key}>{fieldLabel(key)}</li>)}</ul>
+      <ul>{Object.keys(draft).map(key => <li key={key}>{fieldLabel(key)}</li>)}</ul>
       <Button onPress={() => restore(true)}>{manualConflict ? t.keepManual : m.keep}</Button>
       <Button variant="secondary" onPress={() => restore(false)}>{m.latest}</Button>
     </> : <>
       {savedFamilyContact && changes.emergencyLinkId === null && <p role="status">{t.stopContactSync}</p>}
-      {confirmNationality && <p className="text-sm text-[var(--color-muted)]">{t.nationalityOnly}</p>}
+      {section === 'travel' && <p className="text-sm text-[var(--color-muted)]">{t.passportCountries}</p>}
       {problem && <p className="form-error" role="alert">{notices[problem]}</p>}
       {invalid && invalid !== 'emergencyMobile' && <p role="alert" className="form-error">{invalid === 'passportName' ? c.help : fieldLabel(invalid) + ' · ' + t.invalid}</p>}
       {saved && <p role="status">{title} · {s.saved}</p>}
@@ -704,7 +689,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     if (key === 'nationality' || key === 'issuingCountry') {
       const issuer = key === 'issuingCountry'
       return <PassportCountrySelect label={issuer ? c.issuer : s.nationality} disabled={busy}
-        value={values[key] ?? (!editor?.etag ? 'TW' : '')} onChange={value => edit(key,value)}/>
+        value={values[key] ?? ''} onChange={value => edit(key,value)}/>
     }
     const labels:Record<string,string> = {address:c.address, emergencyName:c.contactName, passportAlias:c.passportAlias, emergencyRelationship:c.emergencyRelationship}
     return <TextField name={key} autoComplete="off" value={values[key] ?? ''}
@@ -741,11 +726,9 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     if (untouched('issuingCountry') && reading.issuer) update('issuingCountry',reading.issuer)
     if (untouched('nationality') && reading.nationality) update('nationality',reading.nationality)
   }
-  // Suggested countries can be explicitly confirmed without making a pristine form dirty.
-  const canSave = changed || (ready && confirmNationality)
-  return {fill, field, feedback, scanRevision, busy, pending, ready, loading: !editor && !problem, changed, canSave, pick:chooseContact, validate, syncCard,
+  return {fill, field, feedback, scanRevision, busy, pending, ready, loading: !editor && !problem, changed, pick:chooseContact, validate, syncCard,
     hasContact: !!(link || values.emergencyName || values.emergencyMobile || values.emergencyRelationship),
-    save: () => { if (canSave) void submit() },
+    save: () => { if (changed) void submit() },
     clearVersion: ready && editor && Object.keys(editor.original).length ? editor.etag ?? undefined : undefined,
     clearFields: () => { if (ready) void submit(true) },
     clear: section === 'emergency' && ready && editor && Object.keys(editor.original).length > 0 &&

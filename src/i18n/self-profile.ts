@@ -2,7 +2,7 @@ export const selfProfileMessages = {
   'zh-Hant': {
     familySourceConflict: '最新的緊急聯絡人已設定為與家人同步。若改用手動草稿，下次儲存時就會停止同步。',
     keepManual: '改為手動填寫並保留草稿', stopContactSync: '儲存後會停止與家人同步緊急聯絡人。',
-    nationalityOnly: '直接儲存只會記錄預設國籍。若要儲存核發國，請選擇核發國或填寫其他護照資料。',
+    passportCountries: '國籍和核發國可分別選擇。若有自動辨識的資料，請核對後再儲存。',
     unverifiedPhoto: '目前有照片，尚未確認是否為這次上傳的版本。請預覽確認。',
     contactFailed: '緊急聯絡人未更新。請重新確認家人的分享狀態，或改為手動填寫。', verify: '已收到儲存回執，尚無法核對最新版本。請重新載入。',
     form: '填寫資料', upload: '上傳證件', failed: '資料暫時無法載入，請重試。',
@@ -21,7 +21,7 @@ export const selfProfileMessages = {
   'zh-Hans': {
     familySourceConflict: '最新的紧急联系人已设置为与家人同步。若改用手动草稿，下次保存时就会停止同步。',
     keepManual: '改为手动填写并保留草稿', stopContactSync: '保存后将停止与家人同步紧急联系人。',
-    nationalityOnly: '直接保存只会记录默认国籍。若要保存签发国，请选择签发国或填写其他护照资料。',
+    passportCountries: '国籍和签发国可分别选择。如有自动识别的资料，请核对后再保存。',
     unverifiedPhoto: '目前有照片，尚未确认是否为本次上传的版本。请预览确认。',
     contactFailed: '紧急联系人未更新。请重新确认家人的分享状态，或改为手动填写。', verify: '已收到保存回执，尚无法核对最新版本。请重新加载。',
     form: '填写资料', upload: '上传证件', failed: '暂时无法加载，请重试。',
@@ -40,7 +40,7 @@ export const selfProfileMessages = {
   en: {
     familySourceConflict: 'The emergency contact is currently set to sync with a family member. Saving the manual draft will stop syncing.',
     keepManual: 'Switch to manual entry and keep my draft', stopContactSync: 'Saving will stop syncing the emergency contact with your family member.',
-    nationalityOnly: 'Saving now records only the suggested nationality. Select the issuing country or enter other passport details to save the issuer.',
+    passportCountries: 'Select nationality and issuing country separately. Check any scanned details before saving.',
     unverifiedPhoto: 'A photo is on file. Preview it to check whether it is the one you just uploaded.',
     contactFailed: 'Emergency contact was not updated. Check family sharing or enter the details manually.', verify: 'We received confirmation of your save but couldn’t check the latest version. Reload to check it.',
     form: 'Your details', upload: 'Upload document', failed: 'Could not load your details. Please try again.',
@@ -59,7 +59,7 @@ export const selfProfileMessages = {
   ja: {
     familySourceConflict: '最新の緊急連絡先は家族と同期する設定です。手入力の下書きを保存すると同期が停止します。',
     keepManual: '手入力に切り替えて下書きを残す', stopContactSync: '保存すると緊急連絡先と家族の情報の同期が停止します。',
-    nationalityOnly: 'このまま保存すると、既定の国籍のみが記録されます。発行国も保存する場合は、発行国を選択するか、ほかの旅券情報を入力してください。',
+    passportCountries: '国籍と発行国は個別に選択できます。読み取った内容を確認してから保存してください。',
     unverifiedPhoto: '登録済みの写真があります。今回の写真かどうかプレビューで確認してください。',
     contactFailed: '緊急連絡先は更新されませんでした。家族の共有設定を確認するか、手入力してください。', verify: '保存の通知を受け取りましたが、最新版を確認できませんでした。再読み込みして最新のバージョンを確認してください。',
     form: '情報の入力', upload: '書類のアップロード', failed: '読み込めません。もう一度お試しください。',
@@ -78,7 +78,7 @@ export const selfProfileMessages = {
   ko: {
     familySourceConflict: '최근 긴급 연락처는 가족과 동기화하도록 설정되어 있습니다. 직접 입력한 초안을 저장하면 동기화가 중지됩니다.',
     keepManual: '직접 입력으로 전환하고 초안 유지', stopContactSync: '저장하면 가족과의 긴급 연락처 동기화가 중지됩니다.',
-    nationalityOnly: '지금 저장하면 기본 국적만 기록됩니다. 발급 국가도 저장하려면 발급 국가를 선택하거나 다른 여권 정보를 입력하세요.',
+    passportCountries: '국적과 발급 국가는 각각 선택할 수 있습니다. 인식된 내용을 확인한 후 저장하세요.',
     unverifiedPhoto: '등록된 사진이 있습니다. 미리보기에서 이번에 올린 사진인지 확인하세요.',
     contactFailed: '긴급 연락처가 변경되지 않았습니다. 가족 공유 상태를 확인하거나 직접 입력하세요.', verify: '저장 확인을 받았지만 최신 버전을 확인하지 못했습니다. 다시 불러와 최신 버전을 확인하세요.',
     form: '정보 입력', upload: '서류 업로드', failed: '정보를 불러오지 못했습니다. 다시 시도하세요.',

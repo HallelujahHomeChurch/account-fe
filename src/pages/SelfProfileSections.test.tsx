@@ -646,17 +646,17 @@ it.each([true,false])('rechecks consent and saves only a reference, shared = %s'
   }
 })
 
-it('defaults both new passport countries and writes nothing until a member saves', async () => {
+it('leaves new passport countries empty and omits both on a number-only save', async () => {
   const {patch} = await page({travel:''})
-  expect(await screen.findByRole('button',{name:/Nationality.*Taiwan/})).toBeVisible()
-  expect(screen.getByRole('button',{name:/Issuing country.*Taiwan/})).toBeVisible()
+  expect(await screen.findByRole('button',{name:/Nationality.*Select a country/})).toBeVisible()
+  expect(screen.getByRole('button',{name:/Issuing country.*Select a country/})).toBeVisible()
   expect(screen.getByRole('button',{name:'Save personal details'})).toHaveTextContent('Save personal details')
-  expect(screen.getByRole('button',{name:'Save passport details'})).toHaveTextContent('Save passport details')
+  expect(screen.getByRole('button',{name:'Save passport details'})).toBeDisabled()
   expect(screen.getByRole('button',{name:'Clear basic details only'})).toHaveTextContent(/^Clear$/)
   expect(patch).not.toHaveBeenCalled()
   await set('Passport number','EXAMPLE')
   await click('Save passport details')
-  expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE', issuingCountry:'TW', nationality:'TW'},null,expect.any(AbortSignal),null)
+  expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE'},null,expect.any(AbortSignal),null)
 })
 
 it('keeps the passport name in one input and only splits at an explicit comma when saving', async () => {
@@ -759,7 +759,7 @@ it('masks other drafts on a failed basic refresh and restores them in the same s
   expect(await screen.findByLabelText('Passport number')).toHaveValue('Retained draft')
 })
 
-it('does not replay the default issuer over a concurrent passport', async () => {
+it('does not replay an empty issuer over a concurrent passport', async () => {
   const {read, patch} = await page({travel:''})
   await set('Passport number','EXAMPLE')
   patch.mockRejectedValueOnce(new MemberDetailsError('conflict',412))
@@ -791,7 +791,7 @@ it('respects an explicit blank nationality when saving a new passport', async ()
   await userEvent.click(await screen.findByRole('option',{name:'Not provided'}))
   await set('Passport number','EXAMPLE')
   await click('Save passport details')
-  expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE',issuingCountry:'TW'},null,expect.any(AbortSignal),null)
+  expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE'},null,expect.any(AbortSignal),null)
 })
 
 it.each([false,true])('keeps explicit blanks on a new passport retry without erasing concurrent countries, concurrent = %s', async concurrent => {
@@ -933,8 +933,10 @@ it('checks the original receipt version again on reload after a failed readback'
   expect(patch).toHaveBeenCalledOnce()
 })
 
-it('allows confirming just the default nationality without writing an unselected issuer', async () => {
+it('saves explicitly selected Taiwan nationality without an issuer', async () => {
   const {patch} = await page({travel:''})
+  await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
+  await userEvent.click(await screen.findByRole('option',{name:'Republic of China (Taiwan)'}))
   await click('Save passport details')
   expect(patch).toHaveBeenCalledWith({nationality:'TW'},null,expect.any(AbortSignal),null)
 })
@@ -1012,7 +1014,7 @@ it('explains that an unshared family contact was not saved', async () => {
   expect(patch).not.toHaveBeenCalled()
 })
 
-it('saves a chosen nationality without writing the suggested issuer', async () => {
+it('saves a chosen nationality without writing an unselected issuer', async () => {
   const {patch} = await page({travel:''})
   await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
   fireEvent.change(await screen.findByRole('searchbox',{name:'Nationality'}),{target:{value:'Japan'}})
@@ -1165,13 +1167,16 @@ it('clears only the seven stored fields and keeps the saved photo available', as
   expect(await screen.findByRole('dialog',{name:'Delete passport photo?'})).toBeVisible()
 })
 
-it('hides the clear action for default countries and unsaved input, but exposes it for saved nationality alone', async () => {
+it('hides the clear action for empty countries and unsaved input, but exposes it for saved nationality alone', async () => {
   await page({travel:'',photo:false})
   expect(await screen.findByLabelText('Passport number')).toBeVisible()
   expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
   await set('Passport number','draft')
   expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
   await set('Passport number','')
+  expect(screen.getByRole('button',{name:'Save passport details'})).toBeDisabled()
+  await userEvent.click(screen.getByRole('button',{name:/Nationality/}))
+  await userEvent.click(await screen.findByRole('option',{name:'Malaysia'}))
   await click('Save passport details')
   await screen.findByText('Saved')
   await click('Clear passport details')
@@ -1371,4 +1376,17 @@ it('requires explicit region for a local emergency landline independently of own
   await userEvent.click(await screen.findByRole('option',{name:'Taiwan +886'}))
   await save()
   expect(patch).toHaveBeenCalledWith({emergencyMobile:'+886223456789'},'v2',expect.any(AbortSignal),null)
+})
+
+it('keeps scanned countries in the draft until saving, omitting unread fields', async () => {
+  const {scan,upload,patch} = await passportScanner('')
+  scan.mockResolvedValueOnce({number:'FIRST',family:'FIRST',given:'NAME',expiry:'2030-01-01',nationality:'MY'})
+  await upload('first.jpg')
+  await screen.findByDisplayValue('FIRST')
+  expect(screen.getByRole('button',{name:/Nationality/})).toHaveTextContent('Malaysia')
+  expect(screen.getByRole('button',{name:/Issuing country/})).toHaveTextContent('Select a country')
+  expect(patch).not.toHaveBeenCalled()
+  await click('Save passport details')
+  expect(patch).toHaveBeenCalledWith({passportFamilyName:'FIRST',passportGivenName:'NAME',passportNumber:'FIRST',
+    passportExpiry:'2030-01-01',nationality:'MY'},null,expect.any(AbortSignal),null)
 })

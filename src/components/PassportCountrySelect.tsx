@@ -1,3 +1,4 @@
+import { alpha2ToAlpha3 } from 'i18n-iso-countries'
 import { SearchableSelect, Select } from '@hallelujahhomechurch/ui'
 import { useMemo, useState } from 'react'
 import { useLocale } from '../i18n/locale-context'
@@ -25,9 +26,9 @@ export function PassportCountrySelect({label,value,disabled,onChange}: {
     const english = new Intl.DisplayNames(['en'], {type:'region'})
     return regions.map(id => {
       const label = id === 'TW' ? t.taiwan : local.of(id) ?? id
-      const aliases = id === 'TW' ? 'TWN 台灣 臺灣 台湾 中華民國 Taiwan' : ''
-      return {id, label, english: id === 'TW' ? memberCardMessages.en.taiwan : english.of(id), search: [id,label,english.of(id),aliases].join(' ').normalize('NFKC').toLowerCase()}
-    }).sort((a,b) => a.id === 'TW' ? -1 : b.id === 'TW' ? 1 : a.label.localeCompare(b.label,locale))
+      const aliases = id === 'TW' ? '台灣 臺灣 台湾 中華民國 Taiwan' : ''
+      return {id, label, english: id === 'TW' ? memberCardMessages.en.taiwan : english.of(id), search: [id,alpha2ToAlpha3(id),label,english.of(id),aliases].join(' ').normalize('NFKC').toLowerCase()}
+    }).sort((a,b) => a.label.localeCompare(b.label,locale))
   }, [locale,t.taiwan])
   // Preserve existing free-text values until a deliberate selection.
   const selected = rows.find(row => row.id === value)
