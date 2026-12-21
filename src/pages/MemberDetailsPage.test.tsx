@@ -1,3 +1,4 @@
+import { MemberDraft } from '../auth/member-draft'
 import { ToastProvider } from '@hallelujahhomechurch/ui'
 import {webcrypto} from 'node:crypto'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -13,12 +14,12 @@ const transport = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), remove: vi.f
 vi.mock('../lib/member-details', async original => ({ ...await original<typeof import('../lib/member-details')>(), MemberDetailsClient: class { binding = 'same'; load = transport.load; save = transport.save; remove = transport.remove } }))
 const etag = '"b021b2c8-40b5-4f6a-8051-c30f6d0e9d22"'
 const initial = { familyName: 'SyntheticPrivate', givenName: null, gender: null, identityDocument: null, mobile: null }
-function MemberRoutes() { return <Routes><Route path="/profile/member-details" element={<MemberDetailsPage />} /><Route path="/profile" element={<h1>General profile</h1>} /></Routes> }
+function MemberRoutes({draft}: {draft?: MemberDraft}) { return <Routes><Route path="/profile/member-details" element={<MemberDetailsPage draft={draft} />} /><Route path="/profile" element={<h1>General profile</h1>} /></Routes> }
 function LocaleControl() { const { setLocale } = useLocale(); return <button onClick={() => setLocale('zh-Hant')}>Change locale</button> }
-function page(registrationEvent?: string) {
+function page(registrationEvent?: string, draft?: MemberDraft) {
  const access = vi.fn().mockResolvedValue({ memberDetailsEligible: true })
  const api: AuthApi = { login: async () => ({ access_token: 'token' }), refreshAccessToken: async () => 'token', me: async () => ({ id: 'owner', email: 'owner@example.test' }), logout: async () => ({}), memberTransportFetch: vi.fn() }
- const router = createMemoryRouter([{ path: '*', element: <LocaleProvider><LocaleControl /><AuthProvider api={api} operationsApi={{ getMyAccess: access } as never}><ToastProvider dismissLabel="Dismiss"><MemberRoutes /></ToastProvider></AuthProvider></LocaleProvider> }], { initialEntries: [{pathname:'/profile/member-details', state:{registrationEvent}}] })
+ const router = createMemoryRouter([{ path: '*', element: <LocaleProvider><LocaleControl /><AuthProvider api={api} operationsApi={{ getMyAccess: access } as never}><ToastProvider dismissLabel="Dismiss"><MemberRoutes draft={draft} /></ToastProvider></AuthProvider></LocaleProvider> }], { initialEntries: [{pathname:'/profile/member-details', state:{registrationEvent}}] })
  const view = render(<RouterProvider router={router} />)
  return { ...view, access }
 }
@@ -412,4 +413,20 @@ it('retains the newer server mobile after conflict on a draft with a legacy trun
  await userEvent.click(await screen.findByRole('button',{name:'Keep my draft'}))
  await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
  expect(transport.save).toHaveBeenLastCalledWith({...details,givenName:'Draft'},'next',expect.any(AbortSignal))
+})
+
+it.each([true,false])('restores only the stored name when single editing is disabled during suspension (single=%s)', async wasSingle => {
+ const single = {...initial, familyName:null, singleName:'海 空'}
+ const original = wasSingle ? single : initial
+ const fields = wasSingle ? {...initial, singleName:null} : single
+ transport.load.mockResolvedValue({details:original,etag})
+ const store = new MemberDraft()
+ store.save({owner:'owner',session:'same',etag,original,fields,phone:{region:'JP',raw:'09012345678'}})
+ store.suspend()
+ page(undefined,store)
+ await userEvent.click(await screen.findByRole('button',{name:'Restore saved name'}))
+ expect(screen.getByLabelText('Mobile number')).toHaveValue('09012345678')
+ expect(transport.save).not.toHaveBeenCalled()
+ await userEvent.click(screen.getByRole('button',{name:'Save changes'}))
+ expect(transport.save).toHaveBeenCalledWith({...original,mobile:'+819012345678'},etag,expect.any(AbortSignal))
 })

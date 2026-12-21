@@ -511,6 +511,16 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
                 closeLabel={authLabels.cancel} cancelLabel={authLabels.cancel} confirmLabel={t.remove}
                 onConfirm={() => write(null)} />}
             </div>}
+            {!singleEnabled && (editor.fields.singleName ?? null) !== (editor.original.singleName ?? null) &&
+              <div className="member-wide">
+                <p>{t.namePaused}</p>
+                <Button type="button" variant="secondary" isDisabled={disabled} onPress={() => {
+                  const fields = { ...editor.fields, familyName: editor.original.familyName, givenName: editor.original.givenName }
+                  if (editor.original.singleName === undefined) delete fields.singleName
+                  else fields.singleName = editor.original.singleName
+                  edit({ ...editor, fields })
+                }}>{t.restoreName}</Button>
+              </div>}
             {(singleEnabled || editor.fields.singleName != null) &&
               <SingleNameChoice single={editor.fields.singleName != null} disabled={disabled || !singleEnabled}
                 change={single => edit({ ...editor, fields: { ...editor.fields,
