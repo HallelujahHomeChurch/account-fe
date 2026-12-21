@@ -87,7 +87,7 @@ function sanitizeText(value: string) {
     .replace(sensitiveValue, '$1=[redacted]')
 }
 
-const memberPrivateFields = new Set(['mfaCode', 'imageBase64', 'subjectId', 'familyName', 'givenName', 'gender', 'identityDocument', 'mobile',
+const memberPrivateFields = new Set(['mfaCode', 'imageBase64', 'subjectId', 'singleName', 'phone', 'familyName', 'givenName', 'gender', 'identityDocument', 'mobile',
   'passportFamilyName', 'passportGivenName', 'passportName', 'passportAlias', 'nationality', 'passportNumber', 'passportExpiry',
   'issuingCountry', 'birthDate', 'address', 'emergencyName', 'emergencyMobile',
   'emergencyLinkId', 'emergencyRelationship', 'relationship', 'relationships', 'invitedAs', 'responseKey', 'X-HHC-Member-Envelope'])

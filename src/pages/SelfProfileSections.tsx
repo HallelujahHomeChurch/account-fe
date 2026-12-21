@@ -674,7 +674,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
       {savedFamilyContact && changes.emergencyLinkId === null && <p role="status">{t.stopContactSync}</p>}
       {confirmNationality && <p className="text-sm text-[var(--color-muted)]">{t.nationalityOnly}</p>}
       {problem && <p className="form-error" role="alert">{notices[problem]}</p>}
-      {invalid && <p role="alert" className="form-error">{invalid === 'passportName' ? c.help : fieldLabel(invalid) + ' · ' + t.invalid}</p>}
+      {invalid && invalid !== 'emergencyMobile' && <p role="alert" className="form-error">{invalid === 'passportName' ? c.help : fieldLabel(invalid) + ' · ' + t.invalid}</p>}
       {saved && <p role="status">{title} · {s.saved}</p>}
       {pending && <Button isDisabled={!canSubmit} onPress={() => void submit()}>{s.reconcile}</Button>}
     </>
@@ -694,7 +694,7 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     if (key === 'emergencyMobile') return <MobileNumberField draft={phone} label={c.phone} name={key}
       invalid={invalid === key} isDisabled={busy} onDirty={next => {
         setPhone(next)
-        edit(key, normalizeMobile(next.number, next.country) ?? '')
+        edit(key, normalizeMobile(next.raw, next.region, 'emergency') ?? '')
       }} />
     if (key === 'birthDate' || key === 'passportExpiry') {
       const label = key === 'birthDate' ? c.birth : c.expiry

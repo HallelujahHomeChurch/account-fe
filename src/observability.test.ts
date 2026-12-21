@@ -33,6 +33,6 @@ describe('observability privacy boundary', () => {
 
 it('redacts every member field and the response key from delayed metadata', () => {
  const sentinel = 'DO_NOT_CAPTURE_PRIVATE_SENTINEL'
- const result = sanitizeSentryEvent({ extra: { passportName: sentinel, passportAlias: sentinel, emergencyLinkId: sentinel, relationship: sentinel, invitedAs: sentinel, relationships: {id:sentinel}, familyName: sentinel, givenName: sentinel, gender: sentinel, identityDocument: sentinel, mobile: sentinel, responseKey: sentinel, 'X-HHC-Member-Envelope': sentinel } })
+ const result = sanitizeSentryEvent({ extra: { draft: { singleName: sentinel, phone: { raw: sentinel, region: sentinel } }, passportName: sentinel, passportAlias: sentinel, emergencyLinkId: sentinel, relationship: sentinel, invitedAs: sentinel, relationships: {id:sentinel}, familyName: sentinel, givenName: sentinel, gender: sentinel, identityDocument: sentinel, mobile: sentinel, responseKey: sentinel, 'X-HHC-Member-Envelope': sentinel } })
  expect(JSON.stringify(result)).not.toContain(sentinel)
 })

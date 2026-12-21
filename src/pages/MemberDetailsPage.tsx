@@ -1,3 +1,4 @@
+import { SingleNameChoice } from '../components/SingleNameChoice'
 import { MemberSaveResults } from './MemberSaveResults'
 import { memberSaveMessages } from '../i18n/member-save'
 import { useMemberSaveFeedback } from './useMemberSaveFeedback'
@@ -28,6 +29,7 @@ const empty: MemberDetails = { familyName: null, givenName: null, gender: null, 
 
 type Latest = { details: MemberDetails | null; etag: string | null }
 type Field = keyof MemberDetails
+const detailFields: Field[] = ['singleName','familyName','givenName','gender','identityDocument','mobile']
 function normalizeID(value: string | null) {
   return (
     value
@@ -38,13 +40,17 @@ function normalizeID(value: string | null) {
 }
 
 function normalized(editor: Draft) {
-  const { fields, phone } = editor
+  const { fields, phone, original } = editor
+  // Some accepted legacy values lose a trunk prefix when parsed a second time.
+  const stored = splitMobile(original.mobile)
+  const unchanged = phone.raw === stored.raw && phone.region === stored.region
   return {
     ...fields,
+    ...(fields.singleName != null ? { singleName: fields.singleName.trim() } : {}),
     familyName: fields.familyName?.trim() || null,
     givenName: fields.givenName?.trim() || null,
     identityDocument: normalizeID(fields.identityDocument),
-    mobile: normalizeMobile(phone.number, phone.country),
+    mobile: unchanged ? original.mobile : normalizeMobile(phone.raw, phone.region),
   }
 }
 
@@ -82,6 +88,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
   )
   const [expired, setExpired] = useState(false)
   const [editor, setEditor] = useState<Draft>()
+  const [singleEnabled, setSingleEnabled] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [sectionDirty, setSectionDirty] = useState(false)
   const [sectionSaving, setSectionSaving] = useState(false)
@@ -260,6 +267,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
         if (!sameSession) setResults({})
         loadedSession.current = client.binding ?? null
         setNotice('')
+        setSingleEnabled(!!result.singleNameEnabled)
         const previous = store.restore(owner, client.binding)
         const current = {
           owner,
@@ -277,7 +285,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
             (pending.value === null
               ? result.details === null
               : result.details !== null &&
-                (Object.keys(empty) as Field[]).every((key) => pending.value?.[key] === result.details?.[key]))
+                detailFields.every((key) => (pending.value?.[key] ?? null) === (result.details?.[key] ?? null)))
           if (saved) {
             onResult('basic','saved')
             setNotice(pending.value === null ? 'cleared' : 'same')
@@ -345,6 +353,13 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       // another device must survive the next version-conditional replacement.
       const local = normalized(editor)
       const merged = { ...fields }
+      // Crossing name modes is atomic. A phone-only edit must retain the latest name.
+      const switched = (local.singleName != null) !== (editor.original.singleName != null)
+      if (switched || (local.singleName != null && local.singleName !== editor.original.singleName)) {
+        Object.assign(merged, {singleName:local.singleName ?? null, familyName:local.familyName, givenName:local.givenName})
+      } else if (fields.singleName != null && (local.familyName !== editor.original.familyName || local.givenName !== editor.original.givenName)) {
+        Object.assign(merged, {singleName:null, familyName:local.familyName, givenName:local.givenName})
+      }
       for (const key of Object.keys(empty) as Field[]) {
         if (local[key] !== editor.original[key]) Object.assign(merged, { [key]: editor.fields[key] })
       }
@@ -422,6 +437,17 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
     event.preventDefault()
     if (!editor || state !== 'ready' || slots?.busy || (slots && !dirty && !slots.dirty)) return
     const input = normalized(editor)
+    if (!singleEnabled && (input.singleName ?? null) !== (editor.original.singleName ?? null)) {
+      setError('conflict')
+      return
+    }
+    if (editor.original.singleName && input.singleName == null && (!input.familyName || !input.givenName)) {
+      const missing = input.familyName ? 'givenName' : 'familyName'
+      setInvalid(missing)
+      setError('invalid')
+      event.currentTarget.querySelector<HTMLInputElement>('input[name="' + missing + '"]')?.focus()
+      return
+    }
     if (input.mobile !== editor.original.mobile && !isPossibleMobile(input.mobile)) {
       setInvalid('mobile')
       setError('invalid')
@@ -430,7 +456,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
     }
     if (slots && !slots.validate()) return
     if ((!slots || dirty) && !isMemberDetails(input)) {
-      const first = (Object.keys(empty) as Field[]).find((key) => !isMemberDetails({ ...empty, [key]: input[key] }))
+      const first = detailFields.find((key) => key in input && !isMemberDetails({ ...empty, [key]: input[key] }))
       setInvalid(first)
       setError('invalid')
       if (first) (event.currentTarget.elements.namedItem(first) as HTMLElement | null)?.focus()
@@ -462,7 +488,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       {latest && (
         <div>
           <ul>
-            {(Object.keys(empty) as Field[])
+            {detailFields
               .filter((key) => editor && normalized(editor)[key] !== (latest.details ?? empty)[key])
               .map((key) => (
                 <li key={key}>{t[key]}</li>
@@ -485,7 +511,27 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
                 closeLabel={authLabels.cancel} cancelLabel={authLabels.cancel} confirmLabel={t.remove}
                 onConfirm={() => write(null)} />}
             </div>}
-            {(['familyName', 'givenName', 'gender', 'identityDocument'] as const).map((field) =>
+            {!singleEnabled && (editor.fields.singleName ?? null) !== (editor.original.singleName ?? null) &&
+              <div className="member-wide">
+                <p>{t.namePaused}</p>
+                <Button type="button" variant="secondary" isDisabled={disabled} onPress={() => {
+                  const fields = { ...editor.fields, familyName: editor.original.familyName, givenName: editor.original.givenName }
+                  if (editor.original.singleName === undefined) delete fields.singleName
+                  else fields.singleName = editor.original.singleName
+                  edit({ ...editor, fields })
+                }}>{t.restoreName}</Button>
+              </div>}
+            {(singleEnabled || editor.fields.singleName != null) &&
+              <SingleNameChoice single={editor.fields.singleName != null} disabled={disabled || !singleEnabled}
+                change={single => edit({ ...editor, fields: { ...editor.fields,
+                  singleName: single ? editor.original.singleName ?? '' : null,
+                  familyName: single ? null : editor.original.familyName,
+                  givenName: single ? null : editor.original.givenName,
+                } })} />}
+            {(['familyName', 'givenName', 'singleName', 'gender', 'identityDocument'] as const)
+              .filter(field => field === 'singleName' ? editor.fields.singleName != null :
+                field === 'familyName' || field === 'givenName' ? editor.fields.singleName == null : true)
+              .map((field) =>
               field === 'gender' ? (
                 <div className={slots ? 'member-person-row' : undefined} key={field}>
                 {slots?.birth}
@@ -499,15 +545,19 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
                 <TextField
                   key={field}
                   className={field === 'identityDocument' ? 'member-identity' : undefined}
+                  isDisabled={field === 'singleName' && !singleEnabled}
                   name={field}
                   type="text"
                   value={editor.fields[field] ?? ''}
                   isInvalid={invalid === field}
-                  onChange={(value) => edit({ ...editor, fields: { ...editor.fields, [field]: value || null } })}
+                  onChange={(value) => edit({ ...editor, fields: { ...editor.fields, [field]: field === 'singleName' ? value : value || null } })}
                   autoComplete="off"
                 >
                   <Label>{t[field]}</Label>
-                  <Input aria-describedby={invalid === field ? 'member-field-help' : undefined} />
+                  <Input aria-describedby={field === 'identityDocument'
+                    ? invalid === field ? 'member-id-hint member-field-help' : 'member-id-hint'
+                    : invalid === field ? 'member-field-help' : undefined} />
+                  {field === 'identityDocument' && <span id="member-id-hint" className="text-sm text-[var(--color-muted)]">{t.idHint}</span>}
                   {invalid === field && (
                     <span id="member-field-help" className="form-error">
                       {field === 'identityDocument' ? t.idFormat : t.invalid}
@@ -527,7 +577,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
             {slots && <div className="member-wide">{slots.address}</div>}
           </fieldset>
           {slots?.emergency}
-          {invalid && (
+          {invalid && invalid !== 'mobile' && (
             <p role="alert" className="form-error">
               {t[invalid]} · {t.invalid}
             </p>

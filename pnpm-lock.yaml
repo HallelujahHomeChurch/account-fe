@@ -28,8 +28,8 @@ importers:
         specifier: 1.0.47
         version: 1.0.47
       '@hallelujahhomechurch/ui':
-        specifier: 1.1.80
-        version: 1.1.80(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 1.1.87
+        version: 1.1.87(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@sentry/react':
         specifier: 10.69.0
         version: 10.69.0(react@19.2.7)
@@ -39,9 +39,6 @@ importers:
       jose:
         specifier: 6.2.1
         version: 6.2.1
-      libphonenumber-js:
-        specifier: ^1.13.14
-        version: 1.13.14
       lucide-react:
         specifier: ^1.24.0
         version: 1.27.0(react@19.2.7)
@@ -212,8 +209,8 @@ packages:
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
 
-  '@hallelujahhomechurch/ui@1.1.80':
-    resolution: {integrity: sha512-3yKGtNmWfNCi45tY2040/whNoRjQEWflJ4lK6lY/UT6+b0pHo2exE4yGVsmoJEHnVzEQoeFMg3Qd86vfOFLjxA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.80/8e71c6bcf7645468c2d4a7d514b23e8639ed876b}
+  '@hallelujahhomechurch/ui@1.1.87':
+    resolution: {integrity: sha512-zXncoQ9j51sL20HezvgUE4Sp3qMJI1M07F+sqfx2/KBY91vIuUlDEBD/o8rWZ1+UU/GP/J/5np14xuve/1WD3g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.87/d1adbd89468428df820e15616e54a066014a8206}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -1541,11 +1538,12 @@ snapshots:
 
   '@hallelujahhomechurch/preferences@1.0.47': {}
 
-  '@hallelujahhomechurch/ui@1.1.80(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@hallelujahhomechurch/ui@1.1.87(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@internationalized/date': 3.12.4
       hls.js: 1.7.3
       input-otp: 1.5.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      libphonenumber-js: 1.13.14
       lucide-react: 1.47.0(react@19.2.7)
       react: 19.2.7
       react-aria-components: 1.21.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
