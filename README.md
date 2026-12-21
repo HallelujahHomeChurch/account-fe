@@ -189,11 +189,10 @@ including conflicts and unconfirmed writes. Recheck before retrying an
 unconfirmed write. Passport details and photo actions are independent. The owner edits a single
 surname, given names input separated by a comma. Spaces and hyphens are preserved.
 The optional alias requires the updated Account API first. It is available
-only for self-service editing. For new passport records the
-country selectors initially show TW. Saving just the offered default confirms
-nationality only. A country-only edit saves only the selected fields. When
-other passport data is first saved, the offered defaults apply unless changed.
-Existing country values are preserved until explicitly changed.
+only for self-service editing. New passport records start with both nationality
+and issuing country blank. Select them independently or review the values
+read from a passport scan before saving. Editing other passport fields never
+adds missing countries. Existing country values remain until explicitly changed.
 
 Member writes, encrypted POST reads and family changes use same-origin fetch,
 reject redirects and send at most the origin as referrer. WebKit can otherwise
