@@ -75,7 +75,8 @@ function fixture(scenario = '', serverOffset?: number) {
       if (scenario === 'section-lost' && request.method === 'PUT') throw new Error('connection lost')
       if (scenario === 'section-conflict' && request.method === 'PUT') return new Response('', { status: 409 })
       Object.assign(response, { payload: read
-        ? scenario === 'travel-owner' ? { passportAlias: 'LIN, ANN' }
+        ? scenario === 'passport-name' ? { passportName: 'LIN,  ANN' }
+        : scenario === 'travel-owner' ? { passportAlias: 'LIN, ANN' }
         : scenario === 'full-dependent' ? { fullName: '王 Mary-Jane' }
         : scenario === 'mixed-dependent' ? { fullName: '王 Mary-Jane', singleName: '王' }
         : scenario === 'old-dependent' ? { familyName: '王', givenName: '小明' }
@@ -115,6 +116,7 @@ function fixture(scenario = '', serverOffset?: number) {
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
     const nameHeader: Record<string,string> = scenario.startsWith('name-mode-')
       ? { 'X-HHC-Single-Name': scenario.slice('name-mode-'.length) } : {}
+    if (scenario==='passport-name') nameHeader['X-HHC-Passport-Name']='1'
     if (scenario==='full-dependent') nameHeader['X-HHC-Dependent-Full-Name']='1'
     return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { ...nameHeader, 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
@@ -276,6 +278,25 @@ describe('encrypted member profile sections', () => {
     const event = { ...scope, purpose: 'registration', eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID() }
     expect(() => new MemberSectionClient(fixture().send, subject, event as never)).toThrow()
   })
+  it('negotiates full passport names and prevents partial name writes', async () => {
+    const {send,requests} = fixture('passport-name')
+    const directory = new MemberSubjectClient(send,subject)
+    expect(directory.supportsPassportName).toBe(false)
+    await directory.subjects('123451',signal)
+    expect(directory.supportsPassportName).toBe(true)
+    const client = new MemberSectionClient(send,subject,{...scope,section:'travel'})
+    const fields = ['passportName','passportGivenName','passportFamilyName']
+    const text = await client.read(fields,signal,'123452')
+    expect(text.values).toEqual({passportName:'LIN,  ANN'})
+    const change = {passportName:'SOLO',passportGivenName:null,passportFamilyName:null}
+    for (const patch of [{passportName:'SOLO'}, {...change,passportGivenName:'A'}, {...change,passportFamilyName:'A',passportGivenName:'B'},
+      ...['X'.repeat(258), 'S\uFFFE','S\uFFFF','_x003c_', 'S\u202eO'].map(passportName=>({...change,passportName}))])
+      await expect(client.patch(patch,etag,signal,'123453')).rejects.toMatchObject({code:'invalid_patch'})
+    await client.patch(change,etag,signal,'123453')
+    expect(requests).toHaveLength(3)
+    expect(requests[2]).toMatchObject({payload:{patch:change}})
+  })
+
   it('keeps passport alias in the owner editor only', async () => {
     const {send,requests} = fixture('travel-owner')
     const fields = ['passportAlias']

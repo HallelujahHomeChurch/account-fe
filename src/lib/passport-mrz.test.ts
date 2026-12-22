@@ -16,3 +16,10 @@ it('rejects invalid checks, truncated names and non-passport input',()=>{
   expect(readTD3(sample.slice(1),now)).toBeUndefined()
   expect(readTD3('')).toBeUndefined()
 })
+
+it('defers a mononym or ambiguous TD3 name to manual entry without truncating it', () => {
+  for (const line of ['P<UTOSOLO', 'P<UTOSOLO<NAME', 'P<UTODE<<LA<<CRUZ']) {
+    const text = line.padEnd(44, '<') + sample.slice(44)
+    expect(readTD3(text, now)).toBeUndefined()
+  }
+})

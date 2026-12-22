@@ -186,8 +186,15 @@ receipts and error recovery. Clear an individual value by erasing it and saving.
 Unspecified gender stays unset. Only a changed mobile is checked for a
 possible international number. A multi-section save reports each result,
 including conflicts and unconfirmed writes. Recheck before retrying an
-unconfirmed write. Passport details and photo actions are independent. The owner edits a single
-surname, given names input separated by a comma. Spaces and hyphens are preserved.
+unconfirmed write. Passport details and photo actions are independent. Deploy Account support for the encrypted travel field passportName before this
+client. The verified subject response advertises X-HHC-Passport-Name: 1.
+Without it, request only legacy fields and show the name read-only. Both the
+member and dependent editors prefer the complete original, including punctuation,
+spacing and single names. Join legacy parts with one space in family-then-given
+order for display. One legacy part requires explicit confirmation or correction.
+Saving an unrelated field never rewrites the name. A manual change (up to 257
+Unicode code points) or removal clears both parts. A reviewed local scan may
+retain both parts if their combined text matches the complete name.
 The optional alias requires the updated Account API first. It is available
 only for self-service editing. New passport records start with both nationality
 and issuing country blank. Select them independently or review the values
@@ -338,7 +345,7 @@ with X-HHC-Single-Name set to 1 enables explicit single-name editing. A value
 of 0 retains read access to single names and allows unrelated corrections.
 Without a recognized header the delegated reader requests only legacy fields.
 An existing single name can be replaced by a surname and given name together.
-Contact the office about single-name passport bookings. Enabling member name
+Enabling member name
 editing does not confirm ticketing support or submit a registration.
 
 The private family editor requests `fullName` for dependent details only after

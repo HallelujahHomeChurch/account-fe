@@ -1,3 +1,4 @@
+import { passportNameKeys, validPassportName } from './passport-name'
 import { memberDeadline } from './member-deadline'
 import { validDependentFullName } from './member-quality'
 import { CompactEncrypt, compactDecrypt, importJWK, base64url, type JWK } from 'jose'
@@ -94,6 +95,8 @@ class MemberTransport {
   protected sessionId: string | null = null
   onDispatch?:()=>void
   private nameHeader: string | null = null
+  private passportName = false
+  get supportsPassportName() { return this.passportName }
   private dependentFullName = false
   get supportsDependentFullName() { return this.dependentFullName }
   get supportsSingleName() { return this.nameHeader === '1' || this.nameHeader === '0' }
@@ -184,6 +187,7 @@ class MemberTransport {
       const version = response.headers.get('ETag')
       if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, write)
       this.nameHeader = response.headers.get('X-HHC-Single-Name')
+      this.passportName = endpoint === sectionsPath && response.headers.get('X-HHC-Passport-Name') === '1'
       this.dependentFullName = endpoint === sectionsPath && response.headers.get('X-HHC-Dependent-Full-Name') === '1'
       return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse, remainingMs: clock.remainingMs, status: response.status }
     } catch (error) {
@@ -222,7 +226,8 @@ export const sectionFields = {
 }
 // Only the owner editor may request the alias. Registration and the pilot keep their field sets.
 export const selfEmergencyFields = [...sectionFields.emergency, 'emergencyLinkId']
-export const selfTravelFields = [...sectionFields.travel, 'passportAlias']
+export const legacySelfTravelFields = [...sectionFields.travel, 'passportAlias']
+export const selfTravelFields = ['passportName', ...legacySelfTravelFields]
 const sectionsPath = '/member-profile/sections'
 export type MemberSectionScope = { subjectId: string; section: keyof typeof sectionFields; purpose: 'member_edit' }
 type SectionReceipt = { operationId: string; version: string; expiresAt: number }
@@ -322,6 +327,13 @@ export class MemberSectionClient extends MemberTransport {
   async patch(changes: Record<string, string | null>, etag: string | null, signal: AbortSignal, code?: string | null) {
     const patch = { ...changes }
     const loaded = this.loaded
+    if (loaded?.fields.includes('passportName') && passportNameKeys.some(key => Object.hasOwn(patch, key))) {
+      const {passportName: name, passportFamilyName: family, passportGivenName: given} = patch
+      if (!passportNameKeys.every(key => Object.hasOwn(patch, key)) ||
+        (name !== null && (typeof name !== 'string' || !validPassportName(name))) ||
+        ((family !== null || given !== null) && (!family || !given || name !== family + ' ' + given)))
+        throw new MemberDetailsError('invalid_patch')
+    }
     if (this.busy || this.pending || !loaded || loaded.etag !== etag || !Object.keys(patch).length ||
       Object.entries(patch).some(([k, v]) => !loaded.fields.includes(k) ||
         (k === 'fullName' && (typeof v !== 'string' || !validDependentFullName(v))) ||

@@ -1,3 +1,5 @@
+import { PassportNameField } from '../components/PassportNameField'
+import { passportNameKeys, passportNamePatch, validPassportName } from '../lib/passport-name'
 import { validMemberName, validBirthday } from '../lib/member-quality'
 import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
@@ -21,7 +23,7 @@ import { sectionMessages } from '../i18n/sections'
 import { selfProfileMessages } from '../i18n/self-profile'
 import {
   FamilyContactClient, type FamilyContacts, MemberDetailsError, MemberSectionClient, MemberSubjectClient, PassportPhotoClient,
-  sectionFields, selfEmergencyFields, selfTravelFields, type MemberTransportFetch, type ProfileSubject,
+  sectionFields, selfEmergencyFields, legacySelfTravelFields, selfTravelFields, type MemberTransportFetch, type ProfileSubject,
 } from '../lib/member-details'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { PassportPhotoPanel, type PhotoClearControls, type PhotoClearHandle, type PhotoClearState } from './PassportPhotoPanel'
@@ -60,6 +62,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
   const t = selfProfileMessages[locale]
   const m = memberDetailsMessages[locale]
   const [person, setPerson] = useState<ProfileSubject>()
+  const [passportNameEnabled, setPassportNameEnabled] = useState(false)
   const [failed, setFailed] = useState(false)
   const [expired, setExpired] = useState(false)
   const dirty = useRef(new Set<Section>())
@@ -107,6 +110,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
     void directory.subjects(null, attempt.signal, session).then(rows => {
       attempt.signal.throwIfAborted()
       if (directory.binding !== session || rows.length !== 1 || rows[0].kind !== 'self') throw new Error()
+      setPassportNameEnabled(directory.supportsPassportName)
       setPerson(rows[0])
     }).catch(() => { if (!attempt.signal.aborted) lock() })
     return () => attempt.abort()
@@ -142,7 +146,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
         </div>}
         {/* Remount on loss of authority so no protected values survive in the fallback. */}
         {person || failed ? <MemberCards key={person?.subjectId ?? 'unavailable'}
-          owner={owner} send={send} session={session} person={person} paused={paused}
+          owner={owner} send={send} session={session} person={person} paused={paused} passportNameEnabled={passportNameEnabled}
           lock={lock} report={report} onSaving={onSaving} basicBusy={basicBusy} onResult={onResult} fillGender={fillGender} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
           contacts={contacts} photoEnabled={photoEnabled} retry={retry} /> : <Skeleton label={m.loading} />}
       </div>
@@ -153,6 +157,7 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
 type Editor = { client: MemberSectionClient; original: Record<string, string>; etag: string | null }
 type EditorProps = Omit<Context, 'onDirty'> & {
   person: ProfileSubject | undefined
+  passportNameEnabled: boolean
   lock: () => void
   report: (section: Section, dirty: boolean) => void
 }
@@ -179,7 +184,7 @@ function SelfPhoto({ send, owner, person, session, paused, lock, report, apply, 
 }
 
 const fieldLimits: Record<string, number> = {
-  passportFamilyName: 128, passportGivenName: 128, passportAlias: 128, nationality: 96, passportNumber: 64,
+  passportName: 257, passportFamilyName: 128, passportGivenName: 128, passportAlias: 128, nationality: 96, passportNumber: 64,
   passportExpiry: 10, issuingCountry: 96, birthDate: 10, address: 256,
   emergencyName: 128, emergencyMobile: 16, emergencyRelationship: 64, emergencyLinkId: 36,
 }
@@ -347,7 +352,7 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
   </>
 }
 
-function useSectionEditor({person, lock, owner, send, session, paused, report, onResult}: EditorProps,
+function useSectionEditor({passportNameEnabled, person, lock, owner, send, session, paused, report, onResult}: EditorProps,
   section: TextSection, contacts?: FamilyContacts, familyRevision = 0) {
   const family = useAuth().api.family
   type Preview = {name:string; mobile:string; relationship?:string}
@@ -378,13 +383,13 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   const [saved, setSaved] = useState(false)
   const [invalid, setInvalid] = useState<string>()
   const request = useRef<AbortController | null>(null)
-  const fields = section === 'travel' ? selfTravelFields : section === 'emergency' ? selfEmergencyFields : sectionFields[section]
-  const passportName = values.passportName ?? [values.passportFamilyName, values.passportGivenName].filter(Boolean).join(', ')
-  const nameParts = passportName.split(/[,，]/).map(part => part.trim())
-  const invalidName = values.passportName !== undefined && !!passportName.trim() &&
-    (nameParts.length !== 2 || !nameParts[0] || !nameParts[1])
-  const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
+  const fields = section === 'travel' ? (passportNameEnabled ? selfTravelFields : legacySelfTravelFields)
+    : section === 'emergency' ? selfEmergencyFields : sectionFields[section]
+  const changes = Object.fromEntries(fields.filter(k => !passportNameKeys.includes(k) &&
+      values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
+  if (section === 'travel' && passportNameEnabled) Object.assign(changes, passportNamePatch(values, editor?.original))
+  const invalidName = !!changes.passportName && !validPassportName(values.passportName)
   const dirty = !!draft || invalidName || !!Object.keys(changes).length
   // The client also marks the receipt pending while a normal PUT is in flight.
   const pending = writing === 'reconcile' || (!writing && editor?.client.hasPendingWrite)
@@ -587,7 +592,6 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
   function preserveDraft() {
     if (!editor || !dirty) return
     const edits = Object.fromEntries(Object.keys(changes).map(key => [key, values[key]]))
-    if (invalidName) edits.passportName = passportName
     setDraft(edits)
   }
   async function submit(clear = false) {
@@ -662,23 +666,17 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
       {savedFamilyContact && changes.emergencyLinkId === null && <p role="status">{t.stopContactSync}</p>}
       {section === 'travel' && <p className="text-sm text-[var(--color-muted)]">{t.passportCountries}</p>}
       {problem && <p className="form-error" role="alert">{notices[problem]}</p>}
-      {invalid && invalid !== 'emergencyMobile' && <p role="alert" className="form-error">{invalid === 'passportName' ? c.help : fieldLabel(invalid) + ' · ' + t.invalid}</p>}
+      {invalid && invalid !== 'emergencyMobile' && invalid !== 'passportName' && <p role="alert" className="form-error">{fieldLabel(invalid)} · {t.invalid}</p>}
       {saved && <p role="status">{title} · {s.saved}</p>}
       {pending && <Button isDisabled={!canSubmit} onPress={() => void submit()}>{s.reconcile}</Button>}
     </>
 
   function field(key: string) {
     if (!ready || paused) return null
-    if (key === 'passportName') return <TextField name={key} autoComplete="off" value={passportName}
-      isInvalid={invalid === key} isDisabled={busy} onChange={value => {
-        // Never infer name boundaries from spaces or hyphens.
-        const [family = '', given = ''] = value.split(/[,，]/)
-        edit('passportName', value)
-        edit('passportFamilyName', family.trim())
-        edit('passportGivenName', given.trim())
-      }}>
-      <Label>{c.passportName}</Label><Input placeholder="LIN, YI-EN" />
-    </TextField>
+    if (key === 'passportName') return <PassportNameField values={values} enabled={passportNameEnabled}
+      invalid={invalid === key} busy={busy} change={next => {
+        for (const [name, value] of Object.entries(next)) edit(name, value)
+      }} />
     if (key === 'emergencyMobile') return <MobileNumberField draft={phone} label={c.phone} name={key}
       invalid={invalid === key} isDisabled={busy} onDirty={next => {
         setPhone(next)
@@ -719,8 +717,8 @@ function useSectionEditor({person, lock, owner, send, session, paused, report, o
     const untouched = (key:string) => !values[key] && !touched.current.has(key)
     if (section === 'additional' && untouched('birthDate') && reading.birth) update('birthDate',reading.birth)
     if (section !== 'travel') return
-    if (untouched('passportName') && !passportName && !values.passportFamilyName && !values.passportGivenName) {
-      update('passportName',reading.family+', '+reading.given)
+    if (passportNameEnabled && reading.family && reading.given && passportNameKeys.every(untouched)) {
+      update('passportName',reading.family+' '+reading.given)
       update('passportFamilyName',reading.family)
       update('passportGivenName',reading.given)
     }
