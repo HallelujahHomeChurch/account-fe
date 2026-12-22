@@ -16,3 +16,8 @@ export function validBirthday(value: string, now = new Date()) {
 export function validMemberName(value: string) {
   return [...value].length <= 128 && !/[\p{Cc}\p{Cf}]/u.test(value.replace(/[\u200c\u200d]/gu, ''))
 }
+
+export function validDependentFullName(value: string) {
+  const trimmed = value.trim()
+  return !!trimmed && [...trimmed].length <= 200 && !/[\p{Cc}\p{Cf}]/u.test(value.replace(/[\u200c\u200d]/gu, ''))
+}

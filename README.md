@@ -340,3 +340,9 @@ Without a recognized header the delegated reader requests only legacy fields.
 An existing single name can be replaced by a surname and given name together.
 Contact the office about single-name passport bookings. Enabling member name
 editing does not confirm ticketing support or submit a registration.
+
+The private family editor requests `fullName` for dependent details only after
+the verified subject lookup returns `X-HHC-Dependent-Full-Name` set to `1`.
+An existing full name stays in one field and accepts up to 200 Unicode code
+points. An unrelated edit leaves it untouched. Self profiles and existing
+single or split names retain their original controls.
