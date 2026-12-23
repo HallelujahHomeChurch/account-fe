@@ -175,7 +175,44 @@ it('refuses unsupported files, invalidates a stale version and locks on lost eli
   expect(screen.queryByText('Passport data page photo')).toBeNull()
 })
 
+it.each([true,false])('edits an existing full name without changing its format (name edit=%s)', async changeName => {
+  vi.spyOn(MemberSubjectClient.prototype,'supportsDependentFullName','get').mockReturnValue(true)
+  vi.spyOn(MemberSubjectClient.prototype,'supportsSingleName','get').mockReturnValue(true)
+  vi.spyOn(MemberSubjectClient.prototype,'singleNameEnabled','get').mockReturnValue(true)
+  vi.spyOn(MemberSectionClient.prototype,'binding','get').mockReturnValue('a'.repeat(64))
+  const read = vi.spyOn(MemberSectionClient.prototype,'read').mockResolvedValue({etag:'v1',values:{fullName:'王 Mary-Jane',mobile:'+819012345678'}})
+  const patch = vi.spyOn(MemberSectionClient.prototype,'patch').mockResolvedValue({version:'v2',operationId:'op',expiresAt:expiry})
+  page()
+  await enter('100001','Verify and choose person')
+  await click(/^Child/)
+  await click('Dependent details')
+  await enter('100002','Read selected details')
+  const input = await screen.findByLabelText('Full name')
+  expect(read.mock.calls[0][0]).toContain('fullName')
+  expect(input).toHaveValue('王 Mary-Jane')
+  expect(screen.queryByLabelText('I have a single name')).toBeNull()
+  expect(screen.queryByLabelText('Family name')).toBeNull()
+  expect(screen.queryByLabelText('Given name')).toBeNull()
+  await code('100003')
+  expect(screen.getByRole('button',{name:'Save changes'})).toBeDisabled()
+  const longName = '𠀀'.repeat(198)+'\u200c\u200d'
+  if (changeName) {
+    for (const value of ['   ','王'.repeat(201),'\ufeff王','王\u0001','王\u202e明']) {
+      fireEvent.change(input,{target:{value}})
+      expect(input).toHaveValue(value)
+      expect(screen.getByRole('alert')).toHaveTextContent('1 to 200')
+      expect(screen.getByRole('button',{name:'Save changes'})).toBeDisabled()
+    }
+    fireEvent.change(input,{target:{value:' '+longName+' '}})
+  } else {
+    await userEvent.clear(screen.getByLabelText('Mobile number'))
+  }
+  await click('Save changes')
+  expect(patch).toHaveBeenCalledWith(changeName?{fullName:longName}:{mobile:null},'v1',expect.any(AbortSignal),'100003')
+})
+
 it('switches dependent names in a single conditional patch', async () => {
+  vi.spyOn(MemberSubjectClient.prototype,'supportsDependentFullName','get').mockReturnValue(true)
   vi.spyOn(MemberSubjectClient.prototype,'supportsSingleName','get').mockReturnValue(true)
   vi.spyOn(MemberSubjectClient.prototype,'singleNameEnabled','get').mockReturnValue(true)
   vi.spyOn(MemberSectionClient.prototype,'binding','get').mockReturnValue('a'.repeat(64))
@@ -186,6 +223,7 @@ it('switches dependent names in a single conditional patch', async () => {
   await click(/^Child/)
   await click('Dependent details')
   await enter('100002','Read selected details')
+  expect(screen.queryByLabelText('Full name')).toBeNull()
   await userEvent.click(await screen.findByLabelText('I have a single name'))
   await userEvent.type(screen.getByLabelText('Single name'),'海 空')
   await enter('100003','Save changes')
@@ -214,7 +252,7 @@ it.each([['Dependent details','Mobile number','mobile'],['Emergency contact','Ph
 it('keeps a read-only single name and an unknown mobile untouched until explicit clearing', async () => {
   vi.spyOn(MemberSubjectClient.prototype,'supportsSingleName','get').mockReturnValue(true)
   vi.spyOn(MemberSectionClient.prototype,'binding','get').mockReturnValue('a'.repeat(64))
-  vi.spyOn(MemberSectionClient.prototype,'read').mockResolvedValue({etag:'v1',values:{singleName:'海 空',mobile:'+999123456789'}})
+  const read = vi.spyOn(MemberSectionClient.prototype,'read').mockResolvedValue({etag:'v1',values:{singleName:'海 空',mobile:'+999123456789'}})
   const patch = vi.spyOn(MemberSectionClient.prototype,'patch').mockResolvedValue({version:'v2',operationId:'op',expiresAt:expiry})
   page()
   await enter('100001','Verify and choose person')
@@ -222,6 +260,7 @@ it('keeps a read-only single name and an unknown mobile untouched until explicit
   await click('Dependent details')
   await enter('100002','Read selected details')
   expect(await screen.findByLabelText('Single name')).toBeDisabled()
+  expect(read.mock.calls[0][0]).not.toContain('fullName')
   const mobile = screen.getByLabelText('Mobile number')
   expect(mobile).toHaveValue('+999123456789')
   await code('100003')
@@ -242,8 +281,30 @@ it('omits unedited countries when changing a dependent passport number', async (
   await click('Travel documents')
   await enter('100002','Read selected details')
   expect(await screen.findByLabelText('Nationality')).toHaveValue('MY')
+  expect(screen.getByLabelText('Name on passport')).toHaveAttribute('readonly')
   expect(screen.getByLabelText('Issuing country')).toHaveValue('')
   await userEvent.type(screen.getByLabelText('Passport number'),'FIXTURE')
   await enter('100003','Save changes')
   expect(patch).toHaveBeenCalledWith({passportNumber:'FIXTURE'},'v1',expect.any(AbortSignal),'100003')
+})
+
+it('uses a single passport field for a dependent when the verified service supports it', async () => {
+  vi.spyOn(MemberSubjectClient.prototype,'supportsPassportName','get').mockReturnValue(true)
+  vi.spyOn(MemberSectionClient.prototype,'binding','get').mockReturnValue('a'.repeat(64))
+  const read = vi.spyOn(MemberSectionClient.prototype,'read').mockResolvedValue({etag:'v1',
+    values:{passportFamilyName:'VAN DER',passportGivenName:'LIN'}})
+  const patch = vi.spyOn(MemberSectionClient.prototype,'patch').mockResolvedValue({version:'v2',operationId:'op',expiresAt:expiry})
+  page()
+  await enter('100001','Verify and choose person')
+  await click(/^Child/)
+  await click('Travel documents')
+  await enter('100002','Read selected details')
+  expect(read.mock.calls[0][0]).toContain('passportName')
+  expect(read.mock.calls[0][0]).not.toContain('passportAlias')
+  const input = await screen.findByLabelText('Name on passport')
+  expect(input).toHaveValue('VAN DER LIN')
+  fireEvent.change(input, {target:{value:'LIN,  ANG-YI'}})
+  await enter('100003','Save changes')
+  expect(patch).toHaveBeenCalledWith({passportName:'LIN,  ANG-YI',passportFamilyName:null,passportGivenName:null},
+    'v1',expect.any(AbortSignal),'100003')
 })

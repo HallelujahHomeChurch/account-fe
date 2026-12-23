@@ -57,7 +57,7 @@ it('drops private member page events, transactions and breadcrumbs', async () =>
   expect(hooks.beforeSendTransaction(event)).toBeNull()
   expect(hooks.beforeBreadcrumb({ category: 'ui' })).toBeNull()
   history.replaceState(null, '', '/profile')
-  const privateFields = Object.fromEntries(['imageBase64', 'passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry', 'issuingCountry', 'birthDate', 'address', 'emergencyName', 'emergencyMobile', 'emergencyRelationship'].map(k => [k, 'DO_NOT_CAPTURE_PRIVATE_SENTINEL']))
+  const privateFields = Object.fromEntries(['imageBase64', 'passportName', 'passportFamilyName', 'passportGivenName', 'nationality', 'passportNumber', 'passportExpiry', 'issuingCountry', 'birthDate', 'address', 'emergencyName', 'emergencyMobile', 'emergencyRelationship'].map(k => [k, 'DO_NOT_CAPTURE_PRIVATE_SENTINEL']))
   expect(JSON.stringify(hooks.beforeSend({ extra: { data: privateFields } }))).not.toContain('DO_NOT_CAPTURE_PRIVATE_SENTINEL')
   expect(JSON.stringify(hooks.beforeBreadcrumb({ data: privateFields }))).not.toContain('DO_NOT_CAPTURE_PRIVATE_SENTINEL')
   const url = '/api/account/v1/member-profile/passport-photo'

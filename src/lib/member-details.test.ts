@@ -75,7 +75,11 @@ function fixture(scenario = '', serverOffset?: number) {
       if (scenario === 'section-lost' && request.method === 'PUT') throw new Error('connection lost')
       if (scenario === 'section-conflict' && request.method === 'PUT') return new Response('', { status: 409 })
       Object.assign(response, { payload: read
-        ? scenario === 'travel-owner' ? { passportAlias: 'LIN, ANN' }
+        ? scenario === 'passport-name' ? { passportName: 'LIN,  ANN' }
+        : scenario === 'travel-owner' ? { passportAlias: 'LIN, ANN' }
+        : scenario === 'full-dependent' ? { fullName: '王 Mary-Jane' }
+        : scenario === 'mixed-dependent' ? { fullName: '王 Mary-Jane', singleName: '王' }
+        : scenario === 'old-dependent' ? { familyName: '王', givenName: '小明' }
         : (scenario === 'section-extra' ? { emergencyName: 'SyntheticPrivate', emergencyMobile: '+12345' } : { emergencyName: 'SyntheticPrivate' })
         : { operationId: scenario === 'section-other' ? crypto.randomUUID() : operationId, expiresAt: request.issuedAt + 300, version: etag.slice(1, -1) } })
       }
@@ -112,6 +116,8 @@ function fixture(scenario = '', serverOffset?: number) {
     const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(response))).setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'hhc-member-response+jwe' }).encrypt(key)
     const nameHeader: Record<string,string> = scenario.startsWith('name-mode-')
       ? { 'X-HHC-Single-Name': scenario.slice('name-mode-'.length) } : {}
+    if (scenario==='passport-name') nameHeader['X-HHC-Passport-Name']='1'
+    if (scenario==='full-dependent') nameHeader['X-HHC-Dependent-Full-Name']='1'
     return new Response(sealed, { status: scenario === 'status' ? 200 : response.status, headers: { ...nameHeader, 'Content-Type': 'application/jose', ...(response.method === 'DELETE' || scenario.startsWith('contact-') || request.payload?.action === 'subjects' ? {} : { ETag: path === '/member-profile/passport-photo' ? response.etag : etag }) } })
   }
   return { client: new MemberDetailsClient(send, subject), send, calls, requests, setSession: (next: string) => { currentSession = next } }
@@ -272,6 +278,25 @@ describe('encrypted member profile sections', () => {
     const event = { ...scope, purpose: 'registration', eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID() }
     expect(() => new MemberSectionClient(fixture().send, subject, event as never)).toThrow()
   })
+  it('negotiates full passport names and prevents partial name writes', async () => {
+    const {send,requests} = fixture('passport-name')
+    const directory = new MemberSubjectClient(send,subject)
+    expect(directory.supportsPassportName).toBe(false)
+    await directory.subjects('123451',signal)
+    expect(directory.supportsPassportName).toBe(true)
+    const client = new MemberSectionClient(send,subject,{...scope,section:'travel'})
+    const fields = ['passportName','passportGivenName','passportFamilyName']
+    const text = await client.read(fields,signal,'123452')
+    expect(text.values).toEqual({passportName:'LIN,  ANN'})
+    const change = {passportName:'SOLO',passportGivenName:null,passportFamilyName:null}
+    for (const patch of [{passportName:'SOLO'}, {...change,passportGivenName:'A'}, {...change,passportFamilyName:'A',passportGivenName:'B'},
+      ...['X'.repeat(258), 'S\uFFFE','S\uFFFF','_x003c_', 'S\u202eO'].map(passportName=>({...change,passportName}))])
+      await expect(client.patch(patch,etag,signal,'123453')).rejects.toMatchObject({code:'invalid_patch'})
+    await client.patch(change,etag,signal,'123453')
+    expect(requests).toHaveLength(3)
+    expect(requests[2]).toMatchObject({payload:{patch:change}})
+  })
+
   it('keeps passport alias in the owner editor only', async () => {
     const {send,requests} = fixture('travel-owner')
     const fields = ['passportAlias']
@@ -280,6 +305,34 @@ describe('encrypted member profile sections', () => {
     expect(result.values).toEqual({passportAlias:'LIN, ANN'})
     await owner.patch({passportAlias:null},etag,signal,null)
     expect(requests[1]).toMatchObject({payload:{patch:{passportAlias:null}}})
+  })
+  it('allows only existing dependent full names through an authorized verified section', async () => {
+    const { send, requests } = fixture('full-dependent')
+    const directory = new MemberSubjectClient(send, subject)
+    expect(directory.supportsDependentFullName).toBe(false)
+    await directory.subjects('123451', signal)
+    expect(directory.supportsDependentFullName).toBe(true)
+    const dependent = new MemberSectionClient(send, subject, { ...scope, subjectId:crypto.randomUUID(), section:'dependent_basic' })
+    const fields = ['familyName','givenName','singleName','fullName','gender','mobile']
+    await expect(dependent.read(fields, signal, '123452')).resolves.toEqual({values:{fullName:'王 Mary-Jane'},etag})
+    const rejected: Record<string, string | null>[] = [{singleName:'王'}, {familyName:'王',givenName:'明'},
+      {fullName:null}, {fullName:'王'.repeat(201)}, {fullName:'王\u202e明'}]
+    for (const patch of rejected) {
+      await expect(dependent.patch(patch,etag,signal,'123453')).rejects.toMatchObject({code:'invalid_patch'})
+    }
+    await dependent.patch({fullName:'王 David'},etag,signal,'123453')
+    expect(requests).toHaveLength(3)
+    expect(requests[2]).toMatchObject({payload:{patch:{fullName:'王 David'}}})
+  })
+  it('keeps legacy name writes separate and rejects mixed dependent formats', async () => {
+    const fields = ['familyName','givenName','singleName','fullName']
+    const dependent = {...scope,subjectId:crypto.randomUUID(),section:'dependent_basic'} as const
+    const old = new MemberSectionClient(fixture('old-dependent').send,subject,dependent)
+    await old.read(fields,signal,'123451')
+    await expect(old.patch({fullName:'王明'},etag,signal,'123452')).rejects.toMatchObject({code:'invalid_patch'})
+    const mixed = new MemberSectionClient(fixture('mixed-dependent').send,subject,dependent)
+    await expect(mixed.read(fields,signal,'123451')).rejects.toMatchObject({code:'invalid_response'})
+    await expect(setup().section.read(['fullName'],signal,'123451')).rejects.toMatchObject({code:'invalid_read'})
   })
   it('only updates the displayed field, preserves explicit clears and binds the receipt', async () => {
     const { section, requests, calls } = setup()

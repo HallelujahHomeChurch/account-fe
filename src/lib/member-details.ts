@@ -1,4 +1,6 @@
+import { passportNameKeys, validPassportName } from './passport-name'
 import { memberDeadline } from './member-deadline'
+import { validDependentFullName } from './member-quality'
 import { CompactEncrypt, compactDecrypt, importJWK, base64url, type JWK } from 'jose'
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
@@ -93,6 +95,10 @@ class MemberTransport {
   protected sessionId: string | null = null
   onDispatch?:()=>void
   private nameHeader: string | null = null
+  private passportName = false
+  get supportsPassportName() { return this.passportName }
+  private dependentFullName = false
+  get supportsDependentFullName() { return this.dependentFullName }
   get supportsSingleName() { return this.nameHeader === '1' || this.nameHeader === '0' }
   get singleNameEnabled() { return this.nameHeader === '1' }
   get binding() { return this.sessionId }
@@ -181,6 +187,8 @@ class MemberTransport {
       const version = response.headers.get('ETag')
       if (version !== null && !etagPattern.test(version)) throw new MemberDetailsError('invalid_response', 0, write)
       this.nameHeader = response.headers.get('X-HHC-Single-Name')
+      this.passportName = endpoint === sectionsPath && response.headers.get('X-HHC-Passport-Name') === '1'
+      this.dependentFullName = endpoint === sectionsPath && response.headers.get('X-HHC-Dependent-Full-Name') === '1'
       return { payload: decoded.payload, etag: version, sessionId: bootstrap.sessionId, serverTime: nowResponse, remainingMs: clock.remainingMs, status: response.status }
     } catch (error) {
       if (signal.aborted) throw signal.reason
@@ -218,7 +226,8 @@ export const sectionFields = {
 }
 // Only the owner editor may request the alias. Registration and the pilot keep their field sets.
 export const selfEmergencyFields = [...sectionFields.emergency, 'emergencyLinkId']
-export const selfTravelFields = [...sectionFields.travel, 'passportAlias']
+export const legacySelfTravelFields = [...sectionFields.travel, 'passportAlias']
+export const selfTravelFields = ['passportName', ...legacySelfTravelFields]
 const sectionsPath = '/member-profile/sections'
 export type MemberSectionScope = { subjectId: string; section: keyof typeof sectionFields; purpose: 'member_edit' }
 type SectionReceipt = { operationId: string; version: string; expiresAt: number }
@@ -288,7 +297,7 @@ export class MemberSectionClient extends MemberTransport {
   async read(fields: readonly string[], signal: AbortSignal, code?: string | null) {
     const keys = [...fields]
     if (this.busy || this.pending || !keys.length || new Set(keys).size !== keys.length ||
-      !keys.every(k => (k === 'singleName' && this.scope.section === 'dependent_basic') || sectionFields[this.scope.section].includes(k) ||
+      !keys.every(k => ((k === 'singleName' || k === 'fullName') && this.scope.section === 'dependent_basic') || sectionFields[this.scope.section].includes(k) ||
         (this.scope.section === 'emergency' && k === 'emergencyLinkId') ||
         (this.scope.section === 'travel' && selfTravelFields.includes(k)))) throw new MemberDetailsError('invalid_read')
     this.loaded = undefined
@@ -305,7 +314,12 @@ export class MemberSectionClient extends MemberTransport {
       }
       signal.throwIfAborted()
       this.sessionId = result.sessionId
-      this.loaded = { fields: keys, etag: result.etag }
+      // Reading both formats for compatibility does not authorize converting
+      // between them. Only allow edits in the format this dependent already has.
+      const full = Object.hasOwn(values, 'fullName')
+      const otherNames = ['familyName', 'givenName', 'singleName']
+      if (full && otherNames.some(k => Object.hasOwn(values, k))) throw new MemberDetailsError('invalid_response')
+      this.loaded = { fields: keys.filter(k => full ? !otherNames.includes(k) : k !== 'fullName'), etag: result.etag }
       return { values: values as Record<string, string>, etag: result.etag }
     } finally { this.busy = false }
   }
@@ -313,8 +327,16 @@ export class MemberSectionClient extends MemberTransport {
   async patch(changes: Record<string, string | null>, etag: string | null, signal: AbortSignal, code?: string | null) {
     const patch = { ...changes }
     const loaded = this.loaded
+    if (loaded?.fields.includes('passportName') && passportNameKeys.some(key => Object.hasOwn(patch, key))) {
+      const {passportName: name, passportFamilyName: family, passportGivenName: given} = patch
+      if (!passportNameKeys.every(key => Object.hasOwn(patch, key)) ||
+        (name !== null && (typeof name !== 'string' || !validPassportName(name))) ||
+        ((family !== null || given !== null) && (!family || !given || name !== family + ' ' + given)))
+        throw new MemberDetailsError('invalid_patch')
+    }
     if (this.busy || this.pending || !loaded || loaded.etag !== etag || !Object.keys(patch).length ||
       Object.entries(patch).some(([k, v]) => !loaded.fields.includes(k) ||
+        (k === 'fullName' && (typeof v !== 'string' || !validDependentFullName(v))) ||
         (v !== null && (typeof v !== 'string' || !v.trim())))) throw new MemberDetailsError('invalid_patch')
     const id = crypto.randomUUID()
     this.busy = true

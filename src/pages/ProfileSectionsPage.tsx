@@ -1,4 +1,6 @@
-import { validMemberName, validBirthday } from '../lib/member-quality'
+import { PassportNameField } from '../components/PassportNameField'
+import { passportNameKeys, passportNamePatch, validPassportName } from '../lib/passport-name'
+import { validDependentFullName, validMemberName, validBirthday } from '../lib/member-quality'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
 import { SingleNameChoice } from '../components/SingleNameChoice'
@@ -36,17 +38,24 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
   const [code, setCode] = useState('')
   const controller = useRef<AbortController | null>(null)
   const nameSupported = category === 'dependent_basic' && directory.supportsSingleName
-  const fields = nameSupported ? [...sectionFields.dependent_basic, 'singleName'] : category ? sectionFields[category] : []
+  const fullSupported = category === 'dependent_basic' && directory.supportsDependentFullName
+  const passportNameEnabled = category === 'travel' && directory.supportsPassportName
+  const fields = category ? [...(passportNameEnabled ? ['passportName'] : []), ...(fullSupported ? ['fullName'] : []), ...sectionFields[category], ...(nameSupported ? ['singleName'] : [])] : []
+  const full = fullSupported && editor?.original.fullName !== undefined
   const single = nameSupported && values.singleName != null
   const needsSplit = !single && !!editor?.original.singleName
-  const invalidName = single ? !values.singleName.trim() || [...values.singleName.trim()].length > 128
+  const invalidName = full ? !validDependentFullName(values.fullName)
+    : single ? !values.singleName.trim() || [...values.singleName.trim()].length > 128
     : needsSplit && (!values.familyName?.trim() || !values.givenName?.trim())
-  const changes = Object.fromEntries(fields.filter(k => values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
+  const changes = Object.fromEntries(fields.filter(k => !passportNameKeys.includes(k) && values[k] !== undefined &&
+    values[k].trim() !== ((k === 'fullName' ? editor?.original[k]?.trim() : editor?.original[k]) ?? ''))
     .map(k => [k, values[k].trim() || null]))
 
+  if (passportNameEnabled) Object.assign(changes, passportNamePatch(values, editor?.original))
   const invalidField = Object.keys(changes).find(key => {
     const value = changes[key]
     if (!value) return false
+    if (key === 'passportName') return !validPassportName(values.passportName)
     if (key === 'birthDate') return !validBirthday(value)
     return ['familyName','givenName','singleName','emergencyName'].includes(key) && !validMemberName(value)
   })
@@ -179,7 +188,7 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
           </Button>}
         {editor && <>
           <p>{t.clear}</p>
-          {nameSupported && (single || directory.singleNameEnabled) &&
+          {nameSupported && !full && (single || directory.singleNameEnabled) &&
             <SingleNameChoice single={single} disabled={busy || !directory.singleNameEnabled}
               change={useSingle => {
                 const next = {...values}
@@ -194,7 +203,9 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
                 }
                 setValues(next)
               }} />}
-          {fields.filter(key => key === 'singleName' ? single : !(single && ['familyName','givenName'].includes(key)))
+          {category === 'travel' && <PassportNameField values={values} enabled={passportNameEnabled} busy={busy}
+            invalid={invalidField === 'passportName'} change={next => setValues(previous => ({...previous, ...next}))} />}
+          {fields.filter(key => !passportNameKeys.includes(key)).filter(key => key === 'fullName' ? full : key === 'singleName' ? single : !((full || single) && ['familyName','givenName'].includes(key)))
             .map(key => key === phoneKey
             ? <MobileNumberField key={key} draft={phone} name={key} label={names[key]} isDisabled={busy}
                 invalid={invalidPhone} onDirty={next => {
@@ -206,11 +217,12 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
             ? <MemberGenderSelect key={key} isDisabled={busy} value={values.gender || null}
                 onChange={gender => setValues(previous => ({ ...previous, gender: gender ?? '' }))} />
             : <TextField key={key} isDisabled={busy || (key === 'singleName' && !directory.singleNameEnabled)}
-              isInvalid={invalidField === key || (key === 'singleName' ? invalidName : needsSplit && ['familyName','givenName'].includes(key) && !values[key]?.trim())}
-              isRequired={key === 'singleName' || (needsSplit && ['familyName','givenName'].includes(key))} value={values[key] ?? ''}
+              isInvalid={invalidField === key || (key === 'singleName' || key === 'fullName' ? invalidName : needsSplit && ['familyName','givenName'].includes(key) && !values[key]?.trim())}
+              isRequired={key === 'fullName' || key === 'singleName' || (needsSplit && ['familyName','givenName'].includes(key))} value={values[key] ?? ''}
             onChange={value => setValues(previous => ({ ...previous, [key]: value }))}>
             <Label>{names[key]}</Label>
             <Input autoComplete="off" />
+            {key === 'fullName' && invalidName && <span role="alert">{t.invalidFullName}</span>}
             {invalidField === key && <span role="alert">{memberDetailsMessages[locale].invalid}</span>}
           </TextField>)}
         </>}

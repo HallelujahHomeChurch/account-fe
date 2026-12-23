@@ -24,7 +24,7 @@ async function save() {
 beforeEach(() => vi.stubGlobal('crypto', webcrypto))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-async function page({ self = true, mobile = null as string | null, photo = true, mfa = true, mixed = false, links = false, discoverable = false as boolean | null, synced = false, relationship = '', travel = 'TW', path = '/profile/member-details' } = {}) {
+async function page({ self = true, mobile = null as string | null, photo = true, mfa = true, mixed = false, links = false, discoverable = false as boolean | null, synced = false, relationship = '', travel = 'TW', travelNames = {} as Record<string, string>, path = '/profile/member-details' } = {}) {
   const linkId = crypto.randomUUID()
   const api: AuthApi = {
     family: {
@@ -44,12 +44,13 @@ async function page({ self = true, mobile = null as string | null, photo = true,
     details: { familyName: 'Synthetic', givenName: null, identityDocument: null, mobile, gender: null }, etag: 'v1',
   })
   vi.spyOn(MemberSubjectClient.prototype, 'binding', 'get').mockReturnValue(session)
+  vi.spyOn(MemberSubjectClient.prototype, 'supportsPassportName', 'get').mockReturnValue(true)
   const subjects = vi.spyOn(MemberSubjectClient.prototype, 'subjects').mockResolvedValue(mixed ? [person,{kind:'child',subjectId:crypto.randomUUID()}] : [person])
   const written = new Map<readonly string[],Record<string,string>>()
   const read = vi.spyOn(MemberSectionClient.prototype, 'read').mockImplementation(async fields =>
     written.has(fields) ? {etag:'"'+receipt.version+'"',values:written.get(fields)!} :
     synced && fields === selfEmergencyFields ? {etag:'v3',values:{emergencyLinkId:linkId}} :
-    fields === selfTravelFields ? (travel ? {etag:'v3',values:{passportNumber:'fixture',issuingCountry:travel}} : {etag:null,values:{}}) : {etag:'v2',values:Object.create(null)})
+    fields === selfTravelFields ? (travel ? {etag:'v3',values:{passportNumber:'fixture',issuingCountry:travel,...travelNames}} : {etag:null,values:{}}) : {etag:'v2',values:Object.create(null)})
   const patch = vi.spyOn(MemberSectionClient.prototype, 'patch').mockImplementation(async changes => {
     const fields = [sectionFields.additional,selfTravelFields,selfEmergencyFields].find(keys => Object.keys(changes).every(key => keys.includes(key)))!
     const values:Record<string,string> = {...written.get(fields)}
@@ -659,15 +660,31 @@ it('leaves new passport countries empty and omits both on a number-only save', a
   expect(patch).toHaveBeenCalledWith({passportNumber:'EXAMPLE'},null,expect.any(AbortSignal),null)
 })
 
-it('keeps the passport name in one input and only splits at an explicit comma when saving', async () => {
-  const {patch} = await page()
-  await set('Name on passport','VAN DER LIN YI-EN')
-  await click('Save passport details')
-  expect(patch).not.toHaveBeenCalled()
-  await set('Name on passport','VAN DER LIN， YI-EN')
+it.each(['VAN DER LIN YI-EN','LIN，  ANN','SOLO'])('saves the original passport name and clears stale parts', async name => {
+  const {patch} = await page({travelNames:{passportFamilyName:'VAN DER LIN',passportGivenName:'ANNA'}})
+  expect(await screen.findByLabelText('Name on passport')).toHaveValue('VAN DER LIN ANNA')
+  await set('Name on passport',name)
   await set('Also known as (optional)','LIN, ANN')
   await click('Save passport details')
-  expect(patch).toHaveBeenCalledWith({passportFamilyName:'VAN DER LIN', passportGivenName:'YI-EN', passportAlias:'LIN, ANN'},'v3',expect.any(AbortSignal),null)
+  expect(patch).toHaveBeenCalledWith({passportName:name,passportFamilyName:null, passportGivenName:null, passportAlias:'LIN, ANN'},'v3',expect.any(AbortSignal),null)
+  await waitFor(() => expect(screen.getByLabelText('Name on passport')).toHaveValue(name))
+})
+
+it('does not promote a partial legacy name until the member confirms it', async () => {
+  const {patch} = await page({travelNames:{passportGivenName:'SOLO'}})
+  expect(await screen.findByLabelText('Name on passport')).toHaveValue('SOLO')
+  expect(screen.getByRole('button',{name:'Save passport details'})).toBeDisabled()
+  await click('Confirm this is the complete name on the passport')
+  await click('Save passport details')
+  expect(patch).toHaveBeenCalledWith({passportName:'SOLO',passportFamilyName:null, passportGivenName:null},'v3',expect.any(AbortSignal),null)
+})
+
+it('leaves name and alias untouched on an unrelated change', async () => {
+  const {patch} = await page({travelNames:{passportName:'LIN  ANN',passportAlias:'OTHER'}})
+  expect(await screen.findByLabelText('Name on passport')).toHaveValue('LIN  ANN')
+  await set('Passport number','OTHER')
+  await click('Save passport details')
+  expect(patch).toHaveBeenCalledWith({passportNumber:'OTHER'},'v3',expect.any(AbortSignal),null)
 })
 
 it('keeps the selected family contact and passport draft through a brief background check', async () => {
@@ -963,7 +980,7 @@ it('keeps explicit manual blanks when applying a scan and only fills untouched f
   await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
   await userEvent.click(await screen.findByRole('option',{name:'Not provided'}))
   await userEvent.upload(await screen.findByLabelText('Choose photo'),source)
-  expect(await screen.findByDisplayValue('EXAMPLE, NAME')).toBeVisible()
+  expect(await screen.findByDisplayValue('EXAMPLE NAME')).toBeVisible()
   expect(screen.getByLabelText('Passport number')).toHaveValue('')
   expect(screen.getByRole('button',{name:/Nationality/})).not.toHaveTextContent('Japan')
   expect(patch).not.toHaveBeenCalled()
@@ -1000,7 +1017,7 @@ it('waits for the basic write before applying a scan', async () => {
   expect(await screen.findByText(/Waiting for the form/)).toBeVisible()
   expect(screen.getByLabelText('Name on passport')).toHaveValue('')
   await act(async () => finish('new'))
-  expect(await screen.findByDisplayValue('EXAMPLE, NAME')).toBeVisible()
+  expect(await screen.findByDisplayValue('EXAMPLE NAME')).toBeVisible()
 })
 
 it('explains that an unshared family contact was not saved', async () => {
@@ -1047,9 +1064,9 @@ it.each([true,false])('requires an explicit source choice after a family contact
   }
 })
 
-async function passportScanner(travel: string) {
+async function passportScanner(travel: string, travelNames: Record<string,string> = {}) {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
-  const {patch} = await page({travel})
+  const {patch} = await page({travel,travelNames})
   vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockImplementation(async file => file)
   const scan = vi.spyOn(await import('../lib/passport-scan'),'scanPassport')
   const upload = async (name:string) => userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],name,{type:'image/jpeg'}))
@@ -1073,7 +1090,7 @@ it('accepts a new scan after saving and clearing the entire passport, including 
   await upload('second.jpg')
   await screen.findByText(/Only empty fields were filled/)
   expect(screen.getByLabelText('Passport number')).toHaveValue('SECOND')
-  expect(screen.getByLabelText('Name on passport')).toHaveValue('SECOND, NAME')
+  expect(screen.getByLabelText('Name on passport')).toHaveValue('SECOND NAME')
   expect(patch).toHaveBeenCalledTimes(2)
 })
 
@@ -1387,6 +1404,31 @@ it('keeps scanned countries in the draft until saving, omitting unread fields', 
   expect(screen.getByRole('button',{name:/Issuing country/})).toHaveTextContent('Select a country')
   expect(patch).not.toHaveBeenCalled()
   await click('Save passport details')
-  expect(patch).toHaveBeenCalledWith({passportFamilyName:'FIRST',passportGivenName:'NAME',passportNumber:'FIRST',
+  expect(patch).toHaveBeenCalledWith({passportName:'FIRST NAME',passportFamilyName:'FIRST',passportGivenName:'NAME',passportNumber:'FIRST',
     passportExpiry:'2030-01-01',nationality:'MY'},null,expect.any(AbortSignal),null)
+})
+
+it('lets the member finish a single name manually after failed OCR and never replaces it with a retry', async () => {
+  const {scan,upload,patch} = await passportScanner('')
+  scan.mockRejectedValueOnce(new Error('unreadable'))
+    .mockResolvedValueOnce({number:'SYNTH',family:'OTHER',given:'PERSON',expiry:'2030-01-01'})
+  await upload('unreadable.jpg')
+  await screen.findByText(/enter details manually/)
+  await set('Name on passport','SOLO')
+  await upload('retry.jpg')
+  await screen.findByText(/Only empty fields were filled/)
+  expect(screen.getByLabelText('Name on passport')).toHaveValue('SOLO')
+  await click('Save passport details')
+  expect(patch).toHaveBeenCalledWith({passportName:'SOLO',passportFamilyName:null,passportGivenName:null,
+    passportNumber:'SYNTH', passportExpiry:'2030-01-01'},null,expect.any(AbortSignal),null)
+})
+
+it('never overwrites a saved printed passport name with normalized MRZ text', async () => {
+  const {scan,upload,patch} = await passportScanner('TW',{passportName:'LEE, YI-EN'})
+  scan.mockResolvedValueOnce({number:'SYNTH',family:'LEE',given:'YI EN',expiry:'2030-01-01'})
+  await upload('retry.jpg')
+  await screen.findByText(/Only empty fields were filled/)
+  expect(screen.getByLabelText('Name on passport')).toHaveValue('LEE, YI-EN')
+  await click('Save passport details')
+  expect(patch).toHaveBeenCalledWith({passportExpiry:'2030-01-01'},'v3',expect.any(AbortSignal),null)
 })
