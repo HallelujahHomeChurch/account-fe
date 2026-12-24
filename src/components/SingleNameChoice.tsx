@@ -8,9 +8,9 @@ export function SingleNameChoice({ single, disabled, change }: {
 }) {
   const { locale } = useLocale()
   const t = memberDetailsMessages[locale]
-  return <div className="member-wide">
-    <label><input type="checkbox" checked={single} disabled={disabled}
-      onChange={event => change(event.currentTarget.checked)} /> {t.singleChoice}</label>
-    {single && <p className="text-sm">{t.singleHelp}</p>}
+  return <div className="member-wide member-single-choice">
+    <label className="member-single-choice__label"><input type="checkbox" checked={single} disabled={disabled}
+      onChange={event => change(event.currentTarget.checked)} /><span>{t.singleChoice}</span></label>
+    {single && <p className="member-single-choice__help">{t.singleHelp}</p>}
   </div>
 }

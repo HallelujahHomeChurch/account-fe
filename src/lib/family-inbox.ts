@@ -120,6 +120,7 @@ export function useFamilyInbox(owner: string | undefined, client: AccountApi['fa
     dismiss()
     reader?.()
     const card = document.getElementById('family')
+    card?.dispatchEvent(new CustomEvent('hhc:open-family', { bubbles: true }))
     card?.scrollIntoView?.({block:'start'})
     card?.focus({preventScroll:true})
   }

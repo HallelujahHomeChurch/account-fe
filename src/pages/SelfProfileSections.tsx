@@ -5,6 +5,7 @@ import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
 import { AlertDialog, Button, Card, DatePicker, Dialog, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 import { BookUser, UsersRound, UserRound } from 'lucide-react'
 import { familyLinkMessages } from '../i18n/family-links'
 import { relationshipLabel } from '../i18n/family-relationship'
@@ -43,39 +44,42 @@ export type PersonalSlots = {
   validate: () => boolean
   save: () => void
 }
-type GenderFill = { onSaving?: (value: boolean) => void; basicBusy?: boolean; fillGender?: (gender: NonNullable<PassportReading["gender"]>) => void }
+type GenderFill = { onSaving?: (value: boolean) => void; basicBusy?: boolean; basicDirty?: boolean; fillGender?: (gender: NonNullable<PassportReading["gender"]>) => void }
 type Props = Context & GenderFill & { renderBasic: (slots?: PersonalSlots) => ReactNode; photoEnabled: boolean; familyEnabled: boolean }
+type MemberTab = 'personal' | 'family' | 'passport'
 
-
-// Keep the original registration return state and leave the draft guard alone.
-function jumpToCard(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.button !== 0) return
-  const target = document.getElementById(event.currentTarget.hash.slice(1))
-  if (!target) return
-  event.preventDefault()
-  target.focus({preventScroll:true})
-  target.scrollIntoView?.({block:'start'})
+function tabFromHash(hash: string, hasFamily: boolean): MemberTab {
+  if (hash === '#family' && hasFamily) return 'family'
+  if (hash === '#passport') return 'passport'
+  return 'personal'
 }
 
-export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty, onSaving, fillGender, basicBusy, onResult }: Props) {
+export function SelfProfileSections({ owner, send, session, paused, photoEnabled, familyEnabled, renderBasic, onDirty, onSaving, fillGender, basicBusy, basicDirty = false, onResult }: Props) {
   const { locale } = useLocale()
+  const location = useLocation()
   const t = selfProfileMessages[locale]
   const m = memberDetailsMessages[locale]
   const [person, setPerson] = useState<ProfileSubject>()
   const [passportNameEnabled, setPassportNameEnabled] = useState(false)
   const [failed, setFailed] = useState(false)
   const [expired, setExpired] = useState(false)
+  const [dirtyTabs, setDirtyTabs] = useState<{ personal: boolean; passport: boolean }>({ personal: false, passport: false })
   const dirty = useRef(new Set<Section>())
   const hiddenSince = useRef<number | undefined>(undefined)
   const report = useCallback((section: Section, value: boolean) => {
     if (value) dirty.current.add(section)
     else dirty.current.delete(section)
+    setDirtyTabs({
+      personal: dirty.current.has('additional') || dirty.current.has('emergency'),
+      passport: dirty.current.has('travel') || dirty.current.has('photo'),
+    })
     onDirty(dirty.current.size > 0)
   }, [onDirty])
   const lock = useCallback(() => {
     setPerson(undefined)
     setFailed(true)
     dirty.current.clear()
+    setDirtyTabs({ personal: false, passport: false })
     onDirty(false)
   }, [onDirty])
   useLayoutEffect(() => () => onDirty(false), [onDirty])
@@ -122,30 +126,71 @@ export function SelfProfileSections({ owner, send, session, paused, photoEnabled
   const [familyRevision, setFamilyRevision] = useState(0)
   const refreshFamily = useCallback(() => setFamilyRevision(n => n + 1), [])
   const [pending, setPending] = useState(0)
+  const [selectedTab, setSelectedTab] = useState<MemberTab>(() => tabFromHash(location.hash, !!client))
+  const activeTab: MemberTab = selectedTab === 'family' && !client ? 'personal' : selectedTab
 
-  const familyCard = client && !paused && <FamilyLinks client={client} contacts={contacts} onPendingChange={setPending} onMutation={refreshFamily} />
+  useEffect(() => {
+    if (location.hash === '#family' || location.hash === '#passport' || location.hash === '#personal') {
+      setSelectedTab(tabFromHash(location.hash, !!client))
+    }
+  }, [location.hash, location.key, client])
+
+  useEffect(() => {
+    const onOpenFamily = () => {
+      if (client) setSelectedTab('family')
+    }
+    document.addEventListener('hhc:open-family', onOpenFamily)
+    return () => document.removeEventListener('hhc:open-family', onOpenFamily)
+  }, [client])
+
+  function selectTab(tab: MemberTab, event: MouseEvent<HTMLAnchorElement>) {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.button !== 0) return
+    event.preventDefault()
+    setSelectedTab(tab)
+    const target = document.getElementById(tab)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'start' })
+  }
+
+  const familyCard = client && !paused && <FamilyLinks hidden={activeTab !== 'family'} client={client} contacts={contacts} onPendingChange={setPending} onMutation={refreshFamily} />
   const cards = memberCardMessages[locale]
   const retry = () => { setExpired(false); setFailed(false) }
+  const personalUnsaved = basicDirty || dirtyTabs.personal
+  const passportUnsaved = dirtyTabs.passport
   return <>
     {paused && <Skeleton className="account-page-skeleton" label={m.loading} />}
     <div hidden={paused}>
       <div className="profile-section-fields grid gap-5">
-        <div>
-          <p className="text-sm text-[var(--color-muted)]">{cards.intro}</p>
+        <div className="member-overview">
+          <p className="member-overview-copy">{cards.intro}</p>
           <div className="member-jumps">
-            {(person || failed) && <a onClick={jumpToCard} href="#personal"><UserRound size={16} />{cards.title}</a>}
-            {client && (person || failed) && <a onClick={jumpToCard} href="#family"><UsersRound size={16} />
-              {familyMessages[locale].members}{pending > 0 && <span className="status-pill">{pending}</span>}
+            {(person || failed) && <a onClick={event => selectTab('personal', event)} href="#personal"
+              data-active={activeTab === 'personal' ? 'true' : undefined}
+              aria-current={activeTab === 'personal' ? 'location' : undefined}>
+              <UserRound size={16} aria-hidden />{cards.title}
+              {personalUnsaved && <span className="member-tab-dot" aria-hidden="true" />}
             </a>}
-            {(person || failed) && <a onClick={jumpToCard} href="#passport"><BookUser size={16} />{cards.documents}</a>}
+            {client && (person || failed) && <a onClick={event => selectTab('family', event)} href="#family"
+              data-active={activeTab === 'family' ? 'true' : undefined}
+              aria-current={activeTab === 'family' ? 'location' : undefined}>
+              <UsersRound size={16} aria-hidden />{familyMessages[locale].members}
+              {pending > 0 && <span className="status-pill">{pending}</span>}
+            </a>}
+            {(person || failed) && <a onClick={event => selectTab('passport', event)} href="#passport"
+              data-active={activeTab === 'passport' ? 'true' : undefined}
+              aria-current={activeTab === 'passport' ? 'location' : undefined}>
+              <BookUser size={16} aria-hidden />{cards.documents}
+              {passportUnsaved && <span className="member-tab-dot" aria-hidden="true" />}
+            </a>}
           </div>
         </div>
-        {failed && <div role="alert" className="grid justify-items-start gap-2">
-          <p>{expired ? t.expired : t.failed}</p>
+        {failed && <div role="alert" className="member-callout member-callout--danger justify-items-start">
+          <p className="m-0">{expired ? t.expired : t.failed}</p>
           <Button onPress={retry}>{m.retry}</Button>
         </div>}
         {/* Remount on loss of authority so no protected values survive in the fallback. */}
         {person || failed ? <MemberCards key={person?.subjectId ?? 'unavailable'}
+          activeTab={activeTab}
           owner={owner} send={send} session={session} person={person} paused={paused} passportNameEnabled={passportNameEnabled}
           lock={lock} report={report} onSaving={onSaving} basicBusy={basicBusy} onResult={onResult} fillGender={fillGender} renderBasic={renderBasic} familyCard={familyCard} familyRevision={familyRevision}
           contacts={contacts} photoEnabled={photoEnabled} retry={retry} /> : <Skeleton label={m.loading} />}
@@ -207,8 +252,8 @@ type PassportConfirmation = {
   target?: 'photo' | 'fields'
 }
 
-function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
-  renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; retry: () => void; contacts?: FamilyContacts
+function MemberCards({activeTab, onSaving, basicBusy, fillGender, renderBasic, familyCard, familyRevision, photoEnabled, contacts, retry, ...context}: EditorProps & GenderFill & {
+  activeTab: MemberTab; renderBasic: Props['renderBasic']; familyCard: ReactNode; familyRevision: number; photoEnabled: boolean; retry: () => void; contacts?: FamilyContacts
 }) {
   const {locale, messages} = useLocale()
   const cards = memberCardMessages[locale]
@@ -275,24 +320,26 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
     if (reading.gender) fillGender?.(reading.gender)
   }
   return <>
-    <Card id="personal" tabIndex={-1} className="panel-card settings-card">
-      <Card.Header><Card.Title className="member-card-title"><UserRound/>{cards.title}</Card.Title></Card.Header>
+    <Card hidden={activeTab !== 'personal'} id="personal" tabIndex={-1} className="panel-card settings-card member-tab-panel">
+      <Card.Header><Card.Title className="member-card-title"><UserRound size={20} aria-hidden />{cards.title}</Card.Title></Card.Header>
       <Card.Content>
         {!context.paused && renderBasic({
           birth: extra.field('birthDate'), address: extra.field('address'), feedback: extra.feedback,
-          emergency: <section aria-label={labels.emergency} className="member-subsection">
-            <div className="flex items-center justify-between flex-wrap gap-2">
+          emergency: <section aria-label={labels.emergency} className="member-split-row">
+            <div className="member-split-aside">
               <h3>{labels.emergency}</h3>
-              <div className="flex flex-wrap items-center gap-2">
-                {emergency.clear}
+              <div className="member-split-aside-actions">
                 {family && contacts && emergency.ready && <FamilyContactPicker client={family} contacts={contacts}
                   disabled={busy} hasValues={emergency.hasContact} onPick={emergency.pick} />}
+                {emergency.clear}
               </div>
             </div>
-            {emergency.syncCard ?? <div className="member-contact-grid">
-              {emergency.field('emergencyName')}{emergency.field('emergencyRelationship')}{emergency.field('emergencyMobile')}
-            </div>}
-            {emergency.feedback}
+            <div className="member-split-body">
+              {emergency.syncCard ?? <div className="member-contact-grid">
+                {emergency.field('emergencyName')}{emergency.field('emergencyRelationship')}{emergency.field('emergencyMobile')}
+              </div>}
+              {emergency.feedback}
+            </div>
           </section>,
           busy, dirty: extra.changed || emergency.changed,
           validate: () => extra.validate() && emergency.validate(),
@@ -301,26 +348,40 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
       </Card.Content>
     </Card>
     {familyCard}
-    <Card id="passport" tabIndex={-1} className="panel-card settings-card">
-      <Card.Header><Card.Title className="member-card-title"><BookUser/>{cards.documents}</Card.Title></Card.Header>
-      <Card.Content className="grid min-w-0 gap-4">
-        {photoEnabled && context.person && <section className="grid gap-4">
-          <h3>{self.photo}</h3><SelfPhoto {...context} apply={apply} clearControls={{onPhotoState:setPhotoState, handle:photoHandle}}
-            scanRevision={travel.scanRevision} scanDisabled={!!confirmation || !travel.ready || travel.busy || extra.loading || busy || !!basicBusy} />
-        </section>}
-        <section className="grid gap-4" aria-label={self.travel}>
-          <p>{cards.help}</p>
-          <div className="member-text-fields grid min-w-0 gap-4">
-            {['passportName','passportAlias','passportNumber','passportExpiry','nationality','issuingCountry'].map(key =>
-              <div key={key} className="min-w-0">{travel.field(key)}</div>)}
+    <Card hidden={activeTab !== 'passport'} id="passport" tabIndex={-1} className="panel-card settings-card member-tab-panel">
+      <Card.Header><Card.Title className="member-card-title"><BookUser size={20} aria-hidden />{cards.documents}</Card.Title></Card.Header>
+      <Card.Content className="grid min-w-0">
+        {photoEnabled && context.person && <section className="member-split-row">
+          <div className="member-split-aside">
+            <h3>{self.photo}</h3>
           </div>
-          {travel.feedback}
-          <div className="member-details-actions">
+          <div className="member-split-body">
+            <SelfPhoto {...context} apply={apply} clearControls={{onPhotoState:setPhotoState, handle:photoHandle}}
+              scanRevision={travel.scanRevision} scanDisabled={!!confirmation || !travel.ready || travel.busy || extra.loading || busy || !!basicBusy} />
+          </div>
+        </section>}
+        <section className="member-split-row" aria-label={self.travel}>
+          <div className="member-split-aside">
+            <h3>{self.travel}</h3>
+            <p>{cards.help}</p>
+          </div>
+          <div className="member-split-body">
+            <div className="member-text-fields grid min-w-0 gap-4">
+              {['passportName','passportAlias','passportNumber','passportExpiry','nationality','issuingCountry'].map(key =>
+                <div key={key} className={key === 'passportName' ? 'min-w-0 member-wide' : 'min-w-0'}>{travel.field(key)}</div>)}
+            </div>
+            {travel.feedback}
+          </div>
+        </section>
+        <div className="member-card-footer">
+          <div className="flex flex-wrap items-center gap-2">
             {!context.person && <Button variant="secondary" onPress={retry}>{memberDetailsMessages[locale].retry}</Button>}
             {(photo || fields) && <Button id="passport-clear" variant="ghost" isDisabled={blocked}
               aria-label={clearCopy.title} onPress={() => setConfirmation({
                 fields, photo, target: fields && photo ? undefined : photo ? 'photo' : 'fields',
               })}>{memberDetailsMessages[locale].remove}…</Button>}
+          </div>
+          <div className="member-details-actions">
             {valid && <Dialog isOpen isDismissable={false} closeLabel={messages.security.cancel}
               onOpenChange={open => { if (!open) cancelClear() }}
               title={photo && fields ? clearCopy.title : photo ? clearCopy.deleteTitle : clearCopy.clearTitle}>
@@ -344,9 +405,9 @@ function MemberCards({onSaving, basicBusy, fillGender, renderBasic, familyCard, 
                 </Button>
               </div>
             </Dialog>}
-            {travel.ready && <Button isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
+            {travel.ready && <Button aria-busy={travel.busy} isDisabled={travel.busy || !travel.changed} onPress={() => {if (travel.validate()) travel.save()}}>{cards.savePassport}</Button>}
           </div>
-        </section>
+        </div>
       </Card.Content>
     </Card>
   </>
@@ -662,20 +723,22 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
   // Name that change before offering the choice and again before the write.
   const savedFamilyContact = section === 'emergency' && !!editor?.original.emergencyLinkId
   const manualConflict = savedFamilyContact && !!draft && !draft.emergencyLinkId
-  const feedback = !person ? <p className="text-sm">{title} · {t.failed}</p> : !editor ? problem ? <div role="alert"><p>{title} · {notices[problem]}</p>
-    <Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div> : <Skeleton label={m.loading} />
-    : draft ? <>
-      <p role="alert">{manualConflict ? t.familySourceConflict : m.conflict}</p>
+  const feedback = !person ? <p className="text-sm">{title} · {t.failed}</p> : !editor ? problem ? <div role="alert" className="member-callout member-callout--danger"><p className="m-0">{title} · {notices[problem]}</p>
+    <div><Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div></div> : <Skeleton label={m.loading} />
+    : draft ? <div className="member-conflict-box">
+      <p role="alert" className="m-0 font-semibold">{manualConflict ? t.familySourceConflict : m.conflict}</p>
       <ul>{Object.keys(draft).filter(key => key !== 'passportNameBlank').map(key => <li key={key}>{fieldLabel(key)}</li>)}</ul>
-      <Button onPress={() => restore(true)}>{manualConflict ? t.keepManual : m.keep}</Button>
-      <Button variant="secondary" onPress={() => restore(false)}>{m.latest}</Button>
-    </> : <>
-      {savedFamilyContact && changes.emergencyLinkId === null && <p role="status">{t.stopContactSync}</p>}
-      {section === 'travel' && <p className="text-sm text-[var(--color-muted)]">{t.passportCountries}</p>}
-      {problem && <p className="form-error" role="alert">{notices[problem]}</p>}
-      {invalid && invalid !== 'emergencyMobile' && invalid !== 'passportName' && <p role="alert" className="form-error">{fieldLabel(invalid)} · {t.invalid}</p>}
-      {saved && <p role="status">{title} · {s.saved}</p>}
-      {pending && <Button isDisabled={!canSubmit} onPress={() => void submit()}>{s.reconcile}</Button>}
+      <div className="member-conflict-actions">
+        <Button onPress={() => restore(true)}>{manualConflict ? t.keepManual : m.keep}</Button>
+        <Button variant="secondary" onPress={() => restore(false)}>{m.latest}</Button>
+      </div>
+    </div> : <>
+      {savedFamilyContact && changes.emergencyLinkId === null && <p role="status" className="member-callout member-callout--warning m-0">{t.stopContactSync}</p>}
+      {section === 'travel' && <p className="m-0 text-sm text-[var(--color-muted)]">{t.passportCountries}</p>}
+      {problem && <p className="member-callout member-callout--danger m-0" role="alert">{notices[problem]}</p>}
+      {invalid && invalid !== 'emergencyMobile' && invalid !== 'passportName' && <p role="alert" className="form-error m-0">{fieldLabel(invalid)} · {t.invalid}</p>}
+      {saved && <p role="status" className="member-callout member-callout--success m-0">{title} · {s.saved}</p>}
+      {pending && <div><Button isDisabled={!canSubmit} onPress={() => void submit()}>{s.reconcile}</Button></div>}
     </>
 
   function field(key: string) {
@@ -705,16 +768,18 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
       <Label>{labels[key] ?? s[key as keyof typeof s]}</Label><Input />
     </TextField>
   }
-  const syncCard = link ? <div className="grid min-w-0 gap-2 wrap-anywhere">
+  const syncCard = link ? <div className="member-sync-card">
     {preview === undefined ? <Skeleton label={m.loading}/> : preview ? <>
-      <div className="flex flex-wrap items-center gap-2">
-        <strong><bdi>{preview.name}</bdi></strong>
-        {preview.relationship && <bdi className="text-sm text-[var(--color-muted)]">{preview.relationship}</bdi>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong><bdi>{preview.name}</bdi></strong>
+          {preview.relationship && <bdi className="text-sm text-[var(--color-muted)]">{preview.relationship}</bdi>}
+        </div>
+        <span className="status-pill" data-verified="true">{changed ? sync.willSync : sync.synced}</span>
       </div>
-      <bdi dir="ltr">{preview.mobile}</bdi>
-      <p className="text-sm text-[var(--color-muted)]">{changed ? sync.willSync : sync.synced}</p>
-    </> : <p role="alert">{sync.syncUnavailable}</p>}
-    <div className="flex flex-wrap gap-2">
+      <bdi dir="ltr" className="font-mono text-sm">{preview.mobile}</bdi>
+    </> : <p role="alert" className="form-error m-0">{sync.syncUnavailable}</p>}
+    <div className="flex flex-wrap gap-2 pt-1">
       <Button variant="secondary" isDisabled={busy} onPress={() => chooseContact('')}>{sync.manual}</Button>
       <Button variant="ghost" isDisabled={busy} onPress={refreshLink}>{sync.refreshContact}</Button>
     </div>

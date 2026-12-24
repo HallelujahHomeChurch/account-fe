@@ -160,7 +160,7 @@ export function ProfilePage({ capabilities, familyEnabled = false, memberDetails
               <span className="settings-row-label">{t.profile.email}</span>
               <strong>{profile.email}</strong>
             </div>
-            <span className="status-pill">
+            <span className="status-pill" data-verified={profile.is_email_verified ? 'true' : undefined}>
               {profile.is_email_verified ? t.profile.emailVerified : t.profile.emailNotVerified}
             </span>
           </div>
