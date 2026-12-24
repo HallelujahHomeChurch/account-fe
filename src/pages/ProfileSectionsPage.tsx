@@ -1,6 +1,6 @@
 import { useReleaseHold } from '../lib/use-release-hold'
 import { PassportNameField } from '../components/PassportNameField'
-import { passportNameKeys, passportNamePatch, validPassportName } from '../lib/passport-name'
+import { invalidPassportNamePatch, passportNameKeys, passportNamePatch } from '../lib/passport-name'
 import { validDependentFullName, validMemberName, validBirthday } from '../lib/member-quality'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
@@ -55,9 +55,9 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
 
   if (passportNameEnabled) Object.assign(changes, passportNamePatch(values, editor?.original))
   const invalidField = Object.keys(changes).find(key => {
+    if (key === 'passportName') return invalidPassportNamePatch(changes)
     const value = changes[key]
     if (!value) return false
-    if (key === 'passportName') return !validPassportName(values.passportName)
     if (key === 'birthDate') return !validBirthday(value)
     return ['familyName','givenName','singleName','emergencyName'].includes(key) && !validMemberName(value)
   })
