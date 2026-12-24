@@ -281,18 +281,21 @@ it('omits unedited countries when changing a dependent passport number', async (
   await click('Travel documents')
   await enter('100002','Read selected details')
   expect(await screen.findByLabelText('Nationality')).toHaveValue('MY')
-  expect(screen.getByLabelText('Name on passport')).toHaveAttribute('readonly')
+  expect(screen.getByLabelText('Passport surname')).toHaveAttribute('readonly')
+  expect(screen.getByLabelText('Passport given names')).toHaveAttribute('readonly')
   expect(screen.getByLabelText('Issuing country')).toHaveValue('')
   await userEvent.type(screen.getByLabelText('Passport number'),'FIXTURE')
   await enter('100003','Save changes')
   expect(patch).toHaveBeenCalledWith({passportNumber:'FIXTURE'},'v1',expect.any(AbortSignal),'100003')
 })
 
-it('uses a single passport field for a dependent when the verified service supports it', async () => {
+it.each(['split','combined'])('saves both passport parts for a dependent with an existing %s name', async kind => {
   vi.spyOn(MemberSubjectClient.prototype,'supportsPassportName','get').mockReturnValue(true)
   vi.spyOn(MemberSectionClient.prototype,'binding','get').mockReturnValue('a'.repeat(64))
-  const read = vi.spyOn(MemberSectionClient.prototype,'read').mockResolvedValue({etag:'v1',
-    values:{passportFamilyName:'VAN DER',passportGivenName:'LIN'}})
+  const values: Record<string, string> = kind === 'split'
+    ? {passportFamilyName:'VAN DER',passportGivenName:'LIN'}
+    : {passportName:'VAN DER ANG-YI'}
+  const read = vi.spyOn(MemberSectionClient.prototype,'read').mockResolvedValue({etag:'v1',values})
   const patch = vi.spyOn(MemberSectionClient.prototype,'patch').mockResolvedValue({version:'v2',operationId:'op',expiresAt:expiry})
   page()
   await enter('100001','Verify and choose person')
@@ -301,10 +304,14 @@ it('uses a single passport field for a dependent when the verified service suppo
   await enter('100002','Read selected details')
   expect(read.mock.calls[0][0]).toContain('passportName')
   expect(read.mock.calls[0][0]).not.toContain('passportAlias')
-  const input = await screen.findByLabelText('Name on passport')
-  expect(input).toHaveValue('VAN DER LIN')
-  fireEvent.change(input, {target:{value:'LIN,  ANG-YI'}})
+  const surname = await screen.findByLabelText('Passport surname')
+  const input=screen.getByLabelText('Passport given names')
+  expect(surname).toHaveValue(values.passportFamilyName ?? '')
+  expect(input).toHaveValue(values.passportGivenName ?? '')
+  expect(screen.queryByText('VAN DER ANG-YI')).toBeNull()
+  fireEvent.change(surname,{target:{value:'VAN DER'}})
+  fireEvent.change(input,{target:{value:'ANG-YI'}})
   await enter('100003','Save changes')
-  expect(patch).toHaveBeenCalledWith({passportName:'LIN,  ANG-YI',passportFamilyName:null,passportGivenName:null},
+  expect(patch).toHaveBeenCalledWith({passportName:'VAN DER ANG-YI',passportFamilyName:'VAN DER',passportGivenName:'ANG-YI'},
     'v1',expect.any(AbortSignal),'100003')
 })

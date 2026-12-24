@@ -1,5 +1,5 @@
 import { PassportNameField } from '../components/PassportNameField'
-import { passportNameKeys, passportNamePatch, validPassportName } from '../lib/passport-name'
+import { invalidPassportNamePatch, passportNameDraftKeys, passportNameKeys, passportNamePatch } from '../lib/passport-name'
 import { validMemberName, validBirthday } from '../lib/member-quality'
 import type { PassportReading } from '../lib/passport-mrz'
 import './profile-sections.css'
@@ -389,7 +389,7 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
       values[k] !== undefined && values[k].trim() !== (editor?.original[k] ?? ''))
     .map(k => [k, values[k].trim() || null]))
   if (section === 'travel' && passportNameEnabled) Object.assign(changes, passportNamePatch(values, editor?.original))
-  const invalidName = !!changes.passportName && !validPassportName(values.passportName)
+  const invalidName = invalidPassportNamePatch(changes)
   const dirty = !!draft || invalidName || !!Object.keys(changes).length
   // The client also marks the receipt pending while a normal PUT is in flight.
   const pending = writing === 'reconcile' || (!writing && editor?.client.hasPendingWrite)
@@ -575,7 +575,8 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
     if (!invalidKey) return true
     const target = invalidKey === 'passportFamilyName' || invalidKey === 'passportGivenName' ? 'passportName' : invalidKey
     setInvalid(target)
-    document.querySelector<HTMLInputElement>(`input[name="${target}"]`)?.focus()
+    const field = target === 'passportName' ? 'passportFamilyName' : target
+    document.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus()
     return false
   }
   function chooseContact(id: string, value?: Preview) {
@@ -591,7 +592,9 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
   }
   function preserveDraft() {
     if (!editor || !dirty) return
-    const edits = Object.fromEntries(Object.keys(changes).map(key => [key, values[key]]))
+    const keys = Object.keys(changes).filter(key => !passportNameKeys.includes(key))
+    if (Object.hasOwn(changes, 'passportName')) keys.push(...passportNameDraftKeys)
+    const edits = Object.fromEntries(keys.map(key => [key, values[key] ?? '']))
     setDraft(edits)
   }
   async function submit(clear = false) {
@@ -650,7 +653,11 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
   }
 
   const title = section === 'emergency' ? s.emergency : section === 'travel' ? t.travel : c.birth + ' / ' + c.address
-  const fieldLabel = (key:string) => key === 'emergencyLinkId' ? s.emergency : key === 'passportAlias' ? c.passportAlias : key === 'passportName' ? c.passportName : s[key as keyof typeof s]
+  function fieldLabel(key: string) {
+    if (key === 'emergencyLinkId') return s.emergency
+    if (key === 'passportAlias' || key === 'passportFamilyName' || key === 'passportGivenName') return c[key]
+    return s[key as keyof typeof s]
+  }
   // A manual draft may now replace a family source added on another device.
   // Name that change before offering the choice and again before the write.
   const savedFamilyContact = section === 'emergency' && !!editor?.original.emergencyLinkId
@@ -659,7 +666,7 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
     <Button onPress={() => setProblem(undefined)}>{m.retry}</Button></div> : <Skeleton label={m.loading} />
     : draft ? <>
       <p role="alert">{manualConflict ? t.familySourceConflict : m.conflict}</p>
-      <ul>{Object.keys(draft).map(key => <li key={key}>{fieldLabel(key)}</li>)}</ul>
+      <ul>{Object.keys(draft).filter(key => key !== 'passportNameBlank').map(key => <li key={key}>{fieldLabel(key)}</li>)}</ul>
       <Button onPress={() => restore(true)}>{manualConflict ? t.keepManual : m.keep}</Button>
       <Button variant="secondary" onPress={() => restore(false)}>{m.latest}</Button>
     </> : <>
@@ -718,7 +725,6 @@ function useSectionEditor({passportNameEnabled, person, lock, owner, send, sessi
     if (section === 'additional' && untouched('birthDate') && reading.birth) update('birthDate',reading.birth)
     if (section !== 'travel') return
     if (passportNameEnabled && reading.family && reading.given && passportNameKeys.every(untouched)) {
-      update('passportName',reading.family+' '+reading.given)
       update('passportFamilyName',reading.family)
       update('passportGivenName',reading.given)
     }

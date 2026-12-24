@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../i18n/locale-context'
 import { PassportScan } from './PassportScan'
@@ -7,7 +7,7 @@ import { scanPassport } from '../lib/passport-scan'
 vi.mock('../lib/passport-scan', () => ({scanPassport:vi.fn()}))
 const reading = {family:'EXAMPLE',given:'NAME',number:'TEST123',expiry:'2030-01-01'}
 
-it('automatically applies once to the latest available editor without a button',async()=>{
+it('applies once to the latest available editor after explicit acceptance',async()=>{
   const file = new File(['fixture'],'example.jpg')
   vi.mocked(scanPassport).mockResolvedValueOnce(reading)
   const first = vi.fn()
@@ -18,6 +18,9 @@ it('automatically applies once to the latest available editor without a button',
   await screen.findByText(/Waiting for the form/)
   expect(first).not.toHaveBeenCalled()
   rerender(view(latest,false))
+  const accept=await screen.findByRole('button',{name:'Use suggested values'})
+  expect(latest).not.toHaveBeenCalled()
+  fireEvent.click(accept)
   await screen.findByText(/Only empty fields were filled/)
   expect(latest).toHaveBeenCalledWith(reading)
   expect(screen.queryByRole('button')).toBeNull()
