@@ -137,8 +137,10 @@ jobs:
           VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
           VITE_SENTRY_ENVIRONMENT: production
           VITE_SENTRY_RELEASE: ${{ github.sha }}
+          VITE_APP_RELEASE_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           corepack pnpm build
+          grep -Fq "name=\"hhc-app-release\" content=\"${VITE_APP_RELEASE_ID}\"" dist/index.html
           if [[ "$SENTRY_BUILD_SOURCEMAPS" == true ]]; then
             corepack pnpm exec sentry-cli sourcemaps inject dist
             [[ "$(az acr show -n alive --query anonymousPullEnabled -o tsv --only-show-errors)" == false ]] || exit 1
@@ -210,15 +212,21 @@ jobs:
             --content-cache-control "no-cache, no-store, must-revalidate" \
             --auth-mode login \
             --only-show-errors --output none
-      - name: Verify static origin
+      - name: Verify static origin and public entry
         run: |
           base_url="https://${STORAGE_ACCOUNT}.blob.core.windows.net/${STORAGE_CONTAINER}"
-          curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 5 \
-            "${base_url}/index.html" | grep -Fq '<div id="root"></div>'
+          for origin in "$base_url" https://account.alive.org.tw; do
+            curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 5 \
+              "${origin}/index.html" -o "$RUNNER_TEMP/live-index.html"
+            cmp "$RUNNER_TEMP/index.html" "$RUNNER_TEMP/live-index.html"
+          done
           asset_path="$(sed -n 's/.*src="\/\(assets\/[^"]*\.js\)".*/\1/p' "$RUNNER_TEMP/index.html" | head -1)"
           test -n "$asset_path"
           curl --fail --silent --show-error --head "${base_url}/${asset_path}" >/dev/null
-      - name: Restore previous index
+      - name: Publish and verify version after the entry is live
+        id: publish_version
+        run: bash scripts/static-version.sh publish "$RUNNER_TEMP/index.html" https://account.alive.org.tw
+      - name: Restore previous index and version
         if: ${{ failure() && steps.publish.outcome != 'skipped' }}
         run: |
           if [[ "$PREVIOUS_INDEX_EXISTS" == "true" ]]; then
@@ -238,6 +246,9 @@ jobs:
               --name index.html \
               --auth-mode login \
               --only-show-errors --output none
+          fi
+          if [[ '${{ steps.publish_version.outcome }}' != skipped ]]; then
+            bash scripts/static-version.sh restore "$RUNNER_TEMP/previous-index.html" https://account.alive.org.tw
           fi
 
   upload_sourcemaps:

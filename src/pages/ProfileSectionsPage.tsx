@@ -1,3 +1,4 @@
+import { useReleaseHold } from '../lib/use-release-hold'
 import { PassportNameField } from '../components/PassportNameField'
 import { passportNameKeys, passportNamePatch, validPassportName } from '../lib/passport-name'
 import { validDependentFullName, validMemberName, validBirthday } from '../lib/member-quality'
@@ -36,6 +37,7 @@ export function ProfileSectionsPage({ owner, send, allowed, photoEnabled }: { al
   const [masked, setMasked] = useState(document.hidden)
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState('')
+  useReleaseHold(Boolean(editor || pending || photo || busy || problem === 'uncertain'))
   const controller = useRef<AbortController | null>(null)
   const nameSupported = category === 'dependent_basic' && directory.supportsSingleName
   const fullSupported = category === 'dependent_basic' && directory.supportsDependentFullName

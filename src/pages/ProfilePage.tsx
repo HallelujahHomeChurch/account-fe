@@ -9,7 +9,7 @@ import { memberSaveMessages } from '../i18n/member-save'
 import { memberDetailsMessages } from '../i18n/member-details'
 
 import { memberDeadline } from '../lib/member-deadline'
-import { useProfileUpdate } from '../lib/profile-update'
+import { useReleaseHold } from '../lib/use-release-hold'
 import { useAuth } from '../auth/auth-context'
 import { ProfileAvatarEditor } from '../components/ProfileAvatarEditor'
 import { LanguageSelector } from '../components/LanguageSelector'
@@ -43,7 +43,7 @@ export function ProfilePage({ capabilities, familyEnabled = false, memberDetails
   const [reloadOnly, setReloadOnly] = useState<'saved' | 'uncertain'>()
   const [error, setError] = useState('')
   const profile = auth.profile
-  useProfileUpdate(!!profile && !auth.isBootstrapping && !isNameDialogOpen)
+  useReleaseHold(auth.isBootstrapping || isNameDialogOpen || nameBusy || reloadOnly === 'uncertain')
 
   useEffect(() => {
     if (!profile && auth.accessToken && !auth.isBootstrapping) {

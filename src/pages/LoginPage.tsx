@@ -15,6 +15,7 @@ import { LanguageSelector } from '../components/LanguageSelector'
 import { SocialAuthOptions } from '../components/SocialAuthOptions'
 import { Turnstile } from '../components/Turnstile'
 import { useLoginController } from '../features/login/useLoginController'
+import { useReleaseHold } from '../lib/use-release-hold'
 
 export function LoginPage() {
   const {
@@ -24,6 +25,7 @@ export function LoginPage() {
     turnstileAttempt, turnstileSiteKey, passwordDisabled, handleTurnstileToken,
     submitLogin, submitMfa, recover,
   } = useLoginController()
+  useReleaseHold(loading || isSubmitting || Boolean(challenge))
 
   if (loading) {
     return <BrandLoadingScreen label={t.profile.loading} />
