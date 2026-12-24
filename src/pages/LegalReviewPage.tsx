@@ -1,3 +1,4 @@
+import { useReleaseHold } from '../lib/use-release-hold'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { legalContinuation } from '../lib/legal-continuation'
 import { Button } from '@hallelujahhomechurch/ui'
@@ -29,6 +30,7 @@ export function LegalReviewPage() {
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState(false)
   const [pending, setPending] = useState(false)
+  useReleaseHold(pending || accepted)
   const [revision, setRevision] = useState(0)
   const requestSequence = useRef(0)
   useEffect(() => {

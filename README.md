@@ -306,16 +306,16 @@ The public website owns event registration. Account has no event routes,
 return links or redirects. Old event bookmarks use the normal unknown-route
 fallback. Release the website and Gateway support before this removal.
 
-## Profile release detection
+## Frontend release detection
 
-The production personalization and member details pages compare the hashed
-Vite entry with a credential-free, uncached GET of the profile shell after
-30 seconds of inactivity and then at most every five minutes. Resume and
-focus also check when due. Editing, unsaved changes, file selection, open
-dialogs and pending writes defer the update. Reload preserves the current URL.
-A ten-minute per-tab guard prevents loops during rollout or rollback.
-No new endpoint or service worker is required. Older tabs without this logic
-need one normal navigation or refresh to pick up the first release.
+The Account entry checks `GET /version` every three minutes while visible, and on
+return or reconnect when due. The JSON probe is published only after the live
+HTML entry is verified. A changed version is confirmed against `/index.html`
+before any refresh. Checks omit credentials and referrers and bypass caches. A confirmed artifact change triggers
+one same-URL document reload, deferred while an authentication step, editor,
+or pending operation is protected. A per-tab transition guard prevents loops.
+Dedicated recovery/handoff flows keep their own navigation. The separate Booking
+site is unchanged. A tab opened before this monitor ships needs a fresh document.
 
 ### Passport recognition
 

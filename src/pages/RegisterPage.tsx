@@ -1,3 +1,4 @@
+import { useReleaseHold } from '../lib/use-release-hold'
 import { LegalDocuments } from '../components/LegalDocuments'
 import { useCommonLegalReview } from '../components/useCommonLegalReview'
 import { Button, FieldError, Form, Input, Label, TextField } from '@hallelujahhomechurch/ui'
@@ -39,6 +40,7 @@ export function RegisterPage() {
   const [turnstileSiteKey] = useState(() => readRuntimeConfig().turnstileSiteKey ?? '')
   const { capabilities, error: capabilitiesError, retry: retryCapabilities } = useAuthCapabilitiesState()
   const [policyAccepted, setPolicyAccepted] = useState(false)
+  useReleaseHold(isSubmitting || Boolean(password || confirmation) || policyAccepted)
   const policy = capabilities?.policy
   const legalReview = useCommonLegalReview(policy)
   useEffect(() => { setPolicyAccepted(false) }, [locale, policy?.terms_version, policy?.privacy_notice_version, legalReview.snapshot?.snapshotId])

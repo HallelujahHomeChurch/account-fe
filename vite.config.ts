@@ -11,6 +11,15 @@ const accountGatewayProxy = process.env.VITE_ACCOUNT_GATEWAY_PROXY_TARGET
 export default defineConfig({
   plugins: [
     react(),
+    {
+      name: 'hhc-release-marker',
+      transformIndexHtml() {
+        const release = process.env.VITE_APP_RELEASE_ID
+        return release && /^[a-zA-Z0-9_-]{8,100}$/.test(release)
+          ? [{tag: 'meta', attrs: {name: 'hhc-app-release', content: release}, injectTo: 'head'}]
+          : []
+      },
+    },
     // Ship only the trained data and notices, never the third-party reader UI.
     {
       name: 'passport-model',

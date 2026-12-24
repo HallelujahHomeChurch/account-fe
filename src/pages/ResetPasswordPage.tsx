@@ -7,6 +7,7 @@ import { useLocale } from '../i18n/locale-context'
 import { LanguageSelector } from '../components/LanguageSelector'
 import { authErrorMessage, isStrongPassword } from '../auth/auth-form'
 import { AuthResultState } from '../components/AuthResultState'
+import { useReleaseHold } from '../lib/use-release-hold'
 
 export function ResetPasswordPage() {
   const auth = useAuth()
@@ -23,6 +24,8 @@ export function ResetPasswordPage() {
     }
   })
   const isInvalidLink = !resetLink.email || !resetLink.token
+  // The one-time link is already captured in memory and removed from the URL.
+  useReleaseHold(isSubmitting || (!isInvalidLink && !isComplete))
 
   useEffect(() => {
     if (!window.location.hash) return

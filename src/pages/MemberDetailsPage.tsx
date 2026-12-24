@@ -14,7 +14,7 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, type RefObject,
 import { Link, Navigate, UNSAFE_DataRouterContext } from 'react-router-dom'
 import { MobileNumberField } from '../components/MobileNumberField'
 import { isPossibleMobile, normalizeMobile, splitMobile } from '../lib/mobile-number'
-import { useProfileUpdate } from '../lib/profile-update'
+import { useReleaseHold } from '../lib/use-release-hold'
 import { useAuth } from '../auth/auth-context'
 import { useLocale } from '../i18n/locale-context'
 import { memberDetailsMessages } from '../i18n/member-details'
@@ -228,7 +228,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       window.removeEventListener('pagehide', reserve, true)
     }
   }, [masked, selfEnabled])
-  useProfileUpdate(state === 'ready' && !unsaved && !suspended && !editor?.pending)
+  useReleaseHold(unsaved || saving || Boolean(editor?.pending))
   const request = useRef<AbortController | null>(null)
   useEffect(() => {
     if (!unsaved && !saving) return
