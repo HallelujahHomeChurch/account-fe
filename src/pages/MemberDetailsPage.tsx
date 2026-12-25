@@ -499,7 +499,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
         <Button onPress={() => setRevision((n) => n + 1)}>{t.retry}</Button>
       ) : null}
       {latest && (
-        <div>
+        <div className="member-conflict-box mb-4">
           <ul>
             {detailFields
               .filter((key) => editor && normalized(editor)[key] !== (latest.details ?? empty)[key])
@@ -507,32 +507,118 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
                 <li key={key}>{t[key]}</li>
               ))}
           </ul>
-          <Button onPress={() => choose(true)}>{t.keep}</Button>
-          <Button onPress={() => choose(false)}>{t.latest}</Button>
+          <div className="member-conflict-actions">
+            <Button onPress={() => choose(true)}>{t.keep}</Button>
+            <Button variant="secondary" onPress={() => choose(false)}>{t.latest}</Button>
+          </div>
         </div>
       )}
       {state === 'loading' ? (
         <Skeleton className="account-page-skeleton" label={t.loading} />
       ) : editor ? (
         <Form onSubmit={event => submit(event, slots)} autoComplete="off">
-          <fieldset disabled={disabled} className="member-details-fields">
+          {slots ? <>
+            <fieldset disabled={disabled} className="m-0 border-0 p-0">
+              <legend className="sr-only">{t.title}</legend>
+              <div className="member-split-row">
+                <div className="member-split-aside">
+                  <h3>{labels.basic}</h3>
+                  {editor.etag && <div className="member-split-aside-actions">
+                    <AlertDialog title={labels.clearBasic} description={labels.confirmBasic}
+                      trigger={<Button variant="ghost" aria-label={labels.clearBasic} isDisabled={disabled}>{t.remove}</Button>}
+                      closeLabel={authLabels.cancel} cancelLabel={authLabels.cancel} confirmLabel={t.remove}
+                      onConfirm={() => write(null)} />
+                  </div>}
+                </div>
+                <div className="member-split-body">
+                  <div className="member-details-fields">
+                    {!singleEnabled && (editor.fields.singleName ?? null) !== (editor.original.singleName ?? null) &&
+                      <div className="member-wide member-callout member-callout--warning">
+                        <p className="m-0">{t.namePaused}</p>
+                        <div><Button type="button" variant="secondary" isDisabled={disabled} onPress={() => {
+                          const fields = { ...editor.fields, familyName: editor.original.familyName, givenName: editor.original.givenName }
+                          if (editor.original.singleName === undefined) delete fields.singleName
+                          else fields.singleName = editor.original.singleName
+                          edit({ ...editor, fields })
+                        }}>{t.restoreName}</Button></div>
+                      </div>}
+                    {(singleEnabled || editor.fields.singleName != null) &&
+                      <SingleNameChoice single={editor.fields.singleName != null} disabled={disabled || !singleEnabled}
+                        change={single => edit({ ...editor, fields: { ...editor.fields,
+                          singleName: single ? editor.original.singleName ?? '' : null,
+                          familyName: single ? null : editor.original.familyName,
+                          givenName: single ? null : editor.original.givenName,
+                        } })} />}
+                    {(['familyName', 'givenName', 'singleName', 'gender', 'identityDocument'] as const)
+                      .filter(field => field === 'singleName' ? editor.fields.singleName != null :
+                        field === 'familyName' || field === 'givenName' ? editor.fields.singleName == null : true)
+                      .map((field) =>
+                      field === 'gender' ? (
+                        <div className="member-person-row" key={field}>
+                        {slots.birth}
+                        <MemberGenderSelect
+                          value={editor.fields.gender}
+                          isDisabled={disabled}
+                          onChange={gender => edit({ ...editor, genderEdited: true, fields: { ...editor.fields, gender } })}
+                        />
+                        </div>
+                      ) : (
+                        <TextField
+                          key={field}
+                          className={field === 'identityDocument' ? 'member-identity' : undefined}
+                          isDisabled={field === 'singleName' && !singleEnabled}
+                          name={field}
+                          type="text"
+                          value={editor.fields[field] ?? ''}
+                          isInvalid={invalid === field}
+                          onChange={(value) => edit({ ...editor, fields: { ...editor.fields, [field]: field === 'singleName' ? value : value || null } })}
+                          autoComplete="off"
+                        >
+                          <Label>{t[field]}</Label>
+                          <Input aria-describedby={field === 'identityDocument'
+                            ? invalid === field ? 'member-id-hint member-field-help' : 'member-id-hint'
+                            : invalid === field ? 'member-field-help' : undefined} />
+                          {field === 'identityDocument' && <span id="member-id-hint" className="text-sm text-[var(--color-muted)]">{t.idHint}</span>}
+                          {invalid === field && (
+                            <span id="member-field-help" className="form-error">
+                              {field === 'identityDocument' ? t.idFormat : t.invalid}
+                            </span>
+                          )}
+                        </TextField>
+                      ),
+                    )}
+                    <div className="member-wide">{slots.feedback}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="member-split-row">
+                <div className="member-split-aside">
+                  <h3>{cards.contact}</h3>
+                </div>
+                <div className="member-split-body">
+                  <MobileNumberField
+                    draft={editor.phone}
+                    isDisabled={disabled}
+                    invalid={invalid === 'mobile'}
+                    onDirty={(phone) => edit({ ...editor, phone })}
+                  />
+                  <div className="member-wide">{slots.address}</div>
+                </div>
+              </div>
+            </fieldset>
+            {slots.emergency}
+          </> : <fieldset disabled={disabled} className="member-details-fields">
             <legend className="sr-only">{t.title}</legend>
-            {slots && <div className="member-wide flex flex-wrap items-center justify-between gap-2">
-              <h3>{labels.basic}</h3>
-              {editor.etag && <AlertDialog title={labels.clearBasic} description={labels.confirmBasic}
-                trigger={<Button variant="ghost" aria-label={labels.clearBasic} isDisabled={disabled}>{t.remove}</Button>}
-                closeLabel={authLabels.cancel} cancelLabel={authLabels.cancel} confirmLabel={t.remove}
-                onConfirm={() => write(null)} />}
-            </div>}
             {!singleEnabled && (editor.fields.singleName ?? null) !== (editor.original.singleName ?? null) &&
-              <div className="member-wide">
-                <p>{t.namePaused}</p>
-                <Button type="button" variant="secondary" isDisabled={disabled} onPress={() => {
+              <div className="member-wide member-callout member-callout--warning">
+                <p className="m-0">{t.namePaused}</p>
+                <div><Button type="button" variant="secondary" isDisabled={disabled} onPress={() => {
                   const fields = { ...editor.fields, familyName: editor.original.familyName, givenName: editor.original.givenName }
                   if (editor.original.singleName === undefined) delete fields.singleName
                   else fields.singleName = editor.original.singleName
                   edit({ ...editor, fields })
-                }}>{t.restoreName}</Button>
+                }}>{t.restoreName}</Button></div>
               </div>}
             {(singleEnabled || editor.fields.singleName != null) &&
               <SingleNameChoice single={editor.fields.singleName != null} disabled={disabled || !singleEnabled}
@@ -546,8 +632,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
                 field === 'familyName' || field === 'givenName' ? editor.fields.singleName == null : true)
               .map((field) =>
               field === 'gender' ? (
-                <div className={slots ? 'member-person-row' : undefined} key={field}>
-                {slots?.birth}
+                <div key={field}>
                 <MemberGenderSelect
                   value={editor.fields.gender}
                   isDisabled={disabled}
@@ -579,44 +664,42 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
                 </TextField>
               ),
             )}
-            {slots && <><div className="member-wide">{slots.feedback}</div>
-              <h3 className="member-subsection">{cards.contact}</h3></>}
             <MobileNumberField
               draft={editor.phone}
               isDisabled={disabled}
               invalid={invalid === 'mobile'}
               onDirty={(phone) => edit({ ...editor, phone })}
             />
-            {slots && <div className="member-wide">{slots.address}</div>}
-          </fieldset>
-          {slots?.emergency}
+          </fieldset>}
           {invalid && invalid !== 'mobile' && (
-            <p role="alert" className="form-error">
+            <p role="alert" className="form-error mt-3">
               {t[invalid]} · {t.invalid}
             </p>
           )}
           {slots && showBreakdown && <MemberSaveResults results={results} />}
-          {/* Keep the submit button in place when the draft warning disappears. */}
-          <p className="text-sm text-[var(--color-muted)]" style={{ visibility: unsaved ? 'visible' : 'hidden' }}>
-            {memberSaveMessages[locale].timeout}
-          </p>
-          <div className="member-details-actions">
-            {slots ? <>
-              <Button type="submit" aria-busy={state === 'busy' || slots.busy} isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
-            </> : <>
-            <Button type="submit" isDisabled={disabled}>
-              {t.save}
-            </Button>
-            <Button
-              variant="ghost"
-              isDisabled={!editor.etag || state !== 'ready'}
-              onPress={() => {
-                if (window.confirm(t.confirm)) void write(null)
-              }}
-            >
-              {t.remove}
-            </Button>
-            </>}
+          <div className="member-card-footer">
+            {/* Keep the submit button in place when the draft warning disappears. */}
+            <p className="m-0 text-sm text-[var(--color-muted)]" style={{ visibility: unsaved ? 'visible' : 'hidden' }}>
+              {memberSaveMessages[locale].timeout}
+            </p>
+            <div className="member-details-actions">
+              {slots ? <>
+                <Button type="submit" aria-busy={state === 'busy' || slots.busy} isDisabled={disabled || (!dirty && !slots.dirty)}>{cards.save}</Button>
+              </> : <>
+              <Button type="submit" isDisabled={disabled}>
+                {t.save}
+              </Button>
+              <Button
+                variant="ghost"
+                isDisabled={!editor.etag || state !== 'ready'}
+                onPress={() => {
+                  if (window.confirm(t.confirm)) void write(null)
+                }}
+              >
+                {t.remove}
+              </Button>
+              </>}
+            </div>
           </div>
         </Form>
       ) : null}
@@ -637,7 +720,7 @@ export function MemberDetailsPage({ accessRetry, visibleSession, draft, familyEn
       </div>}
       {selfEnabled && owner && editor?.session && send ? (
         <SelfProfileSections key={editor.session} owner={owner} session={editor.session}
-          onResult={onResult} basicBusy={state !== 'ready'}
+          onResult={onResult} basicBusy={state !== 'ready'} basicDirty={dirty}
           paused={suspended || state === 'loading' || state === 'failed'} photoEnabled={photoEnabled}
           fillGender={gender => {
             if (state === 'ready' && editor.fields.gender === null && !editor.genderEdited) edit({...editor, fields:{...editor.fields, gender}})

@@ -33,13 +33,14 @@ export function PassportScan({file,apply,disabled}:{
     return ()=> request.abort()
   },[file])
 
+  const scanState = !result ? 'loading' : result === 'done' ? 'done' : result === 'failed' ? 'failed' : 'waiting'
   return <div className="grid gap-2">
-    <p role="status" aria-busy={!result}>
+    <p role="status" aria-busy={!result} className={result === 'skipped' ? undefined : 'member-scan-status'} data-state={scanState}>
       {!result ? loading : result === 'done' ? done : result === 'skipped' ? '' :
         result === 'failed' ? failed : disabled ? waiting : review}
     </p>
-    {result && typeof result !== 'string' && !disabled && <div data-sentry-block="" data-sentry-mask="">
-      <dl className="grid gap-1 break-words sm:grid-cols-2">
+    {result && typeof result !== 'string' && !disabled && <div data-sentry-block="" data-sentry-mask="" className="member-sync-card">
+      <dl className="grid gap-1 break-words sm:grid-cols-2 m-0">
         {[
           [labels.passportFamilyName,result.family],
           [labels.passportGivenName,result.given],
@@ -49,10 +50,12 @@ export function PassportScan({file,apply,disabled}:{
           [labels.issuer,result.issuer && passportCountryName(locale,result.issuer)],
           [labels.birth,result.birth],
           [member.gender,result.gender && member[result.gender]],
-        ].map(([label,value]) => value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        ].map(([label,value]) => value && <div key={label}><dt className="text-xs text-[var(--color-muted)]">{label}</dt><dd className="m-0 text-sm font-medium">{value}</dd></div>)}
       </dl>
-      <Button onPress={() => {apply(result);setScan({file,result:'done'})}}>{applyCopy}</Button>
-      <Button variant="ghost" onPress={() => setScan({file,result:'skipped'})}>{skip}</Button>
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Button onPress={() => {apply(result);setScan({file,result:'done'})}}>{applyCopy}</Button>
+        <Button variant="ghost" onPress={() => setScan({file,result:'skipped'})}>{skip}</Button>
+      </div>
     </div>}
   </div>
 }

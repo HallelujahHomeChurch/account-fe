@@ -18,6 +18,7 @@ type Change = FamilyLinkInput | { action: 'share'; linkId: string; sharing: bool
 type Props = {
   client: AccountApi['family']
   contacts?: FamilyContacts
+  hidden?: boolean
   onMutation?: () => void
   onPendingChange?: (count: number) => void
 }
@@ -32,7 +33,7 @@ function currentLinks({ items, discoverable, notice, expired }: View): View {
   }
 }
 
-export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: Props) {
+export function FamilyLinks({ client, contacts, hidden, onPendingChange, onMutation }: Props) {
   const { locale, messages } = useLocale()
   const t = familyLinkMessages[locale]
   const common = familyMessages[locale]
@@ -172,7 +173,7 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
   function renderLink(row: FamilyLink) {
     const { linkId, state, expiresAt } = row
     const label = state === 'invited' ? t.invited : familyLabel(row, view?.items ?? [], t.member)
-    return <section key={linkId} aria-label={label} data-expires={expiresAt} className="flex flex-wrap items-center gap-2 border-t border-[var(--color-line)] pt-3">
+    return <section key={linkId} aria-label={label} data-expires={expiresAt} data-state={state} className="member-family-item">
       <div className="flex min-w-0 flex-auto items-center gap-2">
         <Avatar size="sm" name={row.displayName || '?'} className="bg-[var(--color-primary-soft)]! text-[var(--color-primary-solid)]!" />
         <div className="min-w-0">
@@ -210,33 +211,39 @@ export function FamilyLinks({ client, contacts, onPendingChange, onMutation }: P
     </section>
   }
 
-  return <Card aria-busy={!view && !issue} id="family" tabIndex={-1} data-sentry-block data-sentry-mask className="panel-card settings-card min-w-0 wrap-anywhere">
-    <Card.Content className="grid min-w-0 gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="inline-flex items-center gap-2 text-xl font-semibold" ref={heading} tabIndex={-1}>
-          <UsersRound size={22} aria-hidden className="text-[var(--color-primary-solid)]" />{contacts ? common.members : t.title}
+  return <Card hidden={hidden} aria-busy={!view && !issue} id="family" tabIndex={-1} data-sentry-block data-sentry-mask className="panel-card settings-card member-tab-panel min-w-0 wrap-anywhere">
+    <Card.Header>
+      <div className="member-card-header-row">
+        <h2 className="member-card-title" ref={heading} tabIndex={-1}>
+          <UsersRound size={20} aria-hidden />{contacts ? common.members : t.title}
         </h2>
         {view && <Dialog isDismissable={false} title={t.invite} closeLabel={messages.security.cancel}
           trigger={<Button variant="secondary"><Plus size={16} aria-hidden />{t.invite}</Button>}>
           <LinkForm canShare={!!contacts} change={change} client={view.discoverable === undefined ? undefined : client} />
         </Dialog>}
       </div>
-      {issue && !view ? <>
-        <p role="alert">{t[issue]}</p>
-        <Button onPress={() => change()}>{common.retry}</Button>
-      </> : !view ? <Skeleton className="account-page-skeleton" label={messages.profile.loading} /> : <>
-        <p className="text-sm text-[var(--color-muted)]">{t.hint}</p>
-        <div role="status" className="empty:hidden">
-          {issue && <p>{t[issue]} <Button variant="ghost" onPress={() => change()}>{common.retry}</Button></p>}
-          {view.notice && <p>{t[view.notice]}</p>}
-          {view.expired && <p>{t.expired}</p>}
+    </Card.Header>
+    <Card.Content className="grid min-w-0 gap-4">
+      {issue && !view ? <div role="alert" className="member-callout member-callout--danger">
+        <p className="m-0">{t[issue]}</p>
+        <div><Button onPress={() => change()}>{common.retry}</Button></div>
+      </div> : !view ? <Skeleton className="account-page-skeleton" label={messages.profile.loading} /> : <>
+        <p className="m-0 text-sm text-[var(--color-muted)]">{t.hint}</p>
+        <div role="status" className="empty:hidden grid gap-2">
+          {issue && <p className="member-callout member-callout--danger m-0">{t[issue]} <Button variant="ghost" onPress={() => change()}>{common.retry}</Button></p>}
+          {view.notice && <p className="member-callout member-callout--success m-0">{t[view.notice]}</p>}
+          {view.expired && <p className="member-callout member-callout--warning m-0">{t.expired}</p>}
         </div>
-        {!view.items.length && <p className="text-sm text-[var(--color-muted)]">{t.noFamily}</p>}
+        {!view.items.length && <p className="m-0 text-sm text-[var(--color-muted)]">{t.noFamily}</p>}
         {(['received','relatives','outgoing'] as const).map(group=>{
           const rows = view.items.filter(row=>(row.state==='confirm' ? 'received' : row.state==='linked' ? 'relatives' : 'outgoing')===group)
-          return rows.length > 0 && <div key={group} className="grid gap-3 min-w-0">
-            <h3 className="text-sm font-semibold text-[var(--color-muted)]">{t[group]} · {rows.length}</h3>
-            {rows.map(renderLink)}
+          return rows.length > 0 && <div key={group} className="member-split-row">
+            <div className="member-split-aside">
+              <h3>{t[group]} · {rows.length}</h3>
+            </div>
+            <div className="member-split-body">
+              {rows.map(renderLink)}
+            </div>
           </div>
         })}
       </>}

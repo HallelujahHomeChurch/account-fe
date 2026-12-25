@@ -16,6 +16,7 @@ const person = { subjectId: crypto.randomUUID(), kind: 'self' as const }
 const session = 'a'.repeat(64)
 const receipt = { version: crypto.randomUUID(), operationId: crypto.randomUUID(), expiresAt: 1_900_000_000 }
 const click = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
+const openTab = async (name: string | RegExp) => userEvent.click(await screen.findByRole('link', { name }))
 const set = async (name: string, value: string) => fireEvent.change(await screen.findByLabelText(name), { target: { value } })
 async function save() {
   await click('Save personal details')
@@ -152,8 +153,9 @@ it('keeps an overlapping passport success and personal failure distinguishable',
     fail = () => reject(new MemberDetailsError('unavailable', 503, false))
   }))
   await set('Given name','Draft')
-  await set('Passport number','Draft')
   await save()
+  await openTab('Passport and documents')
+  await set('Passport number','Draft')
   await click('Save passport details')
   expect(await screen.findByText('Saved')).toHaveTextContent('Passport details')
   await act(async () => fail())
@@ -167,6 +169,7 @@ it('keeps an overlapping passport success and personal failure distinguishable',
 it('waits for the passport receipt version before showing a separate toast', async () => {
   const {read, patch, saveBasic} = await page()
   await set('Given name','Unsaved')
+  await openTab('Passport and documents')
   await set('Passport number','Draft')
   let finish!: () => void
   read.mockImplementationOnce(() => new Promise(resolve => {
@@ -330,23 +333,36 @@ it.each([true, false])('exposes the full member form and navigation on mobile=%s
   expect(memberNav).toHaveAccessibleDescription('Family members · 1')
   for (const anchor of ['personal', 'family', 'passport']) {
     expect(document.querySelector(`.member-jumps a[href="#${anchor}"]`)).toBeVisible()
-    expect(document.getElementById(anchor)).toBeVisible()
   }
-  for (const label of ['Family name', 'Given name', 'Address', 'Contact name', 'Relationship', 'Phone', 'Passport number']) {
+  expect(document.getElementById('personal')).toBeVisible()
+  expect(document.getElementById('family')).not.toBeVisible()
+  expect(document.getElementById('passport')).not.toBeVisible()
+  for (const label of ['Family name', 'Given name', 'Address', 'Contact name', 'Relationship', 'Phone']) {
     expect(await screen.findByLabelText(label)).toBeVisible()
   }
   expect(screen.getByRole('group', {name:'Birth date'})).toBeVisible()
   expect(screen.queryByRole('group', {name:'Date of issue'})).toBeNull()
-  expect(screen.getByRole('group', {name:'Expiry date'})).toBeVisible()
   expect(document.querySelectorAll('.hhc-phone')).toHaveLength(2)
-  for (const field of ['identityDocument', 'mobile', 'passportFamilyName', 'passportGivenName', 'passportAlias']) {
+  for (const field of ['identityDocument', 'mobile']) {
+    expect(document.querySelector(`input[name="${field}"]`)).toBeVisible()
+  }
+  for (const name of [/Gender/, /Save personal details/]) {
+    expect(await screen.findByRole('button', {name})).toBeVisible()
+  }
+  await openTab(/Family members/)
+  expect(document.getElementById('family')).toBeVisible()
+  expect(await screen.findByText('Family A')).toBeVisible()
+  await openTab('Passport and documents')
+  expect(document.getElementById('passport')).toBeVisible()
+  expect(await screen.findByLabelText('Passport number')).toBeVisible()
+  expect(screen.getByRole('group', {name:'Expiry date'})).toBeVisible()
+  for (const field of ['passportFamilyName', 'passportGivenName', 'passportAlias']) {
     expect(document.querySelector(`input[name="${field}"]`)).toBeVisible()
   }
   expect(screen.getByLabelText('Choose photo')).toBeInTheDocument()
-  for (const name of [/Gender/, /Nationality/, /Issuing country/, /Save personal details/, /Save passport details/, /Choose photo/]) {
+  for (const name of [/Nationality/, /Issuing country/, /Save passport details/, /Choose photo/]) {
     expect(await screen.findByRole('button', {name})).toBeVisible()
   }
-  expect(await screen.findByText('Family A')).toBeVisible()
   if (mobile) {
     expect(nav.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['My account'])
     expect(nav.queryByRole('button', {name:'More'})).toBeNull()
@@ -403,13 +419,15 @@ it('rejects mixed subjects before reading or uploading additional data', async (
   expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load/)
   expect(read).not.toHaveBeenCalled()
   expect(perform).not.toHaveBeenCalled()
-  for (const id of ['personal','family','passport']) expect(document.getElementById(id)).toBeVisible()
+  expect(document.getElementById('personal')).toBeVisible()
   expect(screen.getByRole('button',{name:'Save personal details'})).toBeDisabled()
   expect(screen.queryByLabelText('Passport number')).toBeNull()
   await set('Family name','Draft')
   subjects.mockResolvedValue([person])
   fireEvent.click(within(screen.getByRole('alert')).getByRole('button'))
+  await openTab('Passport and documents')
   expect(await screen.findByLabelText('Passport number')).toBeVisible()
+  await openTab('Personal details')
   expect(screen.getByLabelText('Family name')).toHaveValue('Draft')
 })
 
@@ -435,18 +453,20 @@ it('preserves basic drafts while editing all text sections with the photo featur
   expect(saveBasic).toHaveBeenCalledOnce()
   expect(patch).toHaveBeenLastCalledWith({emergencyName:'Test',emergencyMobile:'+886900000000',emergencyRelationship:'Fixture'},'v2',expect.any(AbortSignal),null)
   expect(read).toHaveBeenCalledWith(selfTravelFields,expect.any(AbortSignal),null)
+  await openTab('Passport and documents')
   for (const label of ['Passport surname','Passport given names','Also known as (optional)','Passport number']) {
     expect(await screen.findByLabelText(label)).toBeVisible()
   }
   expect(screen.getByRole('group',{name:'Expiry date'})).toBeVisible()
   expect(screen.getByText('Nationality')).toBeVisible()
   expect(screen.getByText('Issuing country')).toBeVisible()
-  await userEvent.click(within(screen.getByRole('region',{name:'Passport details'})).getByRole('button',{name:'Clear passport details'}))
+  await click('Clear passport details')
   const dialog = await screen.findByRole('dialog', {name:'Clear passport fields?'})
   expect(patch).toHaveBeenCalledTimes(2)
   await userEvent.click(within(dialog).getByRole('button',{name:'Clear fields'}))
   expect(patch).toHaveBeenLastCalledWith(Object.fromEntries(selfTravelFields.map(key=>[key,null])),'v3',expect.any(AbortSignal),null)
   expect(subjects).toHaveBeenCalledTimes(1)
+  await openTab('Personal details')
   expect(await screen.findByLabelText('Given name')).toHaveValue('Unsaved')
 })
 
@@ -589,7 +609,7 @@ it('uses only the receipt to reconcile an uncertain write', async () => {
 
 it('uses a retention notice for a lifetime photo instead of exposing an artificial end date', async () => {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version: crypto.randomUUID(), expiresAt: 253402300799})
-  await page()
+  await page({path:'/profile/member-details#passport'})
   expect(await screen.findByText('Photo saved.')).toBeVisible()
   expect(await screen.findByText(/retention policy/)).toBeVisible()
   expect(screen.queryByText(/9999/)).toBeNull()
@@ -597,7 +617,7 @@ it('uses a retention notice for a lifetime photo instead of exposing an artifici
 
 it('keeps the single native photo input across the camera handoff and drops them after 90 seconds', async () => {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version: crypto.randomUUID()})
-  const {perform} = await page()
+  const {perform} = await page({path:'/profile/member-details#passport'})
   const fileInput = await screen.findByLabelText('Choose photo')
   expect(fileInput).toHaveAttribute('accept','image/*')
   expect(fileInput).not.toHaveAttribute('capture')
@@ -626,6 +646,8 @@ it('keeps the single native photo input across the camera handoff and drops them
 
 it.each([true,false])('rechecks consent and saves only a reference, shared = %s', async allowed => {
   const {patch,linkId} = await page({links:true,path:'/family'})
+  expect(document.getElementById('family')).toBeVisible()
+  await openTab('Personal details')
   vi.spyOn(FamilyContactClient.prototype,'list').mockResolvedValue([{linkId,sharing:false,available:true}])
   const contact = {name:'Synthetic Member',mobile:'+886900000000'}
   const get = vi.spyOn(FamilyContactClient.prototype,'get').mockResolvedValueOnce(contact)
@@ -649,11 +671,12 @@ it.each([true,false])('rechecks consent and saves only a reference, shared = %s'
 
 it('leaves new passport countries empty and omits both on a number-only save', async () => {
   const {patch} = await page({travel:''})
+  expect(screen.getByRole('button',{name:'Save personal details'})).toHaveTextContent('Save personal details')
+  expect(screen.getByRole('button',{name:'Clear basic details only'})).toHaveTextContent(/^Clear$/)
+  await openTab('Passport and documents')
   expect(await screen.findByRole('button',{name:/Nationality.*Select a country/})).toBeVisible()
   expect(screen.getByRole('button',{name:/Issuing country.*Select a country/})).toBeVisible()
-  expect(screen.getByRole('button',{name:'Save personal details'})).toHaveTextContent('Save personal details')
   expect(screen.getByRole('button',{name:'Save passport details'})).toBeDisabled()
-  expect(screen.getByRole('button',{name:'Clear basic details only'})).toHaveTextContent(/^Clear$/)
   expect(patch).not.toHaveBeenCalled()
   await set('Passport number','EXAMPLE')
   await click('Save passport details')
@@ -661,7 +684,7 @@ it('leaves new passport countries empty and omits both on a number-only save', a
 })
 
 it.each(["D'ANGELO", 'YI-EN', 'TWO  NAMES'])('saves the printed passport parts as one patch', async given => {
-  const {patch} = await page({travelNames:{passportFamilyName:'VAN DER LIN',passportGivenName:'ANNA'}})
+  const {patch} = await page({travelNames:{passportFamilyName:'VAN DER LIN',passportGivenName:'ANNA'},path:'/profile/member-details#passport'})
   expect(await screen.findByLabelText('Passport surname')).toHaveValue('VAN DER LIN')
   expect(screen.getByLabelText('Passport given names')).toHaveValue('ANNA')
   await set('Passport given names',given)
@@ -673,7 +696,7 @@ it.each(["D'ANGELO", 'YI-EN', 'TWO  NAMES'])('saves the printed passport parts a
 })
 
 it('does not promote a partial legacy name until the member confirms it', async () => {
-  const {patch} = await page({travelNames:{passportGivenName:'SOLO'}})
+  const {patch} = await page({travelNames:{passportGivenName:'SOLO'},path:'/profile/member-details#passport'})
   expect(await screen.findByLabelText('Passport given names')).toHaveValue('SOLO')
   expect(screen.getByRole('button',{name:'Save passport details'})).toBeDisabled()
   const confirm = screen.getByRole('checkbox',{name:'I checked the passport and confirm the surname is left blank'})
@@ -688,7 +711,7 @@ it('does not promote a partial legacy name until the member confirms it', async 
 })
 
 it('leaves name and alias untouched on an unrelated change', async () => {
-  const {patch} = await page({travelNames:{passportName:'LIN  ANN',passportAlias:'OTHER'}})
+  const {patch} = await page({travelNames:{passportName:'LIN  ANN',passportAlias:'OTHER'},path:'/profile/member-details#passport'})
   expect(await screen.findByText(/The saved passport name has no separate fields/)).toBeVisible()
   expect(screen.queryByText('LIN  ANN',{normalizer:value=>value})).toBeNull()
   expect(screen.queryByLabelText('Name on passport')).toBeNull()
@@ -707,6 +730,7 @@ it('keeps the selected family contact and passport draft through a brief backgro
   await click('Use contact')
   await screen.findByText('林小安')
   expect(screen.getAllByText('Younger sister').length).toBeGreaterThan(1)
+  await openTab('Passport and documents')
   await set('Passport number','Draft')
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
   fireEvent(document,new Event('visibilitychange'))
@@ -715,7 +739,9 @@ it('keeps the selected family contact and passport draft through a brief backgro
   fireEvent(document,new Event('visibilitychange'))
   fireEvent(window,new Event('focus'))
   expect(await screen.findByLabelText('Passport number')).toHaveValue('Draft')
+  await openTab(/Family members/)
   expect(await screen.findByText('Family A')).toBeVisible()
+  await openTab('Personal details')
   expect(await screen.findByText('林小安')).toBeVisible()
   await save()
   expect(get).toHaveBeenCalledTimes(4)
@@ -723,18 +749,19 @@ it('keeps the selected family contact and passport draft through a brief backgro
 })
 
 it('reloads all cards after page restoration without reusing an expired travel draft', async () => {
-  const {subjects} = await page({links:true})
+  const {subjects} = await page({links:true,path:'/profile/member-details#passport'})
   await set('Passport number','Old draft')
   fireEvent(window, new PageTransitionEvent('pagehide', {persisted:true}))
   expect(screen.queryByDisplayValue('Old draft')).toBeNull()
   fireEvent(window, new PageTransitionEvent('pageshow', {persisted:true}))
   expect(await screen.findByLabelText('Passport number')).toHaveValue('fixture')
+  await openTab(/Family members/)
   expect(await screen.findByText('Family A')).toBeVisible()
   expect(subjects).toHaveBeenCalledTimes(2)
 })
 
 it('preserves a legacy country instead of replacing it on a different edit', async () => {
-  const {patch} = await page({travel:'Legacy value'})
+  const {patch} = await page({travel:'Legacy value',path:'/profile/member-details#passport'})
   expect(await screen.findByText('Legacy value')).toBeVisible()
   expect(screen.getByRole('button',{name:/Nationality/})).not.toHaveTextContent('Taiwan')
   await set('Passport number','EXAMPLE')
@@ -789,7 +816,7 @@ it('masks other drafts on a failed basic refresh and restores them in the same s
 })
 
 it('does not replay an empty issuer over a concurrent passport', async () => {
-  const {read, patch} = await page({travel:''})
+  const {read, patch} = await page({travel:'',path:'/profile/member-details#passport'})
   await set('Passport number','EXAMPLE')
   patch.mockRejectedValueOnce(new MemberDetailsError('conflict',412))
   await click('Save passport details')
@@ -802,7 +829,7 @@ it('does not replay an empty issuer over a concurrent passport', async () => {
 })
 
 it('offers only matching countries while searching, including TWN and foreign passports', async () => {
-  const {patch} = await page({travel:''})
+  const {patch} = await page({travel:'',path:'/profile/member-details#passport'})
   await userEvent.click(await screen.findByRole('button',{name:/Issuing country/}))
   const input = await screen.findByRole('searchbox',{name:'Issuing country'})
   fireEvent.change(input,{target:{value:'TWN'}})
@@ -815,7 +842,7 @@ it('offers only matching countries while searching, including TWN and foreign pa
 })
 
 it('respects an explicit blank nationality when saving a new passport', async () => {
-  const {patch} = await page({travel:''})
+  const {patch} = await page({travel:'',path:'/profile/member-details#passport'})
   await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
   await userEvent.click(await screen.findByRole('option',{name:'Not provided'}))
   await set('Passport number','EXAMPLE')
@@ -824,7 +851,7 @@ it('respects an explicit blank nationality when saving a new passport', async ()
 })
 
 it.each([false,true])('keeps explicit blanks on a new passport retry without erasing concurrent countries, concurrent = %s', async concurrent => {
-  const {read,patch} = await page({travel:''})
+  const {read,patch} = await page({travel:'',path:'/profile/member-details#passport'})
   for (const name of [/Nationality/, /Issuing country/]) {
     await userEvent.click(await screen.findByRole('button',{name}))
     await userEvent.click(await screen.findByRole('option',{name:'Not provided'}))
@@ -920,7 +947,7 @@ it('ignores a delayed background response after switching to a manual draft', as
 })
 
 it('preserves unsaved passport fields when a section clear conflicts', async () => {
-  const {patch} = await page()
+  const {patch} = await page({path:'/profile/member-details#passport'})
   await set('Passport number','Unsaved')
   await set('Passport given names','NOT YET SAVED')
   await userEvent.click(screen.getByRole('checkbox',{name:'I checked the passport and confirm the surname is left blank'}))
@@ -937,7 +964,7 @@ it('preserves unsaved passport fields when a section clear conflicts', async () 
 })
 
 it('compares the receipt to the reloaded passport version before confirming a save', async () => {
-  const {read,patch} = await page()
+  const {read,patch} = await page({path:'/profile/member-details#passport'})
   await set('Passport number','Draft')
   read.mockResolvedValueOnce({etag:'other',values:{passportNumber:'Newer'}})
   await click('Save passport details')
@@ -950,7 +977,7 @@ it('compares the receipt to the reloaded passport version before confirming a sa
 })
 
 it('checks the original receipt version again on reload after a failed readback', async () => {
-  const {read,patch} = await page()
+  const {read,patch} = await page({path:'/profile/member-details#passport'})
   await set('Passport number','Draft')
   read.mockRejectedValueOnce(new MemberDetailsError('unavailable',503))
   await click('Save passport details')
@@ -966,7 +993,7 @@ it('checks the original receipt version again on reload after a failed readback'
 })
 
 it('saves explicitly selected Taiwan nationality without an issuer', async () => {
-  const {patch} = await page({travel:''})
+  const {patch} = await page({travel:'',path:'/profile/member-details#passport'})
   await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
   await userEvent.click(await screen.findByRole('option',{name:'Republic of China'}))
   await click('Save passport details')
@@ -985,7 +1012,7 @@ it('blocks an impossible manually entered emergency number before any personal w
 
 it('keeps explicit manual blanks when applying a scan and only fills untouched fields', async () => {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
-  const {patch} = await page()
+  const {patch} = await page({path:'/profile/member-details#passport'})
   const source = new File(['synthetic'],'test.jpg',{type:'image/jpeg'})
   vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockResolvedValue(source)
   vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue({
@@ -1032,6 +1059,7 @@ it('waits for the basic write before applying a scan', async () => {
   saveBasic.mockReturnValueOnce(new Promise(resolve => { finish=resolve }))
   await set('Given name','New')
   await save()
+  await openTab('Passport and documents')
   await userEvent.upload(await screen.findByLabelText('Choose photo'),source)
   expect(await screen.findByText(/Waiting for the form/)).toBeVisible()
   expect(screen.getByLabelText('Passport surname')).toHaveValue('')
@@ -1052,7 +1080,7 @@ it('explains that an unshared family contact was not saved', async () => {
 })
 
 it('saves a chosen nationality without writing an unselected issuer', async () => {
-  const {patch} = await page({travel:''})
+  const {patch} = await page({travel:'',path:'/profile/member-details#passport'})
   await userEvent.click(await screen.findByRole('button',{name:/Nationality/}))
   fireEvent.change(await screen.findByRole('searchbox',{name:'Nationality'}),{target:{value:'Japan'}})
   await userEvent.click(await screen.findByRole('option',{name:'Japan'}))
@@ -1086,7 +1114,7 @@ it.each([true,false])('requires an explicit source choice after a family contact
 
 async function passportScanner(travel: string, travelNames: Record<string,string> = {}) {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
-  const {patch} = await page({travel,travelNames})
+  const {patch} = await page({travel,travelNames,path:'/profile/member-details#passport'})
   vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockImplementation(async file => file)
   const scan = vi.spyOn(await import('../lib/passport-scan'),'scanPassport')
   const upload = async (name:string) => userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],name,{type:'image/jpeg'}))
@@ -1159,7 +1187,7 @@ it('finishes a basic clear interrupted before dispatch when there was no basic d
 async function savedPhotoPage(travel = 'TW', remainingMs?: () => number) {
   let status: PassportPhotoClient['status'] = {version:'photo-before',expiresAt:253402300799,remainingMs}
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockImplementation(() => status)
-  const {perform, patch} = await page({travel})
+  const {perform, patch} = await page({travel,path:'/profile/member-details#passport'})
   await screen.findByRole('button',{name:'Preview'})
   perform.mockImplementation(async action => {
     if (action === 'delete') status = {version:'photo-after'}
@@ -1206,7 +1234,7 @@ it('clears only the seven stored fields and keeps the saved photo available', as
 })
 
 it('hides the clear action for empty countries and unsaved input, but exposes it for saved nationality alone', async () => {
-  await page({travel:'',photo:false})
+  await page({travel:'',photo:false,path:'/profile/member-details#passport'})
   expect(await screen.findByLabelText('Passport number')).toBeVisible()
   expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
   await set('Passport number','draft')
@@ -1287,7 +1315,7 @@ it('never replays a photo delete interrupted while in flight', async () => {
 })
 
 it('reads back a confirmed clear without resubmitting or dropping a conflicting draft', async () => {
-  const {read, patch} = await page({photo:false})
+  const {read, patch} = await page({photo:false,path:'/profile/member-details#passport'})
   await set('Passport number','Unsaved')
   read.mockRejectedValueOnce(new MemberDetailsError('unavailable',503))
   await click('Clear passport details')
@@ -1363,7 +1391,7 @@ it('recovers focus when the only saved photo expires during confirmation', async
 })
 
 it('checks the receipt of an interrupted field clear without sending another patch', async () => {
-  const {patch,read} = await page({photo:false})
+  const {patch,read} = await page({photo:false,path:'/profile/member-details#passport'})
   const pending = new WeakSet<MemberSectionClient>()
   vi.spyOn(MemberSectionClient.prototype,'hasPendingWrite','get').mockImplementation(function(this:MemberSectionClient) {return pending.has(this)})
   patch.mockImplementationOnce(async function(this:MemberSectionClient) {
@@ -1458,4 +1486,22 @@ it('never overwrites a saved printed passport name with normalized MRZ text', as
   expect(screen.getByLabelText('Passport given names')).toHaveValue('')
   await click('Save passport details')
   expect(patch).toHaveBeenCalledWith({passportExpiry:'2030-01-01'},'v3',expect.any(AbortSignal),null)
+})
+
+it('focuses one section tab at a time and marks unsaved tabs without losing drafts', async () => {
+  await page({links:true})
+  const personalTab = screen.getByRole('link', { name: 'Personal details' })
+  const passportTab = screen.getByRole('link', { name: 'Passport and documents' })
+  expect(personalTab).toHaveAttribute('data-active', 'true')
+  expect(document.getElementById('personal')).toBeVisible()
+  expect(document.getElementById('passport')).not.toBeVisible()
+  await set('Given name', 'Draft')
+  expect(personalTab.querySelector('.member-tab-dot')).not.toBeNull()
+  await openTab('Passport and documents')
+  expect(passportTab).toHaveAttribute('data-active', 'true')
+  expect(document.getElementById('passport')).toBeVisible()
+  expect(document.getElementById('personal')).not.toBeVisible()
+  expect(personalTab.querySelector('.member-tab-dot')).not.toBeNull()
+  await openTab('Personal details')
+  expect(screen.getByLabelText('Given name')).toHaveValue('Draft')
 })

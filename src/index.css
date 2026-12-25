@@ -592,6 +592,12 @@ textarea::selection {
 
 .profile-settings {
   overflow-wrap: anywhere;
+  border-radius: 18px;
+  box-shadow: 0 2px 10px rgb(55 45 43 / 4%);
+}
+
+[data-theme="dark"] .profile-settings {
+  box-shadow: 0 4px 18px rgb(0 0 0 / 22%);
 }
 
 .profile-settings .settings-row {
@@ -1038,15 +1044,20 @@ textarea::selection {
 
 .status-pill {
   display: inline-flex;
-  min-height: 32px;
+  min-height: 28px;
   align-items: center;
   border-radius: 999px;
   background: var(--color-primary-soft);
   color: var(--color-primary-hover);
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 800;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 700;
   white-space: nowrap;
+}
+
+.status-pill[data-verified="true"] {
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
 .form-stack,

@@ -211,13 +211,15 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
 
   return <>
     {!selfService && <h2 className="font-bold">{person} · {t.title}</h2>}
-    <p>{t.hint}</p>
-    <p className="font-semibold" role="status">{selfService && file && busy ? labels.uploading : busy || resizing ? messages.profile.loading : status && (expiresAt
-      ? selfService ? (unconfirmedUpload || problem ? null : labels.retained) : t.until + ' ' + new Date(expiresAt * 1000).toLocaleString(locale)
-      : t.empty)}</p>
-    {selfService && status && !!expiresAt && !unconfirmedUpload && !problem && !busy && !resizing && <p>{labels.retentionPolicy}</p>}
-    {unconfirmedUpload && expiresAt && !busy && <p role="alert">{labels.unverifiedPhoto}</p>}
-    {problem && <p role="alert">{t[problem]}</p>}
+    <p className="m-0 text-sm text-[var(--color-muted)]">{t.hint}</p>
+    <div className="member-photo-status-row">
+      <p className="m-0 font-semibold text-sm" role="status">{selfService && file && busy ? labels.uploading : busy || resizing ? messages.profile.loading : status && (expiresAt
+        ? selfService ? (unconfirmedUpload || problem ? null : labels.retained) : t.until + ' ' + new Date(expiresAt * 1000).toLocaleString(locale)
+        : t.empty)}</p>
+      {selfService && status && !!expiresAt && !unconfirmedUpload && !problem && !busy && !resizing && <p className="m-0 text-xs text-[var(--color-muted)]">{labels.retentionPolicy}</p>}
+    </div>
+    {unconfirmedUpload && expiresAt && !busy && <p role="alert" className="member-callout member-callout--warning m-0">{labels.unverifiedPhoto}</p>}
+    {problem && <p role="alert" className="member-callout member-callout--danger m-0">{t[problem]}</p>}
     {status && <>
       {apply && <p className="text-sm text-[var(--color-muted)]">{scanCopy[locale][0]}</p>}
       <FileUploadField label={t.select} description={t.format} accept={selfService ? "image/*" : "image/jpeg,image/png"}
