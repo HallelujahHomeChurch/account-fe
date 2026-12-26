@@ -28,8 +28,8 @@ importers:
         specifier: 1.0.47
         version: 1.0.47
       '@hallelujahhomechurch/ui':
-        specifier: 1.1.89
-        version: 1.1.89(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 1.1.94
+        version: 1.1.94(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@sentry/react':
         specifier: 10.69.0
         version: 10.69.0(react@19.2.7)
@@ -209,8 +209,8 @@ packages:
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
 
-  '@hallelujahhomechurch/ui@1.1.89':
-    resolution: {integrity: sha512-j86qZ7pJxafmZf6YsfwnwpjptaDf7CUUoSKDf7se25YIdJ7ZJcCkw7jDpS7SRqCDBu1MZVIO6lV3T40986Y5hQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.89/bd3777f06cc1cadbc8e767dbec376f3f9c3cb1b8}
+  '@hallelujahhomechurch/ui@1.1.94':
+    resolution: {integrity: sha512-H8qe+HTe1mfgC0PPJnrmbmNb0jif3hIl5q1zmlfxWKQXUrfCYDyu9IJBNZn2FJm6Nve6XxdogINSPe6NWLvXtw==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.94/c8dc9d06403169fd419ad6df8b7a0b5599fab79e}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -1538,7 +1538,7 @@ snapshots:
 
   '@hallelujahhomechurch/preferences@1.0.47': {}
 
-  '@hallelujahhomechurch/ui@1.1.89(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@hallelujahhomechurch/ui@1.1.94(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@internationalized/date': 3.12.4
       hls.js: 1.7.3

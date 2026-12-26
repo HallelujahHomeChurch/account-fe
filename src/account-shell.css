@@ -54,12 +54,8 @@
   .account-header[data-search-open="true"] .mobile-shell-brand { visibility: hidden; }
   .account-search[data-expanded="true"] { position: absolute; inset: 0; padding: 12px 16px; background: var(--color-paper); }
   /* Overlay changes must not animate or flex-shrink the search back to zero. */
-  .account-search .hhc-expandable-search { flex: none; width: 44px; height: 44px; transition: none; }
-  .account-search .hhc-expandable-search__trigger,
-  .account-search .hhc-expandable-search__clear,
-  .account-search .hhc-expandable-search__close { width: 44px; height: 44px; }
-  .account-search .hhc-expandable-search__clear { right: 44px; }
-  .account-search .hhc-expandable-search__field input { font-size: 16px; padding-inline-end: 88px; }
+  .account-search .hhc-expandable-search { --hhc-search-action-size: 44px; flex: none; width: 44px; height: 44px; transition: none; }
+  .account-search .hhc-expandable-search__field input { font-size: 16px; }
   .account-search[data-expanded="true"] .hhc-expandable-search { width: 100%; max-width: none; }
   .account-layout { display: flex; flex-direction: column; min-height: 0; height: auto; overflow: visible; }
   .account-content { display: block; flex: 1 0 auto; height: auto; min-height: 0; overflow: visible; }
