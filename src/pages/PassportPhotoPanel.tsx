@@ -1,12 +1,13 @@
 import { memberCardMessages } from '../i18n/member-cards'
 import { scanCopy } from '../i18n/passport-scan'
 import { PassportScan } from '../components/PassportScan'
-import type { PassportReading } from '../lib/passport-mrz'
-import { AlertDialog, Button, Dialog, FileUploadField, Input, Label, TextField } from '@hallelujahhomechurch/ui'
+import type { PassportReading } from '../lib/passport-scan'
+import { AlertDialog, Button, Input, Label, TextField } from '@hallelujahhomechurch/ui'
+import { PassportPhotoField, PassportPhotoPreview } from '@hallelujahhomechurch/ui/passport'
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { useLocale } from '../i18n/locale-context'
 import { selfProfileMessages } from '../i18n/self-profile'
-import { preparePassportPhoto } from '../lib/prepare-passport-photo'
+import { preparePassportPhoto } from '@hallelujahhomechurch/passport-scanner'
 import { passportPhotoMessages } from '../i18n/passport-photo'
 import { sectionMessages } from '../i18n/sections'
 import { MemberDetailsError, validPhotoFile, type PassportPhotoClient, type PhotoAction } from '../lib/member-details'
@@ -53,7 +54,6 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<Problem>()
   const [preview, setPreview] = useState<{ preview: Blob; lifetimeMs: number }>()
-  const image = useRef<HTMLImageElement>(null)
   const request = useRef<AbortController | null>(null)
   const preparing = useRef<AbortController | null>(null)
   const [resizing, setResizing] = useState(false)
@@ -104,14 +104,9 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
     preparing.current?.abort()
   }, [])
   useLayoutEffect(() => {
-    if (!preview || !image.current) return
-    const url = URL.createObjectURL(preview.preview)
-    image.current.src = url
+    if (!preview) return
     const timer = setTimeout(() => setPreview(undefined), preview.lifetimeMs)
-    return () => {
-      clearTimeout(timer)
-      URL.revokeObjectURL(url)
-    }
+    return () => clearTimeout(timer)
   }, [preview])
 
   useLayoutEffect(() => {
@@ -187,6 +182,7 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
       if (result) setPreview(result)
     } catch (error) {
       if (attempt.signal.aborted) return
+      setScanFile(undefined)
       if (error instanceof MemberDetailsError) {
         if (error.status === 401 || error.status === 403) return onLocked()
         if (error.code === 'expired' || error.status === 412) return setProblem('changed')
@@ -222,14 +218,13 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
     {problem && <p role="alert" className="member-callout member-callout--danger m-0">{t[problem]}</p>}
     {status && <>
       {apply && <p className="text-sm text-[var(--color-muted)]">{scanCopy[locale][0]}</p>}
-      <FileUploadField label={t.select} description={t.format} accept={selfService ? "image/*" : "image/jpeg,image/png"}
-        items={file && !selfService ? [{ id: 'photo', name: t.selected, size: file.size, type: file.type }] : []}
-        maxFiles={1} isDisabled={busy || resizing} removeLabel={() => t.discard}
-        labels={{ add: t.select, drop: t.drop, selectedFiles: t.selected, tooManyFiles: t.format,
-          totalSizeExceeded: t.format, filesAdded: () => t.selected, fileRemoved: () => t.discarded }}
-        onFilesAdded={files => void choose(files[0])} onRemove={() => void choose()} />
+      <PassportPhotoField label={t.select} description={t.format} accept={selfService ? 'image/*' : 'image/jpeg,image/png'}
+        selected={file && !selfService ? t.selected : undefined} isDisabled={busy || resizing}
+        labels={{ add: t.select, drop: t.drop, tooManyFiles: t.one, remove: t.discard }}
+        onRejected={() => setScanFile(undefined)}
+        onFile={next => void choose(next)} onRemove={file && !selfService ? () => void choose() : undefined} />
     </>}
-    {apply && scanFile && !paused && <PassportScan file={scanFile} apply={apply} disabled={!!scanDisabled}/>}
+    {apply && scanFile && !paused && <PassportScan file={scanFile} apply={apply} disabled={!!scanDisabled || unconfirmedUpload}/>}
     {!paused && (!selfService || !status || !!expiresAt || !!file) && <>
       {!selfService && <TextField value={code} onChange={setCode} isDisabled={busy}>
         <Label>{sectionMessages[locale].code}</Label>
@@ -238,18 +233,16 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
       {!status && <Button isDisabled={!canSubmit} onPress={() => void submit('status')}>{t.check}</Button>}
       {!selfService && file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{t.upload}</Button>}
       {expiresAt && !(selfService && file) && <>
-        {!file && <Button isDisabled={!canSubmit} onPress={() => void submit('preview')}>{selfService ? cards.preview : t.preview}</Button>}
+        {!file && <Button isPending={busy} isDisabled={!busy && !canSubmit} onPress={() => void submit('preview')}>{selfService ? cards.preview : t.preview}</Button>}
         {!selfService && <AlertDialog closeLabel={messages.security.cancel} title={file ? t.replace : t.remove} description={person + ' · ' + (file ? t.replaceHint : t.removeHint)}
           confirmLabel={file ? t.replace : t.remove} cancelLabel={messages.security.cancel}
           trigger={<Button variant={file ? 'primary' : 'secondary'} isDisabled={!canSubmit}>{file ? t.replace : t.remove}</Button>}
           onConfirm={() => submit(file ? 'upload' : 'delete')} />}
       </>}
-      {preview && <Dialog isOpen title={t.preview} closeLabel={t.close} onOpenChange={open => { if (!open) setPreview(undefined) }}>
-        <div data-sentry-block data-sentry-mask className="grid gap-3">
-          <img ref={image} className="max-h-[60dvh] w-full object-contain" draggable={false}
-            alt={t.title} onLoad={() => setPreviewedVersion(status?.version)} onError={() => { setPreview(undefined); setProblem('failed') }} />
-        </div>
-      </Dialog>}
+      {preview && <PassportPhotoPreview source={preview.preview} title={t.preview} alt={t.title}
+        locale={locale} closeLabel={t.close} onClose={() => setPreview(undefined)}
+        onLoad={() => setPreviewedVersion(status?.version)}
+        onError={() => { setPreview(undefined); setProblem('failed') }} />}
     </>}
   </>
 }

@@ -1,7 +1,7 @@
 import { PassportNameField } from '../components/PassportNameField'
 import { invalidPassportNamePatch, passportNameDraftKeys, passportNameKeys, passportNamePatch } from '../lib/passport-name'
 import { validMemberName, validBirthday } from '../lib/member-quality'
-import type { PassportReading } from '../lib/passport-mrz'
+import type { PassportReading } from '../lib/passport-scan'
 import './profile-sections.css'
 import { AlertDialog, Button, Card, DatePicker, Dialog, Input, Label, Skeleton, TextField } from '@hallelujahhomechurch/ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'

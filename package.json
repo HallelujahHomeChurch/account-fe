@@ -22,10 +22,10 @@
   "dependencies": {
     "@hallelujahhomechurch/account-client": "1.1.79",
     "@hallelujahhomechurch/operations-client": "1.1.79",
+    "@hallelujahhomechurch/passport-scanner": "1.1.93",
     "@hallelujahhomechurch/preferences": "1.0.47",
     "@hallelujahhomechurch/ui": "1.1.94",
     "@sentry/react": "10.69.0",
-    "i18n-iso-countries": "7.14.0",
     "jose": "6.2.1",
     "lucide-react": "^1.24.0",
     "react": "19.2.7",
@@ -55,6 +55,7 @@
   },
   "pnpm": {
     "overrides": {
+      "jsdom@29.1.1>parse5": "8.1.1",
       "undici@7.29.0": "7.30.1",
       "brace-expansion@5.0.9": "5.0.12",
       "source-map-js": "1.2.2"
