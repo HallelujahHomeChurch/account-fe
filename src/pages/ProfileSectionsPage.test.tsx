@@ -132,7 +132,7 @@ it.each(['close', 'hide', 'unmount', 'expire'])('revokes short-lived previews on
     await act(async () => { await vi.advanceTimersByTimeAsync(30_001) })
   } else {
     await userEvent.click(button)
-    expect(await screen.findByRole('img')).toHaveAttribute('src', 'blob:synthetic')
+    expect(await screen.findByRole('img', {name: 'Passport data page photo'})).toHaveAttribute('src', 'blob:synthetic')
     if (reason === 'close') await click('Close preview')
     if (reason === 'unmount') unmount()
     if (reason === 'hide') {
@@ -142,7 +142,7 @@ it.each(['close', 'hide', 'unmount', 'expire'])('revokes short-lived previews on
   }
   expect(create).toHaveBeenCalledTimes(1)
   expect(revoke).toHaveBeenCalledWith('blob:synthetic')
-  expect(screen.queryByRole('img')).toBeNull()
+  expect(screen.queryByRole('img', {name: 'Passport data page photo'})).toBeNull()
 })
 
 it('aborts pending operations before rendering a late preview after a switch', async () => {
@@ -159,7 +159,7 @@ it('aborts pending operations before rendering a late preview after a switch', a
   fireEvent(document, new Event('visibilitychange'))
   await act(async () => finish())
   expect(await screen.findByLabelText('Authenticator code')).toHaveValue('')
-  expect(screen.queryByRole('img')).toBeNull()
+  expect(screen.queryByRole('img', {name: 'Passport data page photo'})).toBeNull()
 })
 
 it('refuses unsupported files, invalidates a stale version and locks on lost eligibility', async () => {

@@ -182,6 +182,7 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
       if (result) setPreview(result)
     } catch (error) {
       if (attempt.signal.aborted) return
+      setScanFile(undefined)
       if (error instanceof MemberDetailsError) {
         if (error.status === 401 || error.status === 403) return onLocked()
         if (error.code === 'expired' || error.status === 412) return setProblem('changed')
@@ -219,10 +220,11 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
       {apply && <p className="text-sm text-[var(--color-muted)]">{scanCopy[locale][0]}</p>}
       <PassportPhotoField label={t.select} description={t.format} accept={selfService ? 'image/*' : 'image/jpeg,image/png'}
         selected={file && !selfService ? t.selected : undefined} isDisabled={busy || resizing}
-        labels={{ add: t.select, drop: t.drop, tooManyFiles: t.format, remove: t.discard }}
+        labels={{ add: t.select, drop: t.drop, tooManyFiles: t.one, remove: t.discard }}
+        onRejected={() => setScanFile(undefined)}
         onFile={next => void choose(next)} onRemove={file && !selfService ? () => void choose() : undefined} />
     </>}
-    {apply && scanFile && !paused && <PassportScan file={scanFile} apply={apply} disabled={!!scanDisabled}/>}
+    {apply && scanFile && !paused && <PassportScan file={scanFile} apply={apply} disabled={!!scanDisabled || unconfirmedUpload}/>}
     {!paused && (!selfService || !status || !!expiresAt || !!file) && <>
       {!selfService && <TextField value={code} onChange={setCode} isDisabled={busy}>
         <Label>{sectionMessages[locale].code}</Label>
@@ -231,7 +233,7 @@ export function PassportPhotoPanel({ clearControls, client, person, onLocked, se
       {!status && <Button isDisabled={!canSubmit} onPress={() => void submit('status')}>{t.check}</Button>}
       {!selfService && file && !expiresAt && <Button isDisabled={!canSubmit} onPress={() => void submit('upload')}>{t.upload}</Button>}
       {expiresAt && !(selfService && file) && <>
-        {!file && <Button isDisabled={!canSubmit} onPress={() => void submit('preview')}>{selfService ? cards.preview : t.preview}</Button>}
+        {!file && <Button isPending={busy} isDisabled={!busy && !canSubmit} onPress={() => void submit('preview')}>{selfService ? cards.preview : t.preview}</Button>}
         {!selfService && <AlertDialog closeLabel={messages.security.cancel} title={file ? t.replace : t.remove} description={person + ' · ' + (file ? t.replaceHint : t.removeHint)}
           confirmLabel={file ? t.replace : t.remove} cancelLabel={messages.security.cancel}
           trigger={<Button variant={file ? 'primary' : 'secondary'} isDisabled={!canSubmit}>{file ? t.replace : t.remove}</Button>}
