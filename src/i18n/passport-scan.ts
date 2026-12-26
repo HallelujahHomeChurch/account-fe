@@ -13,3 +13,11 @@ export const scanReviewCopy = {
   ja: ['読み取り結果を旅券の表記と照合し、綴りとハイフンを確認してください。', '読み取り結果を使用', '読み取り結果を使わない'],
   ko: ['철자와 하이픈을 포함해 인식 결과를 여권에 인쇄된 내용과 대조하세요.', '인식 결과 사용', '인식 결과 건너뛰기'],
 }
+
+export const lightingCopy = {
+  'zh-Hant': {glare: '可能有反光，可換角度重拍或手動填寫。', shadow: '可能有陰影，可移到亮處重拍或手動填寫。'},
+  'zh-Hans': {glare: '可能有反光，可换角度重拍或手动填写。', shadow: '可能有阴影，可移到亮处重拍或手动填写。'},
+  en: {glare: 'Possible glare. Try another angle or enter details manually.', shadow: 'Possible shadow. Try even lighting or enter details manually.'},
+  ja: {glare: '反射の可能性があります。角度を変えて撮り直すか、手入力してください。', shadow: '影の可能性があります。明るい場所で撮り直すか、手入力してください。'},
+  ko: {glare: '빛이 반사된 것 같아요. 각도를 바꿔 다시 찍거나 직접 입력하세요.', shadow: '그림자가 진 것 같아요. 밝은 곳에서 다시 찍거나 직접 입력하세요.'},
+}

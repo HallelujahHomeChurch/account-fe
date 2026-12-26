@@ -4,12 +4,13 @@ import { PassportScanReview } from '@hallelujahhomechurch/ui/passport'
 import { memberCardMessages } from '../i18n/member-cards'
 import { memberDetailsMessages } from '../i18n/member-details'
 import { sectionMessages } from '../i18n/sections'
-import { scanCopy, scanReviewCopy } from '../i18n/passport-scan'
+import { lightingCopy, scanCopy, scanReviewCopy } from '../i18n/passport-scan'
 import { useLocale } from '../i18n/locale-context'
 import { memberDeadline } from '../lib/member-deadline'
+import type { PassportLighting } from '@hallelujahhomechurch/passport-scanner'
 import type { PassportReading } from '../lib/passport-scan'
 
-type Scan = { file: File; result: PassportReading | 'failed' | 'done' | 'skipped' }
+type Scan = { file: File; result: PassportReading | PassportLighting | 'failed' | 'done' | 'skipped' }
 
 export function PassportScan({file,apply,disabled}:{
   file:File; apply:(reading:PassportReading)=>void; disabled:boolean
@@ -25,20 +26,23 @@ export function PassportScan({file,apply,disabled}:{
 
   useEffect(()=>{
     const request = new AbortController()
+    let failure: PassportLighting | 'failed' = 'failed'
     void memberDeadline(request.signal,async signal=>{
       const { scanPassport } = await import('../lib/passport-scan')
-      return scanPassport(file,signal)
+      return scanPassport(file,signal,issue => { failure = issue })
     }).then(reading=>{
-      if (!request.signal.aborted) setScan({file,result:reading ?? 'failed'})
+      if (!request.signal.aborted) setScan({file,result:reading ?? failure})
     }).catch(()=>{ if (!request.signal.aborted) setScan({file,result:'failed'}) })
     return ()=> request.abort()
   },[file])
 
-  const scanState = !result ? 'loading' : result === 'done' ? 'done' : result === 'failed' ? 'failed' : 'waiting'
+  const failure = result === 'failed' ? failed :
+    result === 'glare' || result === 'shadow' ? lightingCopy[locale][result] : undefined
+  const scanState = !result ? 'loading' : result === 'done' ? 'done' : failure ? 'failed' : 'waiting'
   return <div className="grid gap-2">
     <p role="status" aria-busy={!result} className={result === 'skipped' ? undefined : 'member-scan-status'} data-state={scanState}>
       {!result ? loading : result === 'done' ? done : result === 'skipped' ? '' :
-        result === 'failed' ? failed : disabled ? waiting : review}
+        failure ?? (disabled ? waiting : review)}
     </p>
     {result && typeof result !== 'string' && !disabled && <PassportScanReview
       rows={[

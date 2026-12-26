@@ -21,7 +21,7 @@ it('applies once to the latest available editor after explicit acceptance',async
     workerPath: expect.stringContaining('worker.min.js'),
     corePath: expect.stringContaining('tesseract-core-lstm.wasm.js'),
     langPath: '/assets/mrz-2.0.6',
-  })
+  }, expect.any(Function))
   rerender(view(latest,false))
   const accept=await screen.findByRole('button',{name:'Use suggested values'})
   expect(latest).not.toHaveBeenCalled()
@@ -75,5 +75,21 @@ it('does not offer unvalidated text on failure',async()=>{
   await screen.findByText(/Unable to read/)
   expect(screen.queryByText(/private/)).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
+  expect(apply).not.toHaveBeenCalled()
+})
+
+it.each(['glare','shadow'] as const)('shows %s only on the failed file without adding controls', async issue => {
+  vi.mocked(scanPassport).mockImplementationOnce(async (_file, _signal, _assets, onUnreadable) => {
+    onUnreadable?.(issue)
+    return undefined
+  }).mockResolvedValueOnce(reading)
+  const apply = vi.fn()
+  const view = () => <LocaleProvider><PassportScan file={new File(['test'],'test.jpg')} apply={apply} disabled={false}/></LocaleProvider>
+  const {rerender} = render(view())
+  expect(await screen.findByText(new RegExp(issue))).toHaveAttribute('role','status')
+  expect(screen.queryByRole('button')).toBeNull()
+  rerender(view())
+  expect(screen.queryByText(new RegExp(issue))).toBeNull()
+  await screen.findByRole('button',{name:'Use suggested values'})
   expect(apply).not.toHaveBeenCalled()
 })

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../i18n/locale-context'
@@ -34,6 +34,40 @@ it.each(['new','replacement','interrupted'])('uploads a %s selection once despit
   } else {
     expect(screen.getByText(/retention policy/)).toBeVisible()
     expect(screen.getByRole('button',{name:'Preview'})).toBeEnabled()
+  }
+})
+
+it.each(['glare','timeout'])('keeps the uploaded photo and preview available after %s', async mode => {
+  const scanner = await import('../lib/passport-scan')
+  const scan = vi.spyOn(scanner,'scanPassport').mockImplementationOnce(async (_file,_signal,hint) => {
+    if (mode === 'timeout') return new Promise<never>(() => {})
+    hint?.('glare')
+    return undefined
+  })
+  try {
+    const perform = vi.fn(async () => undefined)
+    const client = {status:{version:'stored',expiresAt:253402300799},perform} as unknown as PassportPhotoClient
+    const apply = vi.fn()
+    render(<LocaleProvider><PassportPhotoPanel client={client} selfService person="Self" onLocked={vi.fn()} apply={apply} /></LocaleProvider>)
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Choose photo'), {target:{files:[new File(['source'],'test.jpg',{type:'image/jpeg'})]}})
+      await vi.dynamicImportSettled()
+    })
+    expect(scan).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button',{name:'Preview'})).toBeEnabled()
+    if (mode === 'timeout') {
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(scan.mock.calls[0][1].aborted).toBe(true)
+    }
+    expect(screen.getByText(mode === 'timeout' ? /Unable to read/ : /Possible glare/)).toBeVisible()
+    expect(screen.getByRole('button',{name:'Preview'})).toBeEnabled()
+    expect(perform).toHaveBeenCalledOnce()
+    expect(perform).toHaveBeenCalledWith('upload',null,expect.any(AbortSignal),expect.any(File))
+    expect(apply).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+    scan.mockRestore()
   }
 })
 
@@ -96,6 +130,7 @@ it('does not offer suggestions from an unconfirmed replacement, even after the p
     expect(screen.queryByText('TEST123')).toBeNull()
     expect(screen.queryByRole('button',{name:'Use suggested values'})).toBeNull()
   } finally {
+    vi.useRealTimers()
     scan.mockRestore()
   }
 })
@@ -122,6 +157,7 @@ it('retires the last confirmed suggestion if a multi-file replacement is rejecte
     expect(screen.queryByText('TEST123')).toBeNull()
     expect(client.perform).toHaveBeenCalledOnce()
   } finally {
+    vi.useRealTimers()
     scan.mockRestore()
   }
 })

@@ -22,7 +22,7 @@
   "dependencies": {
     "@hallelujahhomechurch/account-client": "1.1.79",
     "@hallelujahhomechurch/operations-client": "1.1.79",
-    "@hallelujahhomechurch/passport-scanner": "1.1.93",
+    "@hallelujahhomechurch/passport-scanner": "1.1.96",
     "@hallelujahhomechurch/preferences": "1.0.47",
     "@hallelujahhomechurch/ui": "1.1.94",
     "@sentry/react": "10.69.0",
