@@ -8,6 +8,8 @@ overrides:
   undici@7.29.0: 7.30.1
   brace-expansion@5.0.9: 5.0.12
   source-map-js: 1.2.2
+  '@hallelujahhomechurch/passport-scanner@1.1.93-rc.0': file:../frontend-platform/artifacts/hallelujahhomechurch-passport-scanner-1.1.93-rc.0.tgz
+  '@hallelujahhomechurch/ui@1.1.93-rc.0': file:../frontend-platform/artifacts/hallelujahhomechurch-ui-1.1.93-rc.0.tgz
 
 patchedDependencies:
   react-aria@3.52.1:
@@ -24,18 +26,18 @@ importers:
       '@hallelujahhomechurch/operations-client':
         specifier: 1.1.79
         version: 1.1.79
+      '@hallelujahhomechurch/passport-scanner':
+        specifier: file:../frontend-platform/artifacts/hallelujahhomechurch-passport-scanner-1.1.93-rc.0.tgz
+        version: file:../frontend-platform/artifacts/hallelujahhomechurch-passport-scanner-1.1.93-rc.0.tgz
       '@hallelujahhomechurch/preferences':
         specifier: 1.0.47
         version: 1.0.47
       '@hallelujahhomechurch/ui':
-        specifier: 1.1.89
-        version: 1.1.89(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: file:../frontend-platform/artifacts/hallelujahhomechurch-ui-1.1.93-rc.0.tgz
+        version: file:../frontend-platform/artifacts/hallelujahhomechurch-ui-1.1.93-rc.0.tgz(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@sentry/react':
         specifier: 10.69.0
         version: 10.69.0(react@19.2.7)
-      i18n-iso-countries:
-        specifier: 7.14.0
-        version: 7.14.0
       jose:
         specifier: 6.2.1
         version: 6.2.1
@@ -206,11 +208,16 @@ packages:
   '@hallelujahhomechurch/operations-client@1.1.79':
     resolution: {integrity: sha512-jY0VcaQJdk6I0ALmTwTq+gvpzYuCTi2752yzmUG0xgqX4/Xh6CnfyKPHabL3geixihqUg7yoM+GB3vwGjTWRLQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.1.79/bf97e64aeee7f203299827903ff23ba84943c42b}
 
+  '@hallelujahhomechurch/passport-scanner@file:../frontend-platform/artifacts/hallelujahhomechurch-passport-scanner-1.1.93-rc.0.tgz':
+    resolution: {integrity: sha512-uZuus67WmDheRuwp3ftaOQ7noZO3IWigxUXjYHYNHT37y7allPVu15iNhPaTu1IRFhMRqDgqX+x7Kxm04ZANxg==, tarball: file:../frontend-platform/artifacts/hallelujahhomechurch-passport-scanner-1.1.93-rc.0.tgz}
+    version: 1.1.93-rc.0
+
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
 
-  '@hallelujahhomechurch/ui@1.1.89':
-    resolution: {integrity: sha512-j86qZ7pJxafmZf6YsfwnwpjptaDf7CUUoSKDf7se25YIdJ7ZJcCkw7jDpS7SRqCDBu1MZVIO6lV3T40986Y5hQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.89/bd3777f06cc1cadbc8e767dbec376f3f9c3cb1b8}
+  '@hallelujahhomechurch/ui@file:../frontend-platform/artifacts/hallelujahhomechurch-ui-1.1.93-rc.0.tgz':
+    resolution: {integrity: sha512-7KG/1PeUT7+J05MkcNsMRBAul2n6lPsB/UAsPgqPfSLQ5RqzgSeb/SkX06witcEZ3fr5nD9UIeL2IIt4Jw0/MA==, tarball: file:../frontend-platform/artifacts/hallelujahhomechurch-ui-1.1.93-rc.0.tgz}
+    version: 1.1.93-rc.0
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -1536,9 +1543,16 @@ snapshots:
       '@hallelujahhomechurch/account-client': 1.1.79
       openapi-fetch: 0.15.2
 
+  '@hallelujahhomechurch/passport-scanner@file:../frontend-platform/artifacts/hallelujahhomechurch-passport-scanner-1.1.93-rc.0.tgz':
+    dependencies:
+      i18n-iso-countries: 7.14.0
+      tesseract.js: 7.0.0
+    transitivePeerDependencies:
+      - encoding
+
   '@hallelujahhomechurch/preferences@1.0.47': {}
 
-  '@hallelujahhomechurch/ui@1.1.89(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@hallelujahhomechurch/ui@file:../frontend-platform/artifacts/hallelujahhomechurch-ui-1.1.93-rc.0.tgz(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@internationalized/date': 3.12.4
       hls.js: 1.7.3

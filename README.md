@@ -320,12 +320,13 @@ site is unchanged. A tab opened before this monitor ships needs a fresh document
 ### Passport recognition
 
 The self-service photo selector starts a local TD3 read on the normalized
-image. It locates paired text bands, corrects small rotations and retries at a smaller scale before using the original bottom crops. Only worker code and trained data are fetched, from the Account site.
+image. The shared scanner ranks machine-readable bands across orientations,
+corrects skew, and checks multiple scales before fallback crops. Only worker code and trained data are fetched, from the Account site.
 The model is the static ISC asset from web-mrz-reader 2.0.6, used with
 Tesseract.js. Keep the versioned path in sync with the model on upgrades.
 Do not log images, MRZ lines or extracted fields. Only syntactically valid
 lines with valid checks can populate the form. Names can lose hyphens and
-check digits do not prove identity. Successful reads automatically fill empty fields only. Check names, numbers and dates before saving.
+check digits do not prove identity. Review the suggested values first. Accepting them fills only untouched, empty fields. Check names, numbers and dates before saving.
 Choosing a valid self-service photo starts an encrypted upload (including
 replacement) independently of local recognition. The picker discloses this
 before selection. Only the server response confirms storage. There is no

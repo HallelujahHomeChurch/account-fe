@@ -36,7 +36,7 @@ function simulatePhoto(present: boolean) {
     if (action === 'upload') present = true
     if (action === 'delete') present = false
     status = { version: crypto.randomUUID(), expiresAt: present ? expiry : undefined }
-    if (action === 'preview') return { preview: new Blob(['fixture']), lifetimeMs: 30_000 }
+    if (action === 'preview') return { preview: new Blob(['fixture'], {type:'image/jpeg'}), lifetimeMs: 30_000 }
   })
 }
 
@@ -91,6 +91,12 @@ it('requires status and a new code per action, confirms replacements and deletio
   expect(screen.getByText(/pre-approved mock/i)).toBeInTheDocument()
   await userEvent.upload(screen.getByLabelText('Choose photo'), sample)
   expect(document.body.innerHTML).not.toContain(sample.name)
+  expect(screen.getByText('One photo selected')).toBeVisible()
+  await click('Clear selection')
+  expect(screen.queryByText('One photo selected')).toBeNull()
+  expect(screen.queryByRole('button', {name:'Encrypt and upload'})).toBeNull()
+  expect(perform).toHaveBeenCalledOnce()
+  await userEvent.upload(screen.getByLabelText('Choose photo'), sample)
   expect(screen.getByRole('button', { name: 'Encrypt and upload' })).toBeDisabled()
   await enter('100003', 'Encrypt and upload')
   await screen.findByText(/Photo saved until/)
@@ -144,7 +150,7 @@ it('aborts pending operations before rendering a late preview after a switch', a
   await photos()
   await enter('100002', 'Check photo status')
   let finish!: () => void
-  perform.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ preview: new Blob(), lifetimeMs: 30_000 }) }))
+  perform.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ preview: new Blob(['fixture'], {type:'image/jpeg'}), lifetimeMs: 30_000 }) }))
   await enter('100003', /Preview for/)
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
   fireEvent(document, new Event('visibilitychange'))

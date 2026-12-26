@@ -11,6 +11,10 @@ import {
   PassportPhotoClient, sectionFields, selfEmergencyFields, selfTravelFields,
 } from '../lib/member-details'
 
+vi.mock('@hallelujahhomechurch/passport-scanner', () => ({
+  preparePassportPhoto: async (file: File) => file,
+}))
+
 const owner = crypto.randomUUID()
 const person = { subjectId: crypto.randomUUID(), kind: 'self' as const }
 const session = 'a'.repeat(64)
@@ -1014,7 +1018,6 @@ it('keeps explicit manual blanks when applying a scan and only fills untouched f
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
   const {patch} = await page({path:'/profile/member-details#passport'})
   const source = new File(['synthetic'],'test.jpg',{type:'image/jpeg'})
-  vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockResolvedValue(source)
   vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue({
     number:'AUTOFILL',family:'EXAMPLE',given:'NAME',expiry:'2030-10-10',nationality:'JP',
   })
@@ -1051,7 +1054,6 @@ it('waits for the basic write before applying a scan', async () => {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
   const {saveBasic} = await page()
   const source = new File(['synthetic'],'test.jpg',{type:'image/jpeg'})
-  vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockResolvedValue(source)
   vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue({
     number:'AUTOFILL',family:'EXAMPLE',given:'NAME',expiry:'2030-10-10',gender:'female',
   })
@@ -1115,7 +1117,6 @@ it.each([true,false])('requires an explicit source choice after a family contact
 async function passportScanner(travel: string, travelNames: Record<string,string> = {}) {
   vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
   const {patch} = await page({travel,travelNames,path:'/profile/member-details#passport'})
-  vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockImplementation(async file => file)
   const scan = vi.spyOn(await import('../lib/passport-scan'),'scanPassport')
   const upload = async (name:string) => userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],name,{type:'image/jpeg'}))
   const clear = async () => {
@@ -1331,7 +1332,6 @@ it('reads back a confirmed clear without resubmitting or dropping a conflicting 
 
 it('does not apply an OCR result arriving in the dialog after deleting the photo', async () => {
   const {actions, patch} = await savedPhotoPage('')
-  vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockImplementation(async file => file)
   let finish!: () => void
   vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({number:'DELAYED',family:'SYNTHETIC',given:'NAME',expiry:'2030-01-01'})
@@ -1350,7 +1350,6 @@ it('does not apply an OCR result arriving in the dialog after deleting the photo
 
 it('requires a visible preview before offering to delete a photo after an uncertain replacement', async () => {
   const {actions, perform, changeStatus} = await savedPhotoPage('')
-  vi.spyOn(await import('../lib/prepare-passport-photo'),'preparePassportPhoto').mockImplementation(async file => file)
   vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue(undefined)
   const revoke = vi.fn()
   vi.stubGlobal('URL', class extends URL {
@@ -1367,7 +1366,7 @@ it('requires a visible preview before offering to delete a photo after an uncert
   await click('Check photo status')
   expect(await screen.findByText(/Preview it to check/)).toBeVisible()
   expect(screen.queryByRole('button',{name:'Clear passport details'})).toBeNull()
-  perform.mockResolvedValueOnce({preview:new Blob(['fixture']),lifetimeMs:30_000})
+  perform.mockResolvedValueOnce({preview:new Blob(['fixture'], {type:'image/jpeg'}),lifetimeMs:30_000})
   await click('Preview')
   fireEvent.load(await screen.findByRole('img',{name:'Passport data page photo'}))
   await click('Close preview')

@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../i18n/locale-context'
 import { PassportScan } from './PassportScan'
-import { scanPassport } from '../lib/passport-scan'
+import { scanPassport } from '@hallelujahhomechurch/passport-scanner'
 
-vi.mock('../lib/passport-scan', () => ({scanPassport:vi.fn()}))
+vi.mock('@hallelujahhomechurch/passport-scanner', () => ({scanPassport:vi.fn()}))
 const reading = {family:'EXAMPLE',given:'NAME',number:'TEST123',expiry:'2030-01-01'}
 
 it('applies once to the latest available editor after explicit acceptance',async()=>{
@@ -17,6 +17,11 @@ it('applies once to the latest available editor after explicit acceptance',async
   const {rerender} = render(view(first,true))
   await screen.findByText(/Waiting for the form/)
   expect(first).not.toHaveBeenCalled()
+  expect(scanPassport).toHaveBeenCalledWith(file, expect.any(AbortSignal), {
+    workerPath: expect.stringContaining('worker.min.js'),
+    corePath: expect.stringContaining('tesseract-core-lstm.wasm.js'),
+    langPath: '/assets/mrz-2.0.6',
+  })
   rerender(view(latest,false))
   const accept=await screen.findByRole('button',{name:'Use suggested values'})
   expect(latest).not.toHaveBeenCalled()
@@ -41,6 +46,27 @@ it('discards a late result when the user selects another photo',async()=>{
   await act(async()=>finish(reading))
   expect(apply).not.toHaveBeenCalled()
 })
+
+it.each([{}, {family:'EXAMPLE'}, {given:'NAME'}])('withholds partial results from review (%o)',async names=>{
+  vi.mocked(scanPassport).mockResolvedValueOnce({number:reading.number, expiry:reading.expiry, ...names})
+  const apply = vi.fn()
+  render(<LocaleProvider><PassportScan file={new File(['fixture'],'test.jpg')} apply={apply} disabled={false}/></LocaleProvider>)
+  await screen.findByText(/Unable to read/)
+  expect(screen.queryByText(reading.number)).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(apply).not.toHaveBeenCalled()
+})
+
+it('keeps skipped suggestions out of the form',async()=>{
+  vi.mocked(scanPassport).mockResolvedValueOnce(reading)
+  const apply = vi.fn()
+  render(<LocaleProvider><PassportScan file={new File(['fixture'],'test.jpg')} apply={apply} disabled={false}/></LocaleProvider>)
+  fireEvent.click(await screen.findByRole('button',{name:'Skip suggestions'}))
+  expect(screen.queryByText(reading.number)).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(apply).not.toHaveBeenCalled()
+})
+
 it('does not offer unvalidated text on failure',async()=>{
   vi.mocked(scanPassport).mockRejectedValueOnce(new Error('private'))
   const file = new File(["test"],"synthetic.jpg")

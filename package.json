@@ -22,10 +22,10 @@
   "dependencies": {
     "@hallelujahhomechurch/account-client": "1.1.79",
     "@hallelujahhomechurch/operations-client": "1.1.79",
+    "@hallelujahhomechurch/passport-scanner": "1.1.93-rc.0",
     "@hallelujahhomechurch/preferences": "1.0.47",
-    "@hallelujahhomechurch/ui": "1.1.89",
+    "@hallelujahhomechurch/ui": "1.1.93-rc.0",
     "@sentry/react": "10.69.0",
-    "i18n-iso-countries": "7.14.0",
     "jose": "6.2.1",
     "lucide-react": "^1.24.0",
     "react": "19.2.7",
@@ -57,7 +57,9 @@
     "overrides": {
       "undici@7.29.0": "7.30.1",
       "brace-expansion@5.0.9": "5.0.12",
-      "source-map-js": "1.2.2"
+      "source-map-js": "1.2.2",
+      "@hallelujahhomechurch/passport-scanner@1.1.93-rc.0": "file:../frontend-platform/artifacts/hallelujahhomechurch-passport-scanner-1.1.93-rc.0.tgz",
+      "@hallelujahhomechurch/ui@1.1.93-rc.0": "file:../frontend-platform/artifacts/hallelujahhomechurch-ui-1.1.93-rc.0.tgz"
     }
   }
 }

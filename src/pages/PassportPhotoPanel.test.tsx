@@ -5,7 +5,7 @@ import { LocaleProvider } from '../i18n/locale-context'
 import type { PassportPhotoClient, PhotoAction } from '../lib/member-details'
 import { PassportPhotoPanel } from './PassportPhotoPanel'
 
-vi.mock('../lib/prepare-passport-photo', () => ({
+vi.mock('@hallelujahhomechurch/passport-scanner', () => ({
   preparePassportPhoto: async () => new File(['normalized'], 'photo.jpg', {type:'image/jpeg'}),
 }))
 vi.mock('../lib/passport-scan', () => ({scanPassport: async () => undefined}))
@@ -54,4 +54,20 @@ it('asks for a preview when status after an uncertain replacement only proves a 
   expect(screen.queryByText(/retention policy/)).toBeNull()
   expect(screen.getByRole('alert')).toHaveTextContent(/preview/i)
   expect(perform).toHaveBeenCalledTimes(2)
+})
+
+it('holds a camera selection until self-service access resumes and uploads it once', async () => {
+  const perform = vi.fn(async () => undefined)
+  const client = {perform, status:{version:'new'}} as unknown as PassportPhotoClient
+  const panel = (paused:boolean) => <LocaleProvider><PassportPhotoPanel client={client} selfService
+    paused={paused} person="Self" apply={vi.fn()} onLocked={vi.fn()} /></LocaleProvider>
+  const {rerender} = render(panel(true))
+  await userEvent.upload(screen.getByLabelText('Choose photo'),new File(['source'],'test.jpg',{type:'image/jpeg'}))
+  expect(perform).not.toHaveBeenCalled()
+  rerender(panel(false))
+  await screen.findByText(/Unable to read/)
+  rerender(panel(true))
+  rerender(panel(false))
+  expect(perform).toHaveBeenCalledOnce()
+  expect(perform).toHaveBeenCalledWith('upload',null,expect.any(AbortSignal),expect.objectContaining({name:'photo.jpg'}))
 })

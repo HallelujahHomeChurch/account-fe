@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Button, passportCountryName } from '@hallelujahhomechurch/ui'
+import { passportCountryName } from '@hallelujahhomechurch/ui'
+import { PassportScanReview } from '@hallelujahhomechurch/ui/passport'
 import { memberCardMessages } from '../i18n/member-cards'
 import { memberDetailsMessages } from '../i18n/member-details'
 import { sectionMessages } from '../i18n/sections'
 import { scanCopy, scanReviewCopy } from '../i18n/passport-scan'
 import { useLocale } from '../i18n/locale-context'
 import { memberDeadline } from '../lib/member-deadline'
-import type { PassportReading } from '../lib/passport-mrz'
+import type { PassportReading } from '../lib/passport-scan'
 
 type Scan = { file: File; result: PassportReading | 'failed' | 'done' | 'skipped' }
 
@@ -39,23 +40,19 @@ export function PassportScan({file,apply,disabled}:{
       {!result ? loading : result === 'done' ? done : result === 'skipped' ? '' :
         result === 'failed' ? failed : disabled ? waiting : review}
     </p>
-    {result && typeof result !== 'string' && !disabled && <div data-sentry-block="" data-sentry-mask="" className="member-sync-card">
-      <dl className="grid gap-1 break-words sm:grid-cols-2 m-0">
-        {[
-          [labels.passportFamilyName,result.family],
-          [labels.passportGivenName,result.given],
-          [sections.passportNumber,result.number],
-          [labels.expiry,result.expiry],
-          [sections.nationality,result.nationality && passportCountryName(locale,result.nationality)],
-          [labels.issuer,result.issuer && passportCountryName(locale,result.issuer)],
-          [labels.birth,result.birth],
-          [member.gender,result.gender && member[result.gender]],
-        ].map(([label,value]) => value && <div key={label}><dt className="text-xs text-[var(--color-muted)]">{label}</dt><dd className="m-0 text-sm font-medium">{value}</dd></div>)}
-      </dl>
-      <div className="flex flex-wrap gap-2 pt-1">
-        <Button onPress={() => {apply(result);setScan({file,result:'done'})}}>{applyCopy}</Button>
-        <Button variant="ghost" onPress={() => setScan({file,result:'skipped'})}>{skip}</Button>
-      </div>
-    </div>}
+    {result && typeof result !== 'string' && !disabled && <PassportScanReview
+      rows={[
+        { label: labels.passportFamilyName, value: result.family },
+        { label: labels.passportGivenName, value: result.given },
+        { label: sections.passportNumber, value: result.number },
+        { label: labels.expiry, value: result.expiry },
+        { label: sections.nationality, value: result.nationality && passportCountryName(locale,result.nationality) },
+        { label: labels.issuer, value: result.issuer && passportCountryName(locale,result.issuer) },
+        { label: labels.birth, value: result.birth },
+        { label: member.gender, value: result.gender && member[result.gender] },
+      ]}
+      applyLabel={applyCopy} skipLabel={skip}
+      onApply={() => { apply(result); setScan({file,result:'done'}) }}
+      onSkip={() => setScan({file,result:'skipped'})} />}
   </div>
 }
