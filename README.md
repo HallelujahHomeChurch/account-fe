@@ -327,6 +327,8 @@ Tesseract.js. Keep the versioned path in sync with the model on upgrades.
 Do not log images, MRZ lines or extracted fields. Only syntactically valid
 lines with valid checks can populate the form. Names can lose hyphens and
 check digits do not prove identity. Review the suggested values first. Accepting them fills only untouched, empty fields. Check names, numbers and dates before saving.
+When recognition fails, a possible shadow or glare can be mentioned in the
+existing status. This never requires a retake or changes upload or preview.
 Choosing a valid self-service photo starts an encrypted upload (including
 replacement) independently of local recognition. The picker discloses this
 before selection. Only the server response confirms storage. There is no

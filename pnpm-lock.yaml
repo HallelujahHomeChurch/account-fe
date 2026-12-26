@@ -26,8 +26,8 @@ importers:
         specifier: 1.1.79
         version: 1.1.79
       '@hallelujahhomechurch/passport-scanner':
-        specifier: 1.1.93
-        version: 1.1.93
+        specifier: 1.1.96
+        version: 1.1.96
       '@hallelujahhomechurch/preferences':
         specifier: 1.0.47
         version: 1.0.47
@@ -207,8 +207,8 @@ packages:
   '@hallelujahhomechurch/operations-client@1.1.79':
     resolution: {integrity: sha512-jY0VcaQJdk6I0ALmTwTq+gvpzYuCTi2752yzmUG0xgqX4/Xh6CnfyKPHabL3geixihqUg7yoM+GB3vwGjTWRLQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.1.79/bf97e64aeee7f203299827903ff23ba84943c42b}
 
-  '@hallelujahhomechurch/passport-scanner@1.1.93':
-    resolution: {integrity: sha512-K8K6PH3J1eVxjwrJASsc6tA6T0pZS4WvB5ioK6vdtsb/cVKPcQf1ts7OEkpdiYqxnyA3vkBRjKxWA2mWakdufQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/passport-scanner/1.1.93/dcdb88aa6befd327c3b5c1ecd3bfbcf61d487a52}
+  '@hallelujahhomechurch/passport-scanner@1.1.96':
+    resolution: {integrity: sha512-Own4u4bSf8cbeOo7zx9IMg7UJSjITRX3MChQHlmjidM1x1Xn3DcwMmVtKpYmIYP3v0ZBFUm4Zfag0Pn4ii46gg==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/passport-scanner/1.1.96/36053c11c8d8cb91b08d18eb8df2058a89f9adf8}
 
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
@@ -1540,7 +1540,7 @@ snapshots:
       '@hallelujahhomechurch/account-client': 1.1.79
       openapi-fetch: 0.15.2
 
-  '@hallelujahhomechurch/passport-scanner@1.1.93':
+  '@hallelujahhomechurch/passport-scanner@1.1.96':
     dependencies:
       i18n-iso-countries: 7.14.0
       tesseract.js: 7.0.0
