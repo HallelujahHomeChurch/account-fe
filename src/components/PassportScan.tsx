@@ -40,8 +40,11 @@ export function PassportScan({file,apply,disabled}:{
     result === 'glare' || result === 'shadow' ? lightingCopy[locale][result] : undefined
   const scanState = !result ? 'loading' : result === 'done' ? 'done' : failure ? 'failed' : 'waiting'
   return <div className="grid gap-2">
-    <p role="status" aria-busy={!result} className={result === 'skipped' ? undefined : 'member-scan-status'} data-state={scanState}>
-      {!result ? loading : result === 'done' ? done : result === 'skipped' ? '' :
+    <p role="status" className={result === 'skipped' ? undefined : 'member-scan-status'} data-state={scanState}>
+      {!result ? <span className="flex items-center gap-2 font-semibold">
+        <span aria-hidden="true" className="size-4 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+        {loading}
+      </span> : result === 'done' ? done : result === 'skipped' ? '' :
         failure ?? (disabled ? waiting : review)}
     </p>
     {result && typeof result !== 'string' && !disabled && <PassportScanReview

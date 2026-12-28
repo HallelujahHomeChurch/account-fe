@@ -41,6 +41,7 @@ it('discards a late result when the user selects another photo',async()=>{
   const view = (file:File) => <LocaleProvider><PassportScan file={file} apply={apply} disabled={false}/></LocaleProvider>
   const {rerender}=render(view(new File(['a'],'first.jpg')))
   await waitFor(()=>expect(finish).toBeDefined())
+  expect(screen.getByRole('status')).toHaveTextContent('Reading passport')
   rerender(view(new File(['b'],'second.jpg')))
   await screen.findByText(/Unable to read/)
   await act(async()=>finish(reading))
