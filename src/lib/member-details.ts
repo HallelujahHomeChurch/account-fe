@@ -1,3 +1,4 @@
+import { isPassportReading, type PassportLighting, type PassportReading } from './passport-scan'
 import { passportNameKeys, validPassportName } from './passport-name'
 import { memberDeadline } from './member-deadline'
 import { validDependentFullName } from './member-quality'
@@ -432,13 +433,33 @@ export class PassportPhotoClient extends MemberTransport {
     return this.current
   }
 
+  // Read only the version just uploaded. A scan neither owns the write lock
+  // nor changes photo state, so preview, replacement and deletion stay usable.
+  async scan(version: string, signal: AbortSignal): Promise<PassportReading | PassportLighting | undefined> {
+    const photo = this.status
+    if (!photo?.expiresAt || photo.version !== version) throw new MemberDetailsError('invalid_action')
+    const result = await this.request('POST', {
+      purpose: 'member_edit', action: 'scan', subjectId: this.subjectId, version,
+    }, null, signal, photoPath)
+    signal.throwIfAborted()
+    const data = result.payload
+    if (this.status?.version !== version || result.status !== 200 || result.etag !== '"' + version + '"' ||
+        !object(data) || data.version !== version ||
+        !exact(data, data.status === 'ok' ? ['version', 'status', 'reading'] : ['version', 'status'])) {
+      throw new MemberDetailsError('invalid_response')
+    }
+    if (data.status === 'glare' || data.status === 'shadow') return data.status
+    if (data.status === 'ok' && isPassportReading(data.reading)) return data.reading
+  }
+
   async perform(action: PhotoAction, code: string | null, signal: AbortSignal, file?: File) {
     const prior = this.status
     if (this.busy || (action !== 'status' && !prior) ||
         ((action === 'preview' || action === 'delete') && !prior?.expiresAt) ||
         (action === 'upload') !== !!file) throw new MemberDetailsError('invalid_action')
     const verification = factor(code)
-    this.current = undefined
+    // A preview is a read of the same version and can overlap a scan.
+    if (action !== 'preview') this.current = undefined
     this.busy = true
     try {
       const result = await this.request('POST', {
@@ -464,6 +485,9 @@ export class PassportPhotoClient extends MemberTransport {
       if (expiresAt && lifetimeMs <= 0) throw new MemberDetailsError('expired')
       this.current = Object.freeze({ version: data.version, expiresAt, remainingMs })
       if (preview && expiresAt) return { preview, lifetimeMs }
+    } catch (error) {
+      this.current = undefined
+      throw error
     } finally { this.busy = false }
   }
 }

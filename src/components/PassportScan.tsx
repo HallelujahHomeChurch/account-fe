@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { passportCountryName } from '@hallelujahhomechurch/ui'
 import { PassportScanReview } from '@hallelujahhomechurch/ui/passport'
 import { memberCardMessages } from '../i18n/member-cards'
@@ -7,13 +7,15 @@ import { sectionMessages } from '../i18n/sections'
 import { lightingCopy, scanCopy, scanReviewCopy } from '../i18n/passport-scan'
 import { useLocale } from '../i18n/locale-context'
 import { memberDeadline } from '../lib/member-deadline'
-import type { PassportLighting } from '@hallelujahhomechurch/passport-scanner'
-import type { PassportReading } from '../lib/passport-scan'
+import { MemberDetailsError, type PassportPhotoClient } from '../lib/member-details'
+import type { PassportLighting, PassportReading } from '../lib/passport-scan'
 
-type Scan = { file: File; result: PassportReading | PassportLighting | 'failed' | 'done' | 'skipped' }
+type Scan = { version: string; result: PassportReading | PassportLighting | 'failed' | 'done' | 'skipped' }
 
-export function PassportScan({file,apply,disabled}:{
-  file:File; apply:(reading:PassportReading)=>void; disabled:boolean
+export function PassportScan({client,version,apply,disabled,onLocked,onChanged}:{
+  client: Pick<PassportPhotoClient, 'scan'>
+  version: string; onLocked: () => void; onChanged: () => void
+  apply:(reading:PassportReading)=>void; disabled:boolean
 }) {
   const {locale} = useLocale()
   const [,loading,failed,done,waiting] = scanCopy[locale]
@@ -22,19 +24,26 @@ export function PassportScan({file,apply,disabled}:{
   const sections = sectionMessages[locale]
   const member = memberDetailsMessages[locale]
   const [scan,setScan] = useState<Scan>()
-  const result = scan?.file === file ? scan.result : undefined
+  const result = scan?.version === version ? scan.result : undefined
+
+  const failedScan = useEffectEvent((error: unknown) => {
+    if (error instanceof MemberDetailsError) {
+      if (error.status === 401 || error.status === 403) return onLocked()
+      if (error.status === 412 || error.code === 'expired') return onChanged()
+    }
+    setScan({version,result:'failed'})
+  })
 
   useEffect(()=>{
     const request = new AbortController()
-    let failure: PassportLighting | 'failed' = 'failed'
-    void memberDeadline(request.signal,async signal=>{
-      const { scanPassport } = await import('../lib/passport-scan')
-      return scanPassport(file,signal,issue => { failure = issue })
-    }).then(reading=>{
-      if (!request.signal.aborted) setScan({file,result:reading ?? failure})
-    }).catch(()=>{ if (!request.signal.aborted) setScan({file,result:'failed'}) })
+    void memberDeadline(request.signal, signal => client.scan(version, signal), undefined, 8_000)
+      .then(reading => {
+        if (!request.signal.aborted) setScan({version,result:reading ?? 'failed'})
+      }).catch(error => {
+        if (!request.signal.aborted) failedScan(error)
+      })
     return ()=> request.abort()
-  },[file])
+  },[client,version])
 
   const failure = result === 'failed' ? failed :
     result === 'glare' || result === 'shadow' ? lightingCopy[locale][result] : undefined
@@ -59,7 +68,7 @@ export function PassportScan({file,apply,disabled}:{
         { label: member.gender, value: result.gender && member[result.gender] },
       ]}
       applyLabel={applyCopy} skipLabel={skip}
-      onApply={() => { apply(result); setScan({file,result:'done'}) }}
-      onSkip={() => setScan({file,result:'skipped'})} />}
+      onApply={() => { apply(result); setScan({version,result:'done'}) }}
+      onSkip={() => setScan({version,result:'skipped'})} />}
   </div>
 }

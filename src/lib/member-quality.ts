@@ -7,10 +7,14 @@ export function validTaiwanID(value: string) {
   return sum % 10 === 0
 }
 
-export function validBirthday(value: string, now = new Date()) {
+export function validDate(value: string) {
   const date = new Date(value)
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && date.getUTCFullYear() > 0 &&
-    date.toISOString().slice(0, 10) === value && value <= now.toISOString().slice(0, 10)
+    date.toISOString().slice(0, 10) === value
+}
+
+export function validBirthday(value: string, now = new Date()) {
+  return validDate(value) && value <= now.toISOString().slice(0, 10)
 }
 
 export function validMemberName(value: string) {

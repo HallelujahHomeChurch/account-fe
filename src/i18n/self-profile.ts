@@ -15,7 +15,7 @@ export const selfProfileMessages = {
     invalid: '請檢查日期、電話格式或欄位長度。', changed: '資料可能已變更。請重新讀取，再確認要修改的內容。',
     interrupted: '操作已中斷，請重新查詢狀態。', expired: '離開畫面超過 90 秒，請重新載入資料。',
     photoHint: '請上傳本人的護照資料頁。',
-    format: 'JPEG 或 PNG，最多 16 MiB，自動轉正與壓縮。',
+    format: 'JPEG 或 PNG，最多 16 MiB。',
     invalidPhoto: '無法處理這張照片，請改用清晰的 JPEG 或 PNG 檔案。',
   },
   'zh-Hans': {
@@ -34,7 +34,7 @@ export const selfProfileMessages = {
     invalid: '请检查日期、电话格式或字段长度。', changed: '资料可能已变更。请重新读取，再确认要修改的内容。',
     interrupted: '操作已中断，请重新查询状态。', expired: '离开画面超过 90 秒，请重新加载资料。',
     photoHint: '只上传本人的护照资料页。',
-    format: '选择一张 JPEG 或 PNG，最多 16 MiB。发送前会压缩到 2 MiB 以内。',
+    format: 'JPEG 或 PNG，最多 16 MiB。',
     invalidPhoto: '无法处理这张照片，请改用清晰的 JPEG 或 PNG 文件。',
   },
   en: {
@@ -53,7 +53,7 @@ export const selfProfileMessages = {
     invalid: 'Check dates, phone number and field lengths.', changed: 'Details may have changed. Read them again before editing.',
     interrupted: 'Operation interrupted. Check status again.', expired: 'You were away for over 90 seconds. Reload your details.',
     photoHint: 'Upload only your passport data page.',
-    format: 'One JPEG or PNG up to 16 MiB. It will be compressed to 2 MiB or less before upload.',
+    format: 'JPEG or PNG up to 16 MiB.',
     invalidPhoto: 'Unable to process this image. Choose a clear JPEG or PNG.',
   },
   ja: {
@@ -72,7 +72,7 @@ export const selfProfileMessages = {
     invalid: '日付、電話番号または文字数をご確認ください。', changed: '変更された可能性があります。再読み込みしてください。',
     interrupted: '操作が中断されました。状態をご確認ください。', expired: '90秒以上経過しました。再読み込みしてください。',
     photoHint: 'ご本人のパスポートの顔写真ページのみ送信してください。',
-    format: '16 MiB までの JPEG または PNG 1枚。送信前に 2 MiB 以下に圧縮します。',
+    format: '16 MiB までの JPEG または PNG 1枚。',
     invalidPhoto: '画像を処理できません。鮮明な JPEG または PNG を選び直してください。',
   },
   ko: {
@@ -91,7 +91,7 @@ export const selfProfileMessages = {
     invalid: '날짜, 전화번호 및 글자 수를 확인하세요.', changed: '정보가 바뀌었을 수 있습니다. 다시 불러오세요.',
     interrupted: '작업이 중단되었습니다. 상태를 다시 확인하세요.', expired: '90초가 지났습니다. 다시 불러오세요.',
     photoHint: '본인의 여권 인적 사항 페이지만 올리세요.',
-    format: '최대 16 MiB의 JPEG 또는 PNG 한 장. 업로드 전에 2 MiB 이하로 압축합니다.',
+    format: '최대 16 MiB의 JPEG 또는 PNG 한 장.',
     invalidPhoto: '이미지를 처리할 수 없습니다. 선명한 JPEG 또는 PNG를 선택하세요.',
   },
 }

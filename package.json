@@ -22,7 +22,6 @@
   "dependencies": {
     "@hallelujahhomechurch/account-client": "1.1.79",
     "@hallelujahhomechurch/operations-client": "1.1.79",
-    "@hallelujahhomechurch/passport-scanner": "1.1.96",
     "@hallelujahhomechurch/preferences": "1.0.47",
     "@hallelujahhomechurch/ui": "1.1.94",
     "@sentry/react": "10.69.0",
@@ -31,10 +30,7 @@
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-easy-crop": "^6.2.2",
-    "react-router-dom": "^7.18.5",
-    "tesseract.js": "7.0.0",
-    "tesseract.js-core": "7.0.0",
-    "web-mrz-reader": "2.0.6"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
     "@sentry/cli": "2.58.6",

@@ -319,22 +319,31 @@ site is unchanged. A tab opened before this monitor ships needs a fresh document
 
 ### Passport recognition
 
-The self-service photo selector starts a local TD3 read on the normalized
-image. The shared scanner ranks machine-readable bands across orientations,
-corrects skew, and checks multiple scales before fallback crops. Only worker code and trained data are fetched, from the Account site.
-The model is the static ISC asset from web-mrz-reader 2.0.6, used with
-Tesseract.js. Keep the versioned path in sync with the model on upgrades.
-Do not log images, MRZ lines or extracted fields. Only syntactically valid
-lines with valid checks can populate the form. Names can lose hyphens and
-check digits do not prove identity. Review the suggested values first. Accepting them fills only untouched, empty fields. Check names, numbers and dates before saving.
-When recognition fails, a possible shadow or glare can be mentioned in the
-existing status. This never requires a retake or changes upload or preview.
-Choosing a valid self-service photo starts an encrypted upload (including
-replacement) independently of local recognition. The picker discloses this
-before selection. Only the server response confirms storage. There is no
-automatic retry after an interrupted write. The separate pilot still requires
-explicit confirmation and verification. Users save text sections separately. Manual entry stays available on timeout, invalid image or
-unsupported browsers. Test with generated examples only.
+Selecting a self-service photo starts an encrypted upload, including replacement.
+The browser validates, rotates and compresses the image. It ships no recognition
+model or OCR worker. An interrupted upload is never retried automatically.
+The separate pilot still requires explicit confirmation and verification.
+
+Deploy Account API scan support first. After a confirmed upload, the self-service
+editor requests suggestions via the existing session-bound passport-photo JWE
+with purpose `member_edit`, action `scan`, the subject ID and confirmed version.
+There is no second image transfer from the browser. The version must match
+the current photo, encrypted response and ETag. Opening the profile, checking
+status, previewing or uploading without a text editor never triggers a scan.
+
+The editor stops waiting after eight seconds. Manual entry and saving stay
+available throughout. A failed, busy, conflicting or partial read leaves the
+photo available for preview and replacement. Glare or shadow guidance never
+requires a retake. A changed photo or session requires fresh access checks.
+Replacing or deleting the photo, leaving the page, saving or clearing text
+retires pending suggestions. Both names, number and expiry are required for
+review. Accepting a suggestion fills only untouched empty fields. Review
+printed names (including hyphens), numbers and dates before saving each section.
+
+Do not log images, MRZ lines or extracted fields. Use generated examples only.
+For release verification, inspect the built assets and source maps for leftover
+recognition workers, trained data or scanner dependencies. Verify a real phone
+camera return separately from simulated input changes in component tests.
 
 ### International numbers and member names
 
