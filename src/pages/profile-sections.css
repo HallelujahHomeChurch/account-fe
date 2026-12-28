@@ -382,12 +382,6 @@ fieldset + .member-split-row {
   color: var(--color-success);
 }
 
-.member-scan-status[data-state="failed"] {
-  border-color: color-mix(in srgb, var(--color-danger) 32%, transparent);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
 /* Family rows inside card */
 .member-family-item {
   display: flex;

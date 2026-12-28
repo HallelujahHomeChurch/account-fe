@@ -22,6 +22,8 @@ afterAll(() => vi.unstubAllGlobals())
 afterEach(() => vi.useRealTimers())
 
 const photoTag = '"c7f24843-2a41-4684-90a3-6f7c6b07b2d9"'
+const scanReading = { family: 'EXAMPLE', given: 'MEI LIN', number: 'TEST123', expiry: '2030-01-01',
+  birth: '2019-02-01', issuer: 'TW', nationality: 'TW', gender: 'female' }
 const photoBytes = Uint8Array.from([255, 216, 255, ...new Array(20000).fill(12), 255, 217])
 
 function fixture(scenario = '', serverOffset?: number) {
@@ -48,6 +50,14 @@ function fixture(scenario = '', serverOffset?: number) {
         version: response.etag.slice(1, -1), present: uploaded, ...(uploaded && { expiresAt: request.issuedAt + 3600 }),
         ...(action === 'preview' && { imageBase64: Buffer.from(photoBytes).toString('base64url') }),
       } })
+      if (action === 'scan') {
+        response.etag = scenario === 'scan-tag' ? etag : photoTag
+        const version = scenario === 'scan-version' ? crypto.randomUUID() : photoTag.slice(1,-1)
+        const status = scenario.startsWith('scan-status-') ? scenario.slice('scan-status-'.length) : 'ok'
+        const reading = scenario === 'scan-partial' ? {...scanReading, given: undefined} : scanReading
+        Object.assign(response, { payload: {version, status, ...(status === 'ok' && {reading})} })
+        if (scenario === 'scan-leak') Object.assign(response.payload, {imageBase64: 'unexpected'})
+      }
       if (scenario === 'photo-leak') Object.assign(response.payload, { imageBase64: 'unexpected' })
       if (scenario === 'photo-etag') Object.assign(response.payload, { version: crypto.randomUUID() })
       if (scenario === 'photo-edge') Object.assign(response.payload, { present: true, expiresAt: request.issuedAt + 1 })
@@ -480,6 +490,65 @@ describe('isolated passport photo transport', () => {
       expect(new Headers(call.headers).has('If-Match')).toBe(false)
       expect(new Headers(call.headers).has('If-None-Match')).toBe(false)
       expect(call.body).not.toContain('unused-fixture-name')
+    }
+  })
+
+  const version = photoTag.slice(1,-1)
+  async function uploaded(scenario = '') {
+    const test = fixture(scenario)
+    const client = new PassportPhotoClient(test.send, subject, self, sessionId)
+    await client.perform('status', null, signal)
+    await client.perform('upload', null, signal, jpeg)
+    return {...test, client}
+  }
+
+  it('reads only the confirmed photo version inside a session-bound JWE without uploading another image', async () => {
+    const {client, requests, calls, setSession} = await uploaded()
+    await expect(client.scan(crypto.randomUUID(),signal)).rejects.toMatchObject({code:'invalid_action'})
+    expect(calls).toHaveLength(2)
+    await expect(client.scan(version,signal)).resolves.toEqual(scanReading)
+    expect(requests[2].payload).toEqual({purpose:'member_edit', subjectId:subject, action:'scan', version})
+    expect(requests[2]).toMatchObject({method:'POST', path:'/api/account/v1/member-profile/passport-photo', sessionId})
+    expect(calls[2].cache).toBe('no-store')
+    expect(calls[2].body).not.toContain(version)
+    setSession('b'.repeat(64))
+    await expect(client.scan(version,signal)).rejects.toMatchObject({status:401})
+    expect(calls).toHaveLength(3)
+  })
+
+  it.each(['scan-tag','scan-version','scan-leak'])('rejects %s before review', async scenario => {
+    const {client} = await uploaded(scenario)
+    await expect(client.scan(version,signal)).rejects.toMatchObject({code:'invalid_response'})
+  })
+
+  it.each(['manual','busy','timeout','unavailable','conflict','glare','shadow','partial'])('keeps preview available when the scan returns %s', async status => {
+    const {client} = await uploaded(status === 'partial' ? 'scan-partial' : 'scan-status-' + status)
+    await expect(client.scan(version,signal)).resolves.toBe(['glare','shadow'].includes(status) ? status : undefined)
+    expect(client.status?.version).toBe(version)
+    expect(await client.perform('preview',null,signal)).toHaveProperty('preview')
+  })
+
+  it.each(['preview', 'delete'] as const)('does not block %s while a scan is running', async action => {
+    const {send} = fixture()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let pause = false
+    const client = new PassportPhotoClient(async (...args) => {
+      if (pause) await gate
+      return send(...args)
+    }, subject, self, sessionId)
+    await client.perform('status',null,signal)
+    await client.perform('upload',null,signal,jpeg)
+    pause = true
+    const pending = client.scan(version,signal)
+    pause = false
+    const operation = client.perform(action,null,signal)
+    if (action === 'delete') await operation
+    release()
+    if (action === 'delete') await expect(pending).rejects.toMatchObject({code:'invalid_response'})
+    else {
+      await expect(pending).resolves.toEqual(scanReading)
+      expect(await operation).toHaveProperty('preview')
     }
   })
 

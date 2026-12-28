@@ -11,7 +11,7 @@ import {
   PassportPhotoClient, sectionFields, selfEmergencyFields, selfTravelFields,
 } from '../lib/member-details'
 
-vi.mock('@hallelujahhomechurch/passport-scanner', () => ({
+vi.mock('../lib/prepare-passport-photo', () => ({
   preparePassportPhoto: async (file: File) => file,
 }))
 
@@ -1015,10 +1015,10 @@ it('blocks an impossible manually entered emergency number before any personal w
 })
 
 it('keeps explicit manual blanks when applying a scan and only fills untouched fields', async () => {
-  vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
+  vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID(),expiresAt:253402300799})
   const {patch} = await page({path:'/profile/member-details#passport'})
   const source = new File(['synthetic'],'test.jpg',{type:'image/jpeg'})
-  vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue({
+  vi.spyOn(PassportPhotoClient.prototype,'scan').mockResolvedValue({
     number:'AUTOFILL',family:'EXAMPLE',given:'NAME',expiry:'2030-10-10',nationality:'JP',
   })
   await set('Passport number','')
@@ -1051,10 +1051,10 @@ it('preserves a conflict after a receipt readback fails and a later reload finds
 })
 
 it('waits for the basic write before applying a scan', async () => {
-  vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
+  vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID(),expiresAt:253402300799})
   const {saveBasic} = await page()
   const source = new File(['synthetic'],'test.jpg',{type:'image/jpeg'})
-  vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue({
+  vi.spyOn(PassportPhotoClient.prototype,'scan').mockResolvedValue({
     number:'AUTOFILL',family:'EXAMPLE',given:'NAME',expiry:'2030-10-10',gender:'female',
   })
   let finish!: (value:string) => void
@@ -1115,13 +1115,14 @@ it.each([true,false])('requires an explicit source choice after a family contact
 })
 
 async function passportScanner(travel: string, travelNames: Record<string,string> = {}) {
-  vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID()})
+  vi.spyOn(PassportPhotoClient.prototype,'status','get').mockReturnValue({version:crypto.randomUUID(),expiresAt:253402300799})
   const {patch} = await page({travel,travelNames,path:'/profile/member-details#passport'})
-  const scan = vi.spyOn(await import('../lib/passport-scan'),'scanPassport')
+  const scan = vi.spyOn(PassportPhotoClient.prototype,'scan')
   const upload = async (name:string) => userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],name,{type:'image/jpeg'}))
   const clear = async () => {
     await click('Clear passport details')
-    await userEvent.click(within(await screen.findByRole('dialog', {name:'Clear passport fields?'})).getByRole('button',{name:'Clear fields'}))
+    await userEvent.click(await screen.findByRole('radio',{name:/Clear only/}))
+    await click('Clear fields')
     expect(await screen.findByLabelText('Passport number')).toHaveValue('')
   }
   return {scan,upload,clear,patch}
@@ -1333,7 +1334,7 @@ it('reads back a confirmed clear without resubmitting or dropping a conflicting 
 it('does not apply an OCR result arriving in the dialog after deleting the photo', async () => {
   const {actions, patch} = await savedPhotoPage('')
   let finish!: () => void
-  vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockImplementationOnce(() => new Promise(resolve => {
+  vi.spyOn(PassportPhotoClient.prototype,'scan').mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({number:'DELAYED',family:'SYNTHETIC',given:'NAME',expiry:'2030-01-01'})
   }))
   await userEvent.upload(await screen.findByLabelText('Choose photo'),new File(['fixture'],'test.jpg',{type:'image/jpeg'}))
@@ -1350,7 +1351,7 @@ it('does not apply an OCR result arriving in the dialog after deleting the photo
 
 it('requires a visible preview before offering to delete a photo after an uncertain replacement', async () => {
   const {actions, perform, changeStatus} = await savedPhotoPage('')
-  vi.spyOn(await import('../lib/passport-scan'),'scanPassport').mockResolvedValue(undefined)
+  vi.spyOn(PassportPhotoClient.prototype,'scan').mockResolvedValue(undefined)
   const revoke = vi.fn()
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL = () => 'blob:synthetic'
