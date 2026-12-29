@@ -291,3 +291,15 @@ it('refreshes after returning without discarding an open invitation',async()=>{
   expect(input).toHaveValue('draft')
   expect(client.listFamilyLinks).toHaveBeenCalledTimes(1)
 })
+
+it('explains how to stop help for only the annual event before unlinking family', async () => {
+  const {client,contacts} = setup()
+  render(<FamilyLinks client={client} contacts={contacts}/>)
+  const row = await screen.findByRole('region',{name:'Second'})
+  await userEvent.click(within(row).getByRole('button',{name:/Manage/}))
+  expect(screen.getByText(/A family link alone does not authorize/)).toBeVisible()
+  await click('Unlink')
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(/To stop helping with this annual event only/)
+  expect(client.changeFamilyLink).not.toHaveBeenCalled()
+  expect(contacts.set).not.toHaveBeenCalled()
+})

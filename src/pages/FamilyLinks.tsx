@@ -373,6 +373,7 @@ function ManageContact({ autoJoin, contacts, linkId, label, change, relationship
     {contacts && (original === undefined ? <Skeleton label={messages.profile.loading}/>
       : original === 'failed' ? <p role="alert">{t.shareError}</p>
       : <Switch label={t.share} description={t.shareHint} isSelected={sharing} isDisabled={changed} onChange={setSharing}/>)}
+    <p className="text-sm text-[var(--color-muted)]">{t.eventScope}</p>
     <div className="flex flex-wrap justify-between gap-2">
       <Unlink linkId={linkId} change={change}/>
       {typeof original === 'boolean' && <Button isDisabled={original === sharing}
