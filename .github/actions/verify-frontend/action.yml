@@ -1,0 +1,58 @@
+name: Verify Account and Booking frontends
+description: Complete frontend quality gates and production Account build
+inputs:
+  package-token:
+    required: true
+    description: Read-only GitHub Packages token
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: '22.23.4'
+        registry-url: https://npm.pkg.github.com
+        package-manager-cache: false
+    - run: corepack enable
+      shell: bash
+    - run: corepack pnpm install --frozen-lockfile
+      shell: bash
+      env:
+        NODE_AUTH_TOKEN: ${{ inputs.package-token }}
+    - name: Scan dependencies
+      shell: bash
+      run: |
+        trivy_cache="$RUNNER_TEMP/trivy-cache"
+        mkdir -p "$trivy_cache"
+        docker run --rm \
+          -v "$PWD:/workspace:ro" \
+          -v "$trivy_cache:/root/.cache/trivy" \
+          ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
+          fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+          --skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace
+    - run: |
+        unset VITE_TURNSTILE_SITE_KEY VITE_SENTRY_DSN VITE_SENTRY_ENVIRONMENT SENTRY_BUILD_SOURCEMAPS
+        corepack pnpm test:run
+        corepack pnpm build:booking
+      shell: bash
+    - run: corepack pnpm lint
+      shell: bash
+    - name: Build production Account site
+      shell: bash
+      run: |
+        export VITE_SENTRY_RELEASE="$GITHUB_SHA"
+        export VITE_APP_RELEASE_ID="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        corepack pnpm build
+        grep -Fq "name=\"hhc-app-release\" content=\"${VITE_APP_RELEASE_ID}\"" dist/index.html
+        if [[ "$SENTRY_BUILD_SOURCEMAPS" == true ]]; then
+          corepack pnpm exec sentry-cli sourcemaps inject dist
+          test -n "$(find dist -type f -name '*.map' -print -quit)"
+        fi
+    - name: Install release artifact encryption
+      shell: bash
+      run: command -v age >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y age; }
+    - run: |
+        unset VITE_TURNSTILE_SITE_KEY VITE_SENTRY_DSN VITE_SENTRY_ENVIRONMENT SENTRY_BUILD_SOURCEMAPS
+        ./scripts/test-release-policy.sh
+      shell: bash
+    - run: az bicep build --file infra/main.bicep --stdout >/dev/null
+      shell: bash
