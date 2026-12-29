@@ -67,7 +67,42 @@ if (process.env.FAIL_ASSETS === 'true' && files.some(file => file.startsWith('as
       const failed = spawnSync('bash', ['-euc', publish], { cwd: dir, env: { ...env, FAIL_ASSETS: 'true' }, encoding: 'utf8' })
       assert.equal(failed.status, 42, failed.stderr)
       assert.doesNotMatch(readFileSync(env.PUBLISH_EVENTS, 'utf8'), /index.html/)
+      put('dist/index.html', 'index')
+      put('dist/assets/nested/app-hash.js', 'javascript')
+      rmSync(join(dir, 'temp'), { recursive: true, force: true })
+      mkdirSync(join(dir, 'temp'))
+      rmSync(env.PUBLISH_EVENTS)
+      const superseded = spawnSync('bash', ['-euc', publish], { cwd: dir, env: { ...env, FIXTURE_MAIN_SHA: 'b'.repeat(40) }, encoding: 'utf8' })
+      assert.notEqual(superseded.status, 0)
+      assert.doesNotMatch(readFileSync(env.PUBLISH_EVENTS, 'utf8'), /index.html/)
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const rollback = workflow.split('      - name: Restore previous index and version\n')[1]
+  .split('        run: |\n')[1].split('      - name: Record live release receipt')[0]
+  .replace(/^          /gm, '').replace('${{ steps.publish_version.outcome }}', 'skipped')
+
+test('rollback preserves an index owned by another release', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'account-static-rollback-'))
+  try {
+    const put = (name, body) => writeFileSync(join(dir, name), body, { mode: 0o700 })
+    put('index.html', 'attempted')
+    put('previous-index.html', 'old')
+    put('az', `#!/usr/bin/env bash
+set -eu
+case "$3" in
+  show) echo fixture-etag ;;
+  download) while [[ "$1" != --file ]]; do shift; done; printf newer > "$2" ;;
+  *) exit 42 ;;
+esac
+`)
+    const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir,
+      STORAGE_ACCOUNT: 'fixture', STORAGE_CONTAINER: 'site', PREVIOUS_INDEX_EXISTS: 'true' }
+    const result = spawnSync('bash', ['-euc', rollback], { env, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
