@@ -92,6 +92,7 @@ describe('AuthProvider', () => {
   it.each([
     ['http://localhost/oauth/callback', readRuntimeConfig({ VITE_ALLOWED_REDIRECT_ORIGINS: 'http://localhost' })],
     ['https://ai.alive.org.tw/hhc/callback', readRuntimeConfig({})],
+    ['https://ai.alive.org.tw/oauth/oidc/login/callback', readRuntimeConfig({})],
   ] as const)('replaces the completed authorization page with %s in browser history', async (redirectUri, config) => {
     const navigateExternal = vi.fn()
     const api: AuthApi = {

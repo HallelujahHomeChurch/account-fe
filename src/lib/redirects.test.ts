@@ -27,10 +27,12 @@ describe('isAllowedRedirect', () => {
     expect(isAllowedRedirect('http://localhost:5173/oauth/callback?code=1', config)).toBe(true)
   })
 
-  it('returns the issued code and state to the exact HHC WebUI callback', () => {
-    const callback = 'https://ai.alive.org.tw/hhc/callback'
+  it.each([
+    'https://ai.alive.org.tw/hhc/callback',
+    'https://ai.alive.org.tw/oauth/oidc/login/callback',
+  ])('returns the issued code and state to the exact HHC WebUI callback %s', (callback) => {
     expect(buildOAuthRedirectUrl(callback, 'code+abc', 'state&xyz', readRuntimeConfig({})))
-      .toBe('https://ai.alive.org.tw/hhc/callback?code=code%2Babc&state=state%26xyz')
+      .toBe(`${callback}?code=code%2Babc&state=state%26xyz`)
 
     const restricted = readRuntimeConfig({ VITE_ALLOWED_REDIRECT_ORIGINS: 'https://admin.alive.org.tw' })
     expect(isAllowedRedirect(callback, restricted)).toBe(false)
@@ -50,6 +52,14 @@ describe('isAllowedRedirect', () => {
       'https://user@ai.alive.org.tw/hhc/callback',
       'https://ai.alive.org.tw.example/hhc/callback',
       'http://ai.alive.org.tw/hhc/callback',
+      'https://ai.alive.org.tw/oauth/oidc/callback',
+      'https://ai.alive.org.tw/oauth/oidc/login/callback/',
+      'https://ai.alive.org.tw/oauth/oidc/login/callback?state=existing',
+      'https://ai.alive.org.tw/oauth/oidc/login/callback#code=existing',
+      'https://ai.alive.org.tw/oauth/oidc/login/../login/callback',
+      'https://ai.alive.org.tw/oauth/oidc/login/%63allback',
+      'https://ai.alive.org.tw:443/oauth/oidc/login/callback',
+      'https://user@ai.alive.org.tw/oauth/oidc/login/callback',
     ]) {
       expect(isAllowedRedirect(redirectUri, webUI), redirectUri).toBe(false)
     }
