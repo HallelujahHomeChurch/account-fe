@@ -3,9 +3,10 @@ set -eu
 
 workflow=.github/workflows/release.yml
 ci_workflow=.github/workflows/ci.yml
+verify_action=.github/actions/verify-frontend/action.yml
 scanner='ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969'
 
-for scanned_workflow in "$ci_workflow" "$workflow"; do
+for scanned_workflow in "$verify_action"; do
   grep -Fq "$scanner" "$scanned_workflow"
   grep -Fq 'fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1' "$scanned_workflow"
   grep -Fq -- '--skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace' "$scanned_workflow"
@@ -18,17 +19,22 @@ grep -Fq "github.event_name == 'push' && 'deploy-account-fe-production' || input
 grep -q 'deploy-account-fe-production' "$workflow"
 grep -q 'GITHUB_REF.*refs/heads/main' "$workflow"
 grep -q 'STORAGE_ACCOUNT: hhcaccountfeprod' "$workflow"
-grep -q 'corepack pnpm build' "$workflow"
+grep -q 'corepack pnpm build' "$verify_action"
+for caller in "$ci_workflow" "$workflow"; do
+  grep -Fq 'uses: ./.github/actions/verify-frontend' "$caller"
+done
 grep -q 'az storage blob upload-batch' "$workflow"
 grep -q 'az storage blob upload' "$workflow"
 grep -q -- '--auth-mode login' "$workflow"
 grep -q 'PREVIOUS_INDEX_EXISTS=' "$workflow"
 grep -q 'Restore previous index' "$workflow"
-grep -q 'az bicep build --file infra/main.bicep' .github/workflows/ci.yml
+grep -q 'az bicep build --file infra/main.bicep' "$verify_action"
 ! grep -q 'az containerapp' "$workflow"
 ! grep -q 'docker build' .github/workflows/ci.yml
 [ ! -e Dockerfile ]
 [ ! -e nginx.conf ]
+python3 scripts/test-release-artifact.py
+python3 scripts/test-release-ci.py
 node --test scripts/test-sentry-release.mjs
 node --test scripts/test-static-publish.mjs
 grep -q '^Disallow: /$' public/robots.txt

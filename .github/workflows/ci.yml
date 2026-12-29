@@ -37,35 +37,37 @@ jobs:
     needs: agent_docs
     if: ${{ always() && (needs.agent_docs.result != 'success' || needs.agent_docs.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+      attestations: write
+    env:
+      VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      VITE_SENTRY_ENVIRONMENT: production
+      SENTRY_BUILD_SOURCEMAPS: 'true'
+      CI_RELEASE_ARTIFACT_RECIPIENT: ${{ vars.CI_RELEASE_ARTIFACT_RECIPIENT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '22.23.4'
-          registry-url: https://npm.pkg.github.com
-          package-manager-cache: false
-      - run: corepack enable
-      - run: corepack pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Scan dependencies
-        run: |
-          trivy_cache="$RUNNER_TEMP/trivy-cache"
-          mkdir -p "$trivy_cache"
-          docker run --rm \
-            -v "$PWD:/workspace:ro" \
-            -v "$trivy_cache:/root/.cache/trivy" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            --skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace
-      - run: corepack pnpm test:run
-      - run: corepack pnpm build:booking
-      - run: corepack pnpm lint
-      - run: |
-          SENTRY_BUILD_SOURCEMAPS=true corepack pnpm build
-          corepack pnpm exec sentry-cli sourcemaps inject dist
-          test -n "$(find dist -type f -name '*.map' -print -quit)"
-          find dist -type f -name '*.map' -delete
-          test -z "$(find dist -type f -name '*.map' -print -quit)"
-      - run: ./scripts/test-release-policy.sh
-      - run: az bicep build --file infra/main.bicep --stdout >/dev/null
+          persist-credentials: false
+      - uses: ./.github/actions/verify-frontend
+        with:
+          package-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Freeze exact release candidate
+        if: github.event.pull_request.head.repo.id == github.repository_id
+        run: python3 scripts/release-artifact.py freeze dist candidate
+      - name: Attest verified candidate manifest
+        if: github.event.pull_request.head.repo.id == github.repository_id
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: candidate/manifest.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: github.event.pull_request.head.repo.id == github.repository_id
+        with:
+          name: account-site-${{ github.sha }}-${{ github.run_attempt }}
+          path: candidate/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

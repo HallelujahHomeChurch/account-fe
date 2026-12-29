@@ -48,10 +48,17 @@ an initial release. The explicit `provisionPermissions` bootstrap option and
 existing publisher RBAC remain unchanged. Content upload, verification and index
 rollback remain owned by this release workflow.
 
-GitHub Actions builds the Vite application and publishes it to the public
-`site` container in the `hhcaccountfeprod` storage account. Hashed assets are
-uploaded before `index.html`; a failed verification restores the previous
-index. `api-gateway` remains the public origin for SPA fallback, security
+GitHub Actions verifies Account and Booking in PR CI and freezes an immutable
+production Account build with its tested merge SHA, CI run/attempt, release
+marker and build-configuration hash. Production admits that candidate only from
+a successful same-repository CI run matching the exact merged tree and parent,
+validates the signed manifest and artifact ID, and publishes to the public `site`
+container in the `hhcaccountfeprod` storage account. An absent, expired or
+ineligible candidate takes the same complete verification path on merged main.
+Hashed assets are uploaded before the conditional `index.html` update; a failed
+verification restores the previous index and version if this run owns the
+current pointer. The release receipt links the merged commit to the tested
+artifact identity. `api-gateway` remains the public origin for SPA fallback, security
 headers, and `/api/*` routing.
 
 ## Production native callback configuration
@@ -102,14 +109,17 @@ permissions nor member editor eligibility grant this link. Booking is unchanged.
 
 ## Source-map publication
 
-Production compilation only generates hidden maps and injects debug IDs locally.
-It preserves the exact client assets in the existing private ACR, removes all maps
-from `dist`, then publishes the normal immutable assets and index. An independent
-`upload_sourcemaps` job uploads that digest to Sentry with the merged commit as
-release. Provider failure stays visible as a failed job after website deployment;
-retry that job alone without rebuilding or publishing the site. No public GitHub
-artifact, new Azure resource or RBAC change is used. Private retry artifacts are
-retained; no retention or cost-saving claim is made by this change.
+CI generates hidden maps and injects debug IDs locally. The exact client assets
+and maps are age-encrypted to the repository's `CI_RELEASE_ARTIFACT_RECIPIENT`
+and only ciphertext and map-free public site bytes enter the Actions artifact.
+The production job decrypts using `CI_RELEASE_ARTIFACT_IDENTITY` from the
+protected `production` environment and checks the decrypted client assets against
+the signed site manifest before preserving them in the existing private ACR.
+An independent `upload_sourcemaps` job uploads that digest to Sentry using the
+same tested commit as the client release. Provider failure stays visible as a
+failed job after website deployment; retry that job alone using the private ACR
+digest. The encryption recipient and protected identity must be rotated together;
+no new Azure resource or RBAC change is required.
 
 ## LINE browser handoff
 

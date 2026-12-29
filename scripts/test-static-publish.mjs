@@ -37,18 +37,23 @@ if (args[2] === 'upload-batch') {
   };
   walk('');
 } else files.push(value('--name'));
-fs.appendFileSync(process.env.PUBLISH_EVENTS, JSON.stringify({ files, cache: value('--content-cache-control'), login: value('--auth-mode') }) + '\\n');
+fs.appendFileSync(process.env.PUBLISH_EVENTS, JSON.stringify({ files, cache: value('--content-cache-control'), login: value('--auth-mode'), condition: value('--if-match') }) + '\\n');
 if (process.env.FAIL_ASSETS === 'true' && files.some(file => file.startsWith('assets/'))) process.exit(42);
 `)
     chmodSync(join(dir, 'az'), 0o700)
+    put('gh', '#!/bin/sh\nprintf "%s\\n" "$FIXTURE_MAIN_SHA"\n')
+    chmodSync(join(dir, 'gh'), 0o700)
     const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: join(dir, 'temp'),
-      STORAGE_ACCOUNT: 'fixture', STORAGE_CONTAINER: 'site', PUBLISH_EVENTS: join(dir, 'events') }
+      STORAGE_ACCOUNT: 'fixture', STORAGE_CONTAINER: 'site', PUBLISH_EVENTS: join(dir, 'events'),
+      GITHUB_REPOSITORY: 'fixture/account-fe', GITHUB_SHA: 'a'.repeat(40), FIXTURE_MAIN_SHA: 'a'.repeat(40),
+      PREVIOUS_INDEX_EXISTS: 'true', PREVIOUS_INDEX_ETAG: 'fixture-etag' }
     const result = spawnSync('bash', ['-euc', publish], { cwd: dir, env, encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
     const events = readFileSync(env.PUBLISH_EVENTS, 'utf8').trim().split('\n').map(JSON.parse)
     const files = events.flatMap(event => event.files)
     assert.deepEqual(files.toSorted(), ['.well-known/security.txt', 'index.html', 'robots.txt', ...(assets ? ['assets/nested/app-hash.js'] : [])].toSorted())
     assert.deepEqual(events.at(-1).files, ['index.html'])
+    assert.equal(events.at(-1).condition, 'fixture-etag')
     for (const event of events) {
       assert.equal(event.login, 'login')
       assert.equal(event.cache, event.files.some(file => file.startsWith('assets/')) ? 'public, max-age=31536000, immutable' : 'no-cache, no-store, must-revalidate')
