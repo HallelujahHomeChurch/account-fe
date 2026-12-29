@@ -29,9 +29,10 @@ runs:
           ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
           fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
           --skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace
-    - run: corepack pnpm test:run
-      shell: bash
-    - run: corepack pnpm build:booking
+    - run: |
+        unset VITE_TURNSTILE_SITE_KEY VITE_SENTRY_DSN VITE_SENTRY_ENVIRONMENT SENTRY_BUILD_SOURCEMAPS
+        corepack pnpm test:run
+        corepack pnpm build:booking
       shell: bash
     - run: corepack pnpm lint
       shell: bash
@@ -49,7 +50,9 @@ runs:
     - name: Install release artifact encryption
       shell: bash
       run: command -v age >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y age; }
-    - run: ./scripts/test-release-policy.sh
+    - run: |
+        unset VITE_TURNSTILE_SITE_KEY VITE_SENTRY_DSN VITE_SENTRY_ENVIRONMENT SENTRY_BUILD_SOURCEMAPS
+        ./scripts/test-release-policy.sh
       shell: bash
     - run: az bicep build --file infra/main.bicep --stdout >/dev/null
       shell: bash
