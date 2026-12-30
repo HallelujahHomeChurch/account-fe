@@ -299,7 +299,7 @@ it('explains how to stop help for only the annual event before unlinking family'
   await userEvent.click(within(row).getByRole('button',{name:/Manage/}))
   expect(screen.getByText(/A family link alone does not authorize/)).toBeVisible()
   await click('Unlink')
-  expect(screen.getByRole('alertdialog')).toHaveTextContent(/To stop helping with this annual event only/)
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(/choose Stop helping under Registration for this event/)
   expect(client.changeFamilyLink).not.toHaveBeenCalled()
   expect(contacts.set).not.toHaveBeenCalled()
 })
